@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::graph::{Payload, document_path, number};
 use crate::index::SEEDS;
-use crate::ontology::{self, ANY_NODE, Map, ontology};
+use crate::ontology::{self, ANY_NODE, Map, Undefined, ontology};
 use crate::storage::{Direction, Link, Row, Storage, StorageError, Walk};
 use crate::text::first_chars;
 
@@ -55,22 +55,79 @@ const JUDGED: [&str; 7] = [
 
 type Answer<T> = Result<T, StorageError>;
 
-/// The ontology with how many nodes of each type the graph holds.
+/// The ontology with how many nodes of each type the graph holds, and what its
+/// phantoms are.
 ///
 /// # Errors
 /// The storage's.
 pub async fn ontology_with_counts<S: Storage>(storage: &S) -> Answer<Map> {
+    let (rows, phantoms) = ours(storage).await?;
     let mut counts = BTreeMap::new();
-    for row in storage.nodes(ANY_NODE).await? {
+    let mut undefined = Undefined::default();
+    for row in rows {
         let node_type = type_of(&row);
-        if is_ours(&node_type) {
-            *counts.entry(node_type).or_default() += 1;
+        if node_type == PHANTOM {
+            *match row.key.split_once(':').map(|(kind, _)| kind) {
+                _ if phantoms.marked.contains(&row.key) => &mut undefined.markers,
+                Some("sec") => &mut undefined.headings,
+                Some("doc" | "path" | "code") => &mut undefined.files,
+                _ => &mut undefined.ids,
+            } += 1;
         }
+        *counts.entry(node_type).or_default() += 1;
     }
     Ok(Map {
         counts: Some(counts),
+        undefined: Some(undefined),
         ..ontology::map()
     })
+}
+
+/// The nodes of this graph. The storage keeps a phantom when the last edge at
+/// it is gone (its key could not be used again): such a one stands for nothing
+/// and is left out.
+async fn ours<S: Storage>(storage: &S) -> Answer<(Vec<Row>, Phantoms)> {
+    let mut rows = storage.nodes(ANY_NODE).await?;
+    rows.retain(|r| is_ours(&type_of(r)));
+    let of_phantoms = rows.iter().filter(|r| type_of(r) == PHANTOM);
+    let keys: Vec<String> = of_phantoms.map(|r| r.key.clone()).collect();
+    let phantoms = Phantoms::read(storage, &keys).await?;
+    rows.retain(|r| type_of(r) != PHANTOM || phantoms.named.contains(&r.key));
+    Ok((rows, phantoms))
+}
+
+#[derive(Default)]
+struct Phantoms {
+    /// Those an edge ends at.
+    named: HashSet<String>,
+    /// Those a marker in code names.
+    marked: HashSet<String>,
+}
+
+impl Phantoms {
+    async fn read<S: Storage>(storage: &S, keys: &[String]) -> Answer<Self> {
+        let mut out = Self::default();
+        for seeds in keys.chunks(SEEDS) {
+            let walk = Walk {
+                seeds: seeds.to_vec(),
+                depth: 1,
+                max_nodes: 5000,
+                ..Walk::default()
+            };
+            let found = storage.walk(walk).await?;
+            if found.truncated {
+                // not all of its edges were read: none is known to be without one
+                out.named.extend(seeds.iter().cloned());
+            }
+            for link in found.edges {
+                if ontology::name(&link.type_id) == "implemented_by" {
+                    out.marked.insert(link.src.clone());
+                }
+                out.named.extend([link.src, link.dst]);
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// Whether a type is of this graph: a project's storage holds what others
@@ -382,8 +439,8 @@ pub async fn overview<S: Storage>(storage: &S, types: &[String], limit: usize) -
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut nodes = Vec::new();
     let mut truncated = false;
-    let all = storage.nodes(ANY_NODE).await?.into_iter().map(Dot::from);
-    for dot in all.filter(|d| is_ours(&d.node_type)) {
+    let (rows, _) = ours(storage).await?;
+    for dot in rows.into_iter().map(Dot::from) {
         *counts.entry(dot.node_type.clone()).or_default() += 1;
         if wanted.contains(&dot.node_type) {
             if nodes.len() < limit {

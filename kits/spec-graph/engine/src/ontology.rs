@@ -1,8 +1,9 @@
 //! The types of the graph's nodes and edges, and what an edge may join.
 //!
-//! `ontology.json` holds each type's schema as graph-storage registers it. A
-//! schema that is registered somewhere cannot change, its descriptions
-//! included: a change is a type of the next version (`….document.v4~`).
+//! `ontology.json` holds each type's schema as graph-storage registers it. An
+//! index registers them again, and one registered before is updated in place:
+//! its words, the ends of an edge, a new optional field. A change that rows
+//! already written may not fit is a type of the next version (`….document.v4~`).
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -128,6 +129,22 @@ pub struct Map {
     /// How many nodes of each type a graph holds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counts: Option<BTreeMap<String, usize>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub undefined: Option<Undefined>,
+}
+
+/// What the graph's phantoms stand for: things its edges name and nothing it
+/// has read defines.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Undefined {
+    /// Items and steps that markers in code name.
+    pub markers: usize,
+    /// Ids that documents, or comments in code, name.
+    pub ids: usize,
+    /// Headings that links lead to.
+    pub headings: usize,
+    /// Documents and files: missing, or not among those read.
+    pub files: usize,
 }
 
 #[must_use]
@@ -156,5 +173,6 @@ pub fn map() -> Map {
                doc:<path>; sections by sec:<path>#<heading anchor>; findings by finding:<rule>:<hash>:<run>; \
                facts by fact:<path>:<lines>:<hash>; concepts by concept:<gear>:<folded subject>.",
         counts: None,
+        undefined: None,
     }
 }

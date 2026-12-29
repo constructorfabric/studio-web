@@ -255,6 +255,8 @@ export interface Ontology {
   edges: Record<string, { description: string; from: string[]; to: string[]; kind: string }>;
   keys?: string;
   counts?: Record<string, number>;
+  /** What the `phantom_node`s stand for: what the documents and the code name and nothing read defines. */
+  undefined?: Record<'markers' | 'ids' | 'headings' | 'files', number>;
 }
 
 /** A node of the project's spec graph (`graph/node`). */

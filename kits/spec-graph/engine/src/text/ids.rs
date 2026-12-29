@@ -2,7 +2,8 @@
 //! algorithm steps in documents, and `@cpt-…` markers in code.
 //!
 //! The patterns follow Constructor Studio's own parser (`cfs`, Apache-2.0), so
-//! what is found here is what `cfs list-ids` lists.
+//! what is found here is what `cfs list-ids` lists; a definition may also end
+//! with a remark: **ID**: `cpt-…` (approved).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -142,7 +143,7 @@ impl IdGrammar {
         let step = format!(r"(?P<id>{id}):(?:p|ph-)(?P<phase>\d+):inst-(?P<inst>[a-z0-9-]+)");
         Ok(Self {
             definition: compile(format!(
-                r"^(?:[-*]\s+(?P<task>\[\s*[xX]?\s*\])\s*)?(?:`(?P<priority>p\d+)`\s*-\s*)?\*\*ID\*\*:\s*`(?P<id>{id})`\s*$"
+                r"^(?:[-*]\s+(?P<task>\[\s*[xX]?\s*\])\s*)?(?:`(?P<priority>p\d+)`\s*-\s*)?\*\*ID\*\*:\s*`(?P<id>{id})`\s*(?:\([^()]*\)\s*)?$"
             ))?,
             linked_definition: compile(format!(
                 r"^(?:[-*]\s+\[\s*[xX]?\s*\]\s*)?(?:`p\d+`\s*-\s*)?\*\*ID\*\*:\s*\[`(?P<id>{id})`\]"

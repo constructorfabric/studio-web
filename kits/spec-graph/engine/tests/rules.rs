@@ -293,3 +293,27 @@ fn a_repositorys_findings_are_those_of_the_python_engine() {
         wrong[..wrong.len().min(25)].join("\n")
     );
 }
+
+#[test]
+fn an_id_of_the_projects_own_system_is_defined_somewhere() {
+    let prd = "# PRD\n\n#### Pay\n\n- [ ] `p1` - **ID**: `cpt-shop-fr-pay`\n\nPay at once.\n";
+    let design = "# DESIGN\n\nAnswers `cpt-shop-fr-pay` and `cpt-shop-fr-refund`, as \
+                  `cpt-bank-fr-refund` and `cpt-cf-till-fr-refund` do.\n";
+    let repository = common::files(&[("docs/PRD.md", prd), ("docs/DESIGN.md", design)]);
+    let scope = Scope::Documents {
+        project: "shop".to_owned(),
+        folder: "docs".to_owned(),
+    };
+    let check = check(&repository, &scope, Settings::default()).unwrap();
+    let found: Vec<_> = check
+        .findings
+        .iter()
+        .filter(|f| f.rule == "reference.defined")
+        .map(|f| (f.subject.as_str(), f.gate))
+        .collect();
+    // another system's, and a gear's outside the graph, are not this project's to define
+    assert_eq!(
+        found,
+        [("docs/DESIGN.md->cpt-shop-fr-refund", Gate::Advise)]
+    );
+}

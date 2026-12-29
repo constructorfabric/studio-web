@@ -591,8 +591,68 @@
     },
     "incoming": {
      "code:gears/pay/src/lib.rs": {
-      "in": {"implemented_by": ["cpt-cf-pay-flow-take#inst-lost", "cpt-cf-pay-flow-take#inst-read", "cpt-cf-pay-flow-take", "cpt-other-pay-dod-take"]},
-      "judged": [],
+      "in": {
+       "finding_cites": [
+        "finding:6fd590b4804c6dd5:20261223T100000Z",
+        "finding:89aea4948ba3db74:20261223T100000Z",
+        "finding:95890abf3aad79d8:20261223T100000Z",
+        "finding:e327b5f67e64e874:20261223T100000Z",
+        "finding:ea6ef23f7c08645e:20261223T100000Z"
+       ],
+       "implemented_by": ["cpt-cf-pay-flow-take#inst-lost", "cpt-cf-pay-flow-take#inst-read", "cpt-cf-pay-flow-take", "cpt-other-pay-dod-take"]
+      },
+      "judged": [
+       {
+        "by": {"at": "2026-12-23T10:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:6fd590b4804c6dd5:20261223T100000Z",
+        "lines": "7-7",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T10:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:89aea4948ba3db74:20261223T100000Z",
+        "lines": "5-5",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T10:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:95890abf3aad79d8:20261223T100000Z",
+        "lines": "5-5",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T10:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:e327b5f67e64e874:20261223T100000Z",
+        "lines": "9-9",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:pay:p1:inst-read",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T10:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:ea6ef23f7c08645e:20261223T100000Z",
+        "lines": "8-8",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       }
+      ],
       "key": "code:gears/pay/src/lib.rs",
       "out": {},
       "truncated": false
@@ -786,8 +846,68 @@
     },
     "neighbors": {
      "code:gears/pay/src/lib.rs": {
-      "in": {"implemented_by": ["cpt-cf-pay-flow-take#inst-lost", "cpt-cf-pay-flow-take#inst-read", "cpt-cf-pay-flow-take", "cpt-other-pay-dod-take"]},
-      "judged": [],
+      "in": {
+       "finding_cites": [
+        "finding:6fd590b4804c6dd5:20261223T100000Z",
+        "finding:89aea4948ba3db74:20261223T100000Z",
+        "finding:95890abf3aad79d8:20261223T100000Z",
+        "finding:e327b5f67e64e874:20261223T100000Z",
+        "finding:ea6ef23f7c08645e:20261223T100000Z"
+       ],
+       "implemented_by": ["cpt-cf-pay-flow-take#inst-lost", "cpt-cf-pay-flow-take#inst-read", "cpt-cf-pay-flow-take", "cpt-other-pay-dod-take"]
+      },
+      "judged": [
+       {
+        "by": {"at": "2026-12-23T10:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:6fd590b4804c6dd5:20261223T100000Z",
+        "lines": "7-7",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T10:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:89aea4948ba3db74:20261223T100000Z",
+        "lines": "5-5",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T10:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:95890abf3aad79d8:20261223T100000Z",
+        "lines": "5-5",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T10:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:e327b5f67e64e874:20261223T100000Z",
+        "lines": "9-9",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:pay:p1:inst-read",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T10:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:ea6ef23f7c08645e:20261223T100000Z",
+        "lines": "8-8",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       }
+      ],
       "key": "code:gears/pay/src/lib.rs",
       "out": {},
       "truncated": false
@@ -1114,7 +1234,7 @@
      "sec:gears/pay/docs/PRD.md#refunding": {"key": "sec:gears/pay/docs/PRD.md#refunding", "name": null, "payload": {}, "type": "gts.cf.core.graph.node.v1~cf.core.graph.phantom_node.v1~"}
     },
     "ontology": {
-     "counts": {"behavior": 1, "code_file": 1, "decision": 4, "design_element": 1, "document": 8, "finding": 35, "phantom_node": 9, "requirement": 7, "section": 18, "step": 3},
+     "counts": {"behavior": 1, "code_file": 1, "decision": 4, "design_element": 1, "document": 8, "finding": 35, "phantom_node": 8, "requirement": 7, "section": 18, "step": 3},
      "edges": {
       "about": {"description": "The concept the fact gives a value to; `aspect` names the slot.", "from": ["fact"], "kind": "static (from the documents)", "to": ["concept"]},
       "addresses": {"description": "The decision answers the requirement.", "from": ["decision"], "kind": "static (from the documents)", "to": ["requirement"]},
@@ -1136,7 +1256,7 @@
        "description": "A finding rests on this passage (role: side_a / side_b of a contradiction).",
        "from": ["finding"],
        "kind": "analysis (a judge's conclusion, with provenance)",
-       "to": ["document", "section"]
+       "to": ["document", "section", "code_file"]
       },
       "has_section": {"description": "The document's heading sections.", "from": ["document"], "kind": "static (from the documents)", "to": ["section"]},
       "has_step": {"description": "A behavior's CDSL instruction.", "from": ["behavior"], "kind": "static (from the documents)", "to": ["step"]},
@@ -1160,7 +1280,7 @@
        "to": ["requirement"]
       },
       "links_to": {
-       "description": "A Markdown link in a document: from the section it stands in (or the document) to a document, a section by anchor, or a repository path. A link whose target does not exist points at an undefined key (a phantom in graph-storage).",
+       "description": "A Markdown link: from the section it stands in (or the document) to a document, a section by its anchor, or a path of the repository. One that leads nowhere ends at a `phantom_node`.",
        "from": ["document", "section"],
        "kind": "static (from the documents)",
        "to": ["document", "section", "repo_path"]
@@ -1195,7 +1315,7 @@
       "specifies": {"description": "A FEATURE's status item owns the behaviors the same FEATURE document defines.", "from": ["work_item"], "kind": "static (from the documents)", "to": ["behavior"]},
       "stated_in": {"description": "Where the fact is stated: the section its quote stands in (or the document).", "from": ["fact"], "kind": "static (from the documents)", "to": ["section", "document"]},
       "supersedes": {
-       "description": "A decision record states that it replaces another (front matter, a banner, a `**Supersedes**` field, or a sentence; ingest.supersession), from the new record to the old. `scope` whole or partial; `how` the way it was stated; `quote` the stating line.",
+       "description": "A decision record says that it replaces another, in its front matter, a banner, a `**Supersedes**` field or a sentence: from the new record to the old, whole or in part, with the line that says so.",
        "from": ["document"],
        "kind": "static (from the documents)",
        "to": ["document"]
@@ -1211,39 +1331,45 @@
       "design_element": "A design element: component, principle, constraint, interface, sequence, data entity, topology, tech choice.",
       "document": "A spec artifact file of a gear (PRD, DESIGN, ADR, DECOMPOSITION, FEATURE).",
       "fact": "One statement of the documents giving a value to a slot (subject / aspect): a limit, an owner, a trigger, a cardinality, an access rule, a chosen option. Extracted by a model; the quote is verified verbatim against the lines it names.",
-      "finding": "A rule's conclusion that needs a person: e.g. two passages that contradict each other (contradiction.value), a broken link. Written by `python -m ingest.analysis` (scope `analysis:<gear>`) or `python -m specq.store` (scope `findings:<label>`, every rule); `finding_cites` edges point at the passages. `fingerprint` is the finding's identity across revisions and surfaces (PR threads, the graph page, MCP); `gate` block or advise.",
+      "finding": "What a rule or a judge concluded and a person decides on, such as a broken link or two passages that contradict each other. Its `finding_cites` edges point at the passages; its `fingerprint` is the same from run to run.",
       "repo_path": "A file or directory of the repository that a document links to (code, schema, image), outside the Markdown documents themselves.",
       "requirement": "A product requirement: functional, non-functional, use case, contract or upstream requirement.",
-      "section": "A heading section of a DESIGN or ADR document: its own text up to the next heading. Searchable by text and vector, so a judge can retrieve the section that answers a requirement.",
+      "section": "A heading of a document with its own text, up to the next heading. Found by text and by vector, so a judge can find the section that answers a requirement.",
       "step": "A CDSL instruction (`inst-*`) inside a behavior; the unit code markers bind to.",
       "work_item": "A delivery unit: DECOMPOSITION status/feature or a FEATURE's implementation status."
-     }
+     },
+     "undefined": {"files": 1, "headings": 3, "ids": 2, "markers": 2}
     },
     "overview": {
-     "counts": {"behavior": 1, "code_file": 1, "decision": 4, "design_element": 1, "document": 8, "finding": 35, "phantom_node": 9, "requirement": 7, "section": 18, "step": 3},
+     "counts": {"behavior": 1, "code_file": 1, "decision": 4, "design_element": 1, "document": 8, "finding": 35, "phantom_node": 8, "requirement": 7, "section": 18, "step": 3},
      "edges": [
-      {"from": "finding:1591b3367ee8c9c9:20261223T100000Z", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0002-price-again.md", "type": "finding_cites"},
-      {"from": "finding:6cc4b824f97c7199:20261223T100000Z", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0002-price-again.md", "type": "finding_cites"},
-      {"from": "finding:both:1", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "finding_cites"},
-      {"from": "finding:both:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
-      {"from": "finding:both:2", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "finding_cites"},
-      {"from": "finding:dd6bc9f44de99b05:20261223T100000Z", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "finding_cites"},
-      {"from": "finding:de0c78cb70b2661e:20261223T100000Z", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "finding_cites"},
-      {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "finding_cites"},
-      {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
-      {"from": "finding:same:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
-      {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-      {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-      {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
-      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
+      {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "materialized_by"},
       {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "addresses"},
       {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "addresses"},
       {"from": "cpt-cf-pay-adr-price", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "addresses"},
+      {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
+      {"from": "cpt-cf-pay-component-till", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "realizes"},
+      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "code:gears/pay/src/lib.rs", "type": "implemented_by"},
+      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-charge", "type": "has_step"},
+      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-print", "type": "has_step"},
+      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-read", "type": "has_step"},
+      {"from": "cpt-cf-pay-flow-take#inst-read", "kind": "static", "to": "code:gears/pay/src/lib.rs", "type": "implemented_by"},
+      {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
+      {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
       {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-adr-price", "type": "defines"},
+      {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
       {"from": "doc:gears/pay/docs/ADR/0002-price-again.md", "kind": "static", "to": "cpt-cf-pay-adr-price-again", "type": "defines"},
+      {"from": "doc:gears/pay/docs/ADR/0002-price-again.md", "kind": "static", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "supersedes"},
       {"from": "doc:gears/pay/docs/ADR/0003-stays.md", "kind": "static", "to": "cpt-cf-pay-adr-stays", "type": "defines"},
       {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-adr-gone", "type": "defines"},
+      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "references"},
+      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"},
+      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "references"},
+      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "defines"},
+      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-notify", "type": "references"},
+      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
+      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"},
       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-export", "type": "defines"},
       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-import", "type": "defines"},
       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-notify", "type": "defines"},
@@ -1252,25 +1378,25 @@
       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "defines"},
       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "defines"},
       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "defines"},
+      {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take", "type": "defines"},
       {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-charge", "type": "defines"},
       {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-print", "type": "defines"},
       {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-read", "type": "defines"},
-      {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take", "type": "defines"},
-      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-charge", "type": "has_step"},
-      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-print", "type": "has_step"},
-      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-read", "type": "has_step"},
-      {"from": "cpt-cf-pay-flow-take#inst-read", "kind": "static", "to": "code:gears/pay/src/lib.rs", "type": "implemented_by"},
-      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "code:gears/pay/src/lib.rs", "type": "implemented_by"},
-      {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "materialized_by"},
-      {"from": "cpt-cf-pay-component-till", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "realizes"},
-      {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
-      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "references"},
-      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"},
-      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "references"},
-      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-notify", "type": "references"},
-      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
-      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"},
-      {"from": "doc:gears/pay/docs/ADR/0002-price-again.md", "kind": "static", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "supersedes"}
+      {"from": "finding:1591b3367ee8c9c9:20261223T100000Z", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0002-price-again.md", "type": "finding_cites"},
+      {"from": "finding:6cc4b824f97c7199:20261223T100000Z", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0002-price-again.md", "type": "finding_cites"},
+      {"from": "finding:6fd590b4804c6dd5:20261223T100000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+      {"from": "finding:89aea4948ba3db74:20261223T100000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+      {"from": "finding:95890abf3aad79d8:20261223T100000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+      {"from": "finding:both:1", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "finding_cites"},
+      {"from": "finding:both:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
+      {"from": "finding:both:2", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "finding_cites"},
+      {"from": "finding:dd6bc9f44de99b05:20261223T100000Z", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "finding_cites"},
+      {"from": "finding:de0c78cb70b2661e:20261223T100000Z", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "finding_cites"},
+      {"from": "finding:e327b5f67e64e874:20261223T100000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+      {"from": "finding:ea6ef23f7c08645e:20261223T100000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+      {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "finding_cites"},
+      {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
+      {"from": "finding:same:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"}
      ],
      "nodes": [
       {"key": "code:gears/pay/src/lib.rs", "name": "src/lib.rs", "path": "gears/pay/src/lib.rs", "type": "code_file"},
@@ -1338,7 +1464,7 @@
      "types": ["actor", "behavior", "code_file", "concept", "decision", "design_element", "document", "finding", "repo_path", "requirement", "step", "work_item"]
     },
     "overview of some": {
-     "counts": {"behavior": 1, "code_file": 1, "decision": 4, "design_element": 1, "document": 8, "finding": 35, "phantom_node": 9, "requirement": 7, "section": 18, "step": 3},
+     "counts": {"behavior": 1, "code_file": 1, "decision": 4, "design_element": 1, "document": 8, "finding": 35, "phantom_node": 8, "requirement": 7, "section": 18, "step": 3},
      "edges": [
       {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "sec:gears/pay/docs/ADR/0001-price.md#adr-0001-price", "type": "has_section"},
       {"from": "doc:gears/pay/docs/ADR/0002-price-again.md", "kind": "static", "to": "sec:gears/pay/docs/ADR/0002-price-again.md#adr-0002-price-again", "type": "has_section"},
@@ -1402,6 +1528,11 @@
      "code:gears/pay/src/lib.rs": {
       "depth": 2,
       "edges": [
+       {"from": "finding:6fd590b4804c6dd5:20261223T100000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+       {"from": "finding:89aea4948ba3db74:20261223T100000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+       {"from": "finding:95890abf3aad79d8:20261223T100000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+       {"from": "finding:e327b5f67e64e874:20261223T100000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+       {"from": "finding:ea6ef23f7c08645e:20261223T100000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
        {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "sec:gears/pay/docs/features/take.md#take", "type": "defined_in"},
        {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-read", "type": "defines"},
        {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take", "type": "defines"},
@@ -1416,6 +1547,11 @@
       "key": "code:gears/pay/src/lib.rs",
       "nodes": [
        {"key": "code:gears/pay/src/lib.rs", "name": "src/lib.rs", "path": "gears/pay/src/lib.rs", "type": "code_file"},
+       {"key": "finding:6fd590b4804c6dd5:20261223T100000Z", "name": "marker.malformed: gears/pay/src/lib.rs:7 @cpt-begin:cpt-cf-pay-flow-take:p1", "type": "finding"},
+       {"key": "finding:89aea4948ba3db74:20261223T100000Z", "name": "marker.balanced: cpt-cf-pay-flow-take#inst-lost@gears/pay/src/lib.rs:5", "type": "finding"},
+       {"key": "finding:95890abf3aad79d8:20261223T100000Z", "name": "orphan.code-marker: cpt-cf-pay-flow-take#inst-lost@gears/pay/src/lib.rs:5", "type": "finding"},
+       {"key": "finding:e327b5f67e64e874:20261223T100000Z", "name": "marker.malformed: gears/pay/src/lib.rs:9 @cpt-begin:pay:p1:inst-read", "type": "finding"},
+       {"key": "finding:ea6ef23f7c08645e:20261223T100000Z", "name": "marker.malformed: gears/pay/src/lib.rs:8 @cpt-begin:cpt-cf-pay-flow-take", "type": "finding"},
        {"key": "cpt-cf-pay-flow-take#inst-lost", "name": null, "type": "phantom_node"},
        {"key": "cpt-cf-pay-flow-take#inst-read", "line": 5, "name": "Read the card", "path": "gears/pay/docs/features/take.md", "type": "step"},
        {"key": "cpt-cf-pay-flow-take", "line": 3, "name": "Take", "path": "gears/pay/docs/features/take.md", "type": "behavior"},
@@ -1960,10 +2096,7 @@
       "depth": 3,
       "edges": [],
       "key": "code:gears/pay/src/lib.rs",
-      "nodes": [
-       {"key": "code:gears/pay/src/lib.rs", "name": "src/lib.rs", "path": "gears/pay/src/lib.rs", "type": "code_file"},
-       {"key": "doc:gears/pay/docs/features/take.md", "name": "Take", "path": "gears/pay/docs/features/take.md", "type": "document"}
-      ],
+      "nodes": [{"key": "code:gears/pay/src/lib.rs", "name": "src/lib.rs", "path": "gears/pay/src/lib.rs", "type": "code_file"}],
       "truncated": true
      },
      "cpt-cf-pay-component-till": {
@@ -2122,7 +2255,7 @@
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:428be3b04270333b:20261223T100000Z|sec:gears/pay/docs/ADR/0003-stays.md#adr-0003-stays|20261223T100000Z:at": {"lines": "1-1", "path": "gears/pay/docs/ADR/0003-stays.md", "quote": "", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:6cc4b824f97c7199:20261223T100000Z|doc:gears/pay/docs/ADR/0002-price-again.md|20261223T100000Z:side_a": {"lines": "2-2", "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "status: proposed", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "side_a"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:6cc4b824f97c7199:20261223T100000Z|sec:gears/pay/docs/ADR/0002-price-again.md#adr-0002-price-again|20261223T100000Z:side_b": {"lines": "11-11", "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "**Built**: in the first release.", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "side_b"},
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:6fd590b4804c6dd5:20261223T100000Z|doc:gears/pay/src/lib.rs|20261223T100000Z:at": {"lines": "7-7", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
+    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:6fd590b4804c6dd5:20261223T100000Z|code:gears/pay/src/lib.rs|20261223T100000Z:at": {"lines": "7-7", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:713f2d23390ed39d:20261223T100000Z|sec:gears/pay/docs/DESIGN.md#drivers|20261223T100000Z:side_a": {"lines": "12-19", "path": "gears/pay/docs/DESIGN.md", "quote": "- [x] `p1` - `cpt-cf-pay-fr-take`", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "side_a"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:713f2d23390ed39d:20261223T100000Z|sec:gears/pay/docs/PRD.md#take-a-payment|20261223T100000Z:side_b": {"lines": "5-5", "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-take`", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "side_b"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:753023dcd259c21e:20261223T100000Z|sec:gears/pay/docs/DESIGN.md#design-of-gear-name|20261223T100000Z:at": {
@@ -2140,8 +2273,8 @@
      "role": "at"
     },
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:8778d8d13be9bce5:20261223T100000Z|sec:gears/pay/docs/features/take.md#take|20261223T100000Z:at": {"lines": "1-1", "path": "gears/pay/docs/features/take.md", "quote": "", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:89aea4948ba3db74:20261223T100000Z|doc:gears/pay/src/lib.rs|20261223T100000Z:at": {"lines": "5-5", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:95890abf3aad79d8:20261223T100000Z|doc:gears/pay/src/lib.rs|20261223T100000Z:at": {"lines": "5-5", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
+    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:89aea4948ba3db74:20261223T100000Z|code:gears/pay/src/lib.rs|20261223T100000Z:at": {"lines": "5-5", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
+    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:95890abf3aad79d8:20261223T100000Z|code:gears/pay/src/lib.rs|20261223T100000Z:at": {"lines": "5-5", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:9ebb97a75170497d:20261223T100000Z|sec:gears/plain/docs/PRD.md#plain|20261223T100000Z:at": {"lines": "1-1", "path": "gears/plain/docs/PRD.md", "quote": "", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:a77c5908ccb85c47:20261223T100000Z|sec:gears/pay/docs/PRD.md#audit-again|20261223T100000Z:side_b": {"lines": "41-41", "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-nfr-audit`", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "side_b"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:a77c5908ccb85c47:20261223T100000Z|sec:gears/pay/docs/PRD.md#audit|20261223T100000Z:side_a": {"lines": "35-35", "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-nfr-audit`", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "side_a"},
@@ -2163,7 +2296,7 @@
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:de0c78cb70b2661e:20261223T100000Z|doc:gears/pay/docs/ADR/0001-price.md|20261223T100000Z:side_b": {"lines": "2-2", "path": "gears/pay/docs/ADR/0001-price.md", "quote": "status: accepted", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "side_b"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:de0c78cb70b2661e:20261223T100000Z|sec:gears/pay/docs/ADR/0002-price-again.md#adr-0002-price-again|20261223T100000Z:side_a": {"lines": "9-9", "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "**Supersedes**: [ADR-0001](0001-price.md)", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "side_a"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:df17025ffa229856:20261223T100000Z|sec:gears/pay/docs/PRD.md#report|20261223T100000Z:at": {"lines": "17-17", "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-report`", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:e327b5f67e64e874:20261223T100000Z|doc:gears/pay/src/lib.rs|20261223T100000Z:at": {"lines": "9-9", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:pay:p1:inst-read", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
+    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:e327b5f67e64e874:20261223T100000Z|code:gears/pay/src/lib.rs|20261223T100000Z:at": {"lines": "9-9", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:pay:p1:inst-read", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:ea1cf2d52c1a8f8a:20261223T100000Z|sec:gears/pay/docs/DESIGN.md#snake_case-names|20261223T100000Z:at": {
      "lines": "21-21",
      "path": "gears/pay/docs/DESIGN.md",
@@ -2171,7 +2304,7 @@
      "revision": "38282cec131e279d743938c701b49955eac5a497",
      "role": "at"
     },
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:ea6ef23f7c08645e:20261223T100000Z|doc:gears/pay/src/lib.rs|20261223T100000Z:at": {"lines": "8-8", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
+    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:ea6ef23f7c08645e:20261223T100000Z|code:gears/pay/src/lib.rs|20261223T100000Z:at": {"lines": "8-8", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:fa7987a88a4554a5:20261223T100000Z|sec:gears/pay/docs/PRD.md#export-deferred|20261223T100000Z:at": {"lines": "23-23", "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-export`", "revision": "38282cec131e279d743938c701b49955eac5a497", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:linked:1|doc:gears/pay/docs/DESIGN.md|run:side_a": {"lines": "3", "path": "gears/pay/docs/DESIGN.md", "quote": "so it says", "revision": "abc", "role": "side_a"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:linked:1|doc:gears/pay/docs/PRD.md|run:side_b": {"lines": "1-2", "path": "gears/pay/docs/PRD.md", "quote": "so it says", "revision": "abc", "role": "side_b"},
@@ -2753,7 +2886,6 @@
       "unit": ["pay"]
      }
     ],
-    "doc:gears/pay/src/lib.rs": ["gts.cf.core.graph.node.v1~cf.core.graph.phantom_node.v1~", null, {}],
     "doc:gears/plain/docs/PRD.md": [
      "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~",
      "Plain",
@@ -4327,8 +4459,52 @@
     },
     "incoming": {
      "code:gears/pay/src/lib.rs": {
-      "in": {"implemented_by": ["cpt-cf-pay-flow-take#inst-lost", "cpt-cf-pay-flow-take#inst-read", "cpt-cf-pay-flow-take", "cpt-other-pay-dod-take"]},
-      "judged": [],
+      "in": {
+       "finding_cites": ["finding:6fd590b4804c6dd5:20261223T110000Z", "finding:95890abf3aad79d8:20261223T110000Z", "finding:e327b5f67e64e874:20261223T110000Z", "finding:ea6ef23f7c08645e:20261223T110000Z"],
+       "implemented_by": ["cpt-cf-pay-flow-take#inst-lost", "cpt-cf-pay-flow-take#inst-read", "cpt-cf-pay-flow-take", "cpt-other-pay-dod-take"]
+      },
+      "judged": [
+       {
+        "by": {"at": "2026-12-23T11:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:6fd590b4804c6dd5:20261223T110000Z",
+        "lines": "7-7",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T11:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:95890abf3aad79d8:20261223T110000Z",
+        "lines": "5-5",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T11:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:e327b5f67e64e874:20261223T110000Z",
+        "lines": "9-9",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:pay:p1:inst-read",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T11:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:ea6ef23f7c08645e:20261223T110000Z",
+        "lines": "8-8",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       }
+      ],
       "key": "code:gears/pay/src/lib.rs",
       "out": {},
       "truncated": false
@@ -4521,8 +4697,52 @@
     },
     "neighbors": {
      "code:gears/pay/src/lib.rs": {
-      "in": {"implemented_by": ["cpt-cf-pay-flow-take#inst-lost", "cpt-cf-pay-flow-take#inst-read", "cpt-cf-pay-flow-take", "cpt-other-pay-dod-take"]},
-      "judged": [],
+      "in": {
+       "finding_cites": ["finding:6fd590b4804c6dd5:20261223T110000Z", "finding:95890abf3aad79d8:20261223T110000Z", "finding:e327b5f67e64e874:20261223T110000Z", "finding:ea6ef23f7c08645e:20261223T110000Z"],
+       "implemented_by": ["cpt-cf-pay-flow-take#inst-lost", "cpt-cf-pay-flow-take#inst-read", "cpt-cf-pay-flow-take", "cpt-other-pay-dod-take"]
+      },
+      "judged": [
+       {
+        "by": {"at": "2026-12-23T11:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:6fd590b4804c6dd5:20261223T110000Z",
+        "lines": "7-7",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T11:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:95890abf3aad79d8:20261223T110000Z",
+        "lines": "5-5",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T11:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:e327b5f67e64e874:20261223T110000Z",
+        "lines": "9-9",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:pay:p1:inst-read",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       },
+       {
+        "by": {"at": "2026-12-23T11:00:00Z", "method": "deterministic", "model": null},
+        "edge": "finding_cites",
+        "from": "finding:ea6ef23f7c08645e:20261223T110000Z",
+        "lines": "8-8",
+        "path": "gears/pay/src/lib.rs",
+        "quote": "// @cpt-begin:cpt-cf-pay-flow-take",
+        "role": "at",
+        "to": "code:gears/pay/src/lib.rs"
+       }
+      ],
       "key": "code:gears/pay/src/lib.rs",
       "out": {},
       "truncated": false
@@ -4861,7 +5081,7 @@
      "sec:gears/pay/docs/PRD.md#refunding": {"key": "sec:gears/pay/docs/PRD.md#refunding", "name": null, "payload": {}, "type": "gts.cf.core.graph.node.v1~cf.core.graph.phantom_node.v1~"}
     },
     "ontology": {
-     "counts": {"behavior": 1, "code_file": 1, "decision": 3, "design_element": 1, "document": 8, "finding": 39, "phantom_node": 12, "requirement": 8, "section": 20, "step": 3},
+     "counts": {"behavior": 1, "code_file": 1, "decision": 3, "design_element": 1, "document": 8, "finding": 39, "phantom_node": 10, "requirement": 8, "section": 20, "step": 3},
      "edges": {
       "about": {"description": "The concept the fact gives a value to; `aspect` names the slot.", "from": ["fact"], "kind": "static (from the documents)", "to": ["concept"]},
       "addresses": {"description": "The decision answers the requirement.", "from": ["decision"], "kind": "static (from the documents)", "to": ["requirement"]},
@@ -4883,7 +5103,7 @@
        "description": "A finding rests on this passage (role: side_a / side_b of a contradiction).",
        "from": ["finding"],
        "kind": "analysis (a judge's conclusion, with provenance)",
-       "to": ["document", "section"]
+       "to": ["document", "section", "code_file"]
       },
       "has_section": {"description": "The document's heading sections.", "from": ["document"], "kind": "static (from the documents)", "to": ["section"]},
       "has_step": {"description": "A behavior's CDSL instruction.", "from": ["behavior"], "kind": "static (from the documents)", "to": ["step"]},
@@ -4907,7 +5127,7 @@
        "to": ["requirement"]
       },
       "links_to": {
-       "description": "A Markdown link in a document: from the section it stands in (or the document) to a document, a section by anchor, or a repository path. A link whose target does not exist points at an undefined key (a phantom in graph-storage).",
+       "description": "A Markdown link: from the section it stands in (or the document) to a document, a section by its anchor, or a path of the repository. One that leads nowhere ends at a `phantom_node`.",
        "from": ["document", "section"],
        "kind": "static (from the documents)",
        "to": ["document", "section", "repo_path"]
@@ -4942,7 +5162,7 @@
       "specifies": {"description": "A FEATURE's status item owns the behaviors the same FEATURE document defines.", "from": ["work_item"], "kind": "static (from the documents)", "to": ["behavior"]},
       "stated_in": {"description": "Where the fact is stated: the section its quote stands in (or the document).", "from": ["fact"], "kind": "static (from the documents)", "to": ["section", "document"]},
       "supersedes": {
-       "description": "A decision record states that it replaces another (front matter, a banner, a `**Supersedes**` field, or a sentence; ingest.supersession), from the new record to the old. `scope` whole or partial; `how` the way it was stated; `quote` the stating line.",
+       "description": "A decision record says that it replaces another, in its front matter, a banner, a `**Supersedes**` field or a sentence: from the new record to the old, whole or in part, with the line that says so.",
        "from": ["document"],
        "kind": "static (from the documents)",
        "to": ["document"]
@@ -4958,66 +5178,71 @@
       "design_element": "A design element: component, principle, constraint, interface, sequence, data entity, topology, tech choice.",
       "document": "A spec artifact file of a gear (PRD, DESIGN, ADR, DECOMPOSITION, FEATURE).",
       "fact": "One statement of the documents giving a value to a slot (subject / aspect): a limit, an owner, a trigger, a cardinality, an access rule, a chosen option. Extracted by a model; the quote is verified verbatim against the lines it names.",
-      "finding": "A rule's conclusion that needs a person: e.g. two passages that contradict each other (contradiction.value), a broken link. Written by `python -m ingest.analysis` (scope `analysis:<gear>`) or `python -m specq.store` (scope `findings:<label>`, every rule); `finding_cites` edges point at the passages. `fingerprint` is the finding's identity across revisions and surfaces (PR threads, the graph page, MCP); `gate` block or advise.",
+      "finding": "What a rule or a judge concluded and a person decides on, such as a broken link or two passages that contradict each other. Its `finding_cites` edges point at the passages; its `fingerprint` is the same from run to run.",
       "repo_path": "A file or directory of the repository that a document links to (code, schema, image), outside the Markdown documents themselves.",
       "requirement": "A product requirement: functional, non-functional, use case, contract or upstream requirement.",
-      "section": "A heading section of a DESIGN or ADR document: its own text up to the next heading. Searchable by text and vector, so a judge can retrieve the section that answers a requirement.",
+      "section": "A heading of a document with its own text, up to the next heading. Found by text and by vector, so a judge can find the section that answers a requirement.",
       "step": "A CDSL instruction (`inst-*`) inside a behavior; the unit code markers bind to.",
       "work_item": "A delivery unit: DECOMPOSITION status/feature or a FEATURE's implementation status."
-     }
+     },
+     "undefined": {"files": 1, "headings": 4, "ids": 3, "markers": 2}
     },
     "overview": {
-     "counts": {"behavior": 1, "code_file": 1, "decision": 3, "design_element": 1, "document": 8, "finding": 39, "phantom_node": 12, "requirement": 8, "section": 20, "step": 3},
+     "counts": {"behavior": 1, "code_file": 1, "decision": 3, "design_element": 1, "document": 8, "finding": 39, "phantom_node": 10, "requirement": 8, "section": 20, "step": 3},
      "edges": [
+      {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "materialized_by"},
+      {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "addresses"},
+      {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "addresses"},
+      {"from": "cpt-cf-pay-adr-price", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "addresses"},
+      {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
+      {"from": "cpt-cf-pay-component-till", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "realizes"},
+      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "code:gears/pay/src/lib.rs", "type": "implemented_by"},
+      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-charge", "type": "has_step"},
+      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-print", "type": "has_step"},
+      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-read", "type": "has_step"},
+      {"from": "cpt-cf-pay-flow-take#inst-read", "kind": "static", "to": "code:gears/pay/src/lib.rs", "type": "implemented_by"},
+      {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
+      {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
+      {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-adr-price", "type": "defines"},
+      {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
+      {"from": "doc:gears/pay/docs/ADR/0002-price-again.md", "kind": "static", "to": "cpt-cf-pay-adr-price-again", "type": "defines"},
+      {"from": "doc:gears/pay/docs/ADR/0002-price-again.md", "kind": "static", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "supersedes"},
+      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-adr-gone", "type": "defines"},
+      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "references"},
+      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"},
+      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "references"},
+      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
+      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "defines"},
+      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-notify", "type": "references"},
+      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
+      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"},
+      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-export", "type": "defines"},
+      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-import", "type": "defines"},
+      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-notify", "type": "defines"},
+      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "defines"},
+      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-report", "type": "defines"},
+      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-report-again", "type": "defines"},
+      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "defines"},
+      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "defines"},
+      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "defines"},
+      {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take", "type": "defines"},
+      {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-charge", "type": "defines"},
+      {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-print", "type": "defines"},
+      {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-read", "type": "defines"},
       {"from": "finding:1591b3367ee8c9c9:20261223T110000Z", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0002-price-again.md", "type": "finding_cites"},
       {"from": "finding:6cc4b824f97c7199:20261223T110000Z", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0002-price-again.md", "type": "finding_cites"},
+      {"from": "finding:6fd590b4804c6dd5:20261223T110000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+      {"from": "finding:95890abf3aad79d8:20261223T110000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
       {"from": "finding:both:1", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "finding_cites"},
       {"from": "finding:both:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
       {"from": "finding:both:2", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "finding_cites"},
       {"from": "finding:dd6bc9f44de99b05:20261223T110000Z", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "finding_cites"},
       {"from": "finding:de0c78cb70b2661e:20261223T110000Z", "kind": "analysis", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "finding_cites"},
+      {"from": "finding:e327b5f67e64e874:20261223T110000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+      {"from": "finding:ea6ef23f7c08645e:20261223T110000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
       {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "finding_cites"},
       {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
-      {"from": "finding:same:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
-      {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-      {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-      {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
-      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
-      {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "addresses"},
-      {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "addresses"},
-      {"from": "cpt-cf-pay-adr-price", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "addresses"},
-      {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-adr-price", "type": "defines"},
-      {"from": "doc:gears/pay/docs/ADR/0002-price-again.md", "kind": "static", "to": "cpt-cf-pay-adr-price-again", "type": "defines"},
-      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-adr-gone", "type": "defines"},
-      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "defines"},
-      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-export", "type": "defines"},
-      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-import", "type": "defines"},
-      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-notify", "type": "defines"},
-      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "defines"},
-      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-report-again", "type": "defines"},
-      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-report", "type": "defines"},
-      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "defines"},
-      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "defines"},
-      {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "defines"},
-      {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-charge", "type": "defines"},
-      {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-print", "type": "defines"},
-      {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-read", "type": "defines"},
-      {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take", "type": "defines"},
-      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-charge", "type": "has_step"},
-      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-print", "type": "has_step"},
-      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-read", "type": "has_step"},
-      {"from": "cpt-cf-pay-flow-take#inst-read", "kind": "static", "to": "code:gears/pay/src/lib.rs", "type": "implemented_by"},
-      {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "code:gears/pay/src/lib.rs", "type": "implemented_by"},
-      {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "materialized_by"},
-      {"from": "cpt-cf-pay-component-till", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "realizes"},
-      {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
-      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "references"},
-      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"},
-      {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "references"},
-      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-notify", "type": "references"},
-      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
-      {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"},
-      {"from": "doc:gears/pay/docs/ADR/0002-price-again.md", "kind": "static", "to": "doc:gears/pay/docs/ADR/0001-price.md", "type": "supersedes"}
+      {"from": "finding:same:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"}
      ],
      "nodes": [
       {"key": "code:gears/pay/src/lib.rs", "name": "src/lib.rs", "path": "gears/pay/src/lib.rs", "type": "code_file"},
@@ -5089,7 +5314,7 @@
      "types": ["actor", "behavior", "code_file", "concept", "decision", "design_element", "document", "finding", "repo_path", "requirement", "step", "work_item"]
     },
     "overview of some": {
-     "counts": {"behavior": 1, "code_file": 1, "decision": 3, "design_element": 1, "document": 8, "finding": 39, "phantom_node": 12, "requirement": 8, "section": 20, "step": 3},
+     "counts": {"behavior": 1, "code_file": 1, "decision": 3, "design_element": 1, "document": 8, "finding": 39, "phantom_node": 10, "requirement": 8, "section": 20, "step": 3},
      "edges": [
       {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "sec:gears/pay/docs/ADR/0001-price.md#adr-0001-price", "type": "has_section"},
       {"from": "doc:gears/pay/docs/ADR/0002-price-again.md", "kind": "static", "to": "sec:gears/pay/docs/ADR/0002-price-again.md#adr-0002-price-again", "type": "has_section"},
@@ -5152,6 +5377,10 @@
      "code:gears/pay/src/lib.rs": {
       "depth": 2,
       "edges": [
+       {"from": "finding:6fd590b4804c6dd5:20261223T110000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+       {"from": "finding:95890abf3aad79d8:20261223T110000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+       {"from": "finding:e327b5f67e64e874:20261223T110000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
+       {"from": "finding:ea6ef23f7c08645e:20261223T110000Z", "kind": "analysis", "to": "code:gears/pay/src/lib.rs", "type": "finding_cites"},
        {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "sec:gears/pay/docs/features/take.md#take", "type": "defined_in"},
        {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-read", "type": "defines"},
        {"from": "doc:gears/pay/docs/features/take.md", "kind": "static", "to": "cpt-cf-pay-flow-take", "type": "defines"},
@@ -5166,6 +5395,10 @@
       "key": "code:gears/pay/src/lib.rs",
       "nodes": [
        {"key": "code:gears/pay/src/lib.rs", "name": "src/lib.rs", "path": "gears/pay/src/lib.rs", "type": "code_file"},
+       {"key": "finding:6fd590b4804c6dd5:20261223T110000Z", "name": "marker.malformed: gears/pay/src/lib.rs:7 @cpt-begin:cpt-cf-pay-flow-take:p1", "type": "finding"},
+       {"key": "finding:95890abf3aad79d8:20261223T110000Z", "name": "orphan.code-marker: cpt-cf-pay-flow-take#inst-lost@gears/pay/src/lib.rs:5", "type": "finding"},
+       {"key": "finding:e327b5f67e64e874:20261223T110000Z", "name": "marker.malformed: gears/pay/src/lib.rs:9 @cpt-begin:pay:p1:inst-read", "type": "finding"},
+       {"key": "finding:ea6ef23f7c08645e:20261223T110000Z", "name": "marker.malformed: gears/pay/src/lib.rs:8 @cpt-begin:cpt-cf-pay-flow-take", "type": "finding"},
        {"key": "cpt-cf-pay-flow-take#inst-lost", "name": null, "type": "phantom_node"},
        {"key": "cpt-cf-pay-flow-take#inst-read", "line": 5, "name": "Read the card", "path": "gears/pay/docs/features/take.md", "type": "step"},
        {"key": "cpt-cf-pay-flow-take", "line": 3, "name": "Take", "path": "gears/pay/docs/features/take.md", "type": "behavior"},
@@ -5906,7 +6139,7 @@
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:398c7b109b659dca:20261223T110000Z|sec:gears/pay/docs/ADR/0004-gone.md#adr-0004-gone|20261223T110000Z:side_b": {"lines": "7-7", "path": "gears/pay/docs/ADR/0004-gone.md", "quote": "**ID**: `cpt-cf-pay-adr-gone`", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "side_b"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:6cc4b824f97c7199:20261223T110000Z|doc:gears/pay/docs/ADR/0002-price-again.md|20261223T110000Z:side_a": {"lines": "2-2", "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "status: proposed", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "side_a"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:6cc4b824f97c7199:20261223T110000Z|sec:gears/pay/docs/ADR/0002-price-again.md#adr-0002-price-again|20261223T110000Z:side_b": {"lines": "11-11", "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "**Built**: in the first release.", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "side_b"},
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:6fd590b4804c6dd5:20261223T110000Z|doc:gears/pay/src/lib.rs|20261223T110000Z:at": {"lines": "7-7", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
+    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:6fd590b4804c6dd5:20261223T110000Z|code:gears/pay/src/lib.rs|20261223T110000Z:at": {"lines": "7-7", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:713f2d23390ed39d:20261223T110000Z|sec:gears/pay/docs/DESIGN.md#drivers|20261223T110000Z:side_a": {"lines": "15-22", "path": "gears/pay/docs/DESIGN.md", "quote": "- [x] `p1` - `cpt-cf-pay-fr-take`", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "side_a"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:713f2d23390ed39d:20261223T110000Z|sec:gears/pay/docs/PRD.md#take-a-payment|20261223T110000Z:side_b": {"lines": "5-5", "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-take`", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "side_b"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:722c77e0dd27ccf9:20261223T110000Z|sec:gears/pay/docs/features/take.md#take|20261223T110000Z:at": {"lines": "9-9", "path": "gears/pay/docs/features/take.md", "quote": "Why it waits: [ADR-0003](../ADR/0003-stays.md).", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
@@ -5919,7 +6152,7 @@
      "role": "at"
     },
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:8778d8d13be9bce5:20261223T110000Z|sec:gears/pay/docs/features/take.md#take|20261223T110000Z:at": {"lines": "1-1", "path": "gears/pay/docs/features/take.md", "quote": "", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:95890abf3aad79d8:20261223T110000Z|doc:gears/pay/src/lib.rs|20261223T110000Z:at": {"lines": "5-5", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
+    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:95890abf3aad79d8:20261223T110000Z|code:gears/pay/src/lib.rs|20261223T110000Z:at": {"lines": "5-5", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take:p1:inst-lost", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:9d5c89f7ea37e5cb:20261223T110000Z|sec:gears/pay/docs/PRD.md#report-again|20261223T110000Z:at": {"lines": "51-51", "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-report-again`", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:9ebb97a75170497d:20261223T110000Z|sec:gears/plain/docs/PRD.md#plain|20261223T110000Z:at": {"lines": "1-1", "path": "gears/plain/docs/PRD.md", "quote": "", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:a77c5908ccb85c47:20261223T110000Z|sec:gears/pay/docs/PRD.md#audit-again|20261223T110000Z:side_b": {"lines": "41-41", "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-nfr-audit`", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "side_b"},
@@ -5942,7 +6175,7 @@
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:de0c78cb70b2661e:20261223T110000Z|doc:gears/pay/docs/ADR/0001-price.md|20261223T110000Z:side_b": {"lines": "2-2", "path": "gears/pay/docs/ADR/0001-price.md", "quote": "status: accepted", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "side_b"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:de0c78cb70b2661e:20261223T110000Z|sec:gears/pay/docs/ADR/0002-price-again.md#adr-0002-price-again|20261223T110000Z:side_a": {"lines": "9-9", "path": "gears/pay/docs/ADR/0002-price-again.md", "quote": "**Supersedes**: [ADR-0001](0001-price.md)", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "side_a"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:df17025ffa229856:20261223T110000Z|sec:gears/pay/docs/PRD.md#report|20261223T110000Z:at": {"lines": "17-17", "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-report`", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:e327b5f67e64e874:20261223T110000Z|doc:gears/pay/src/lib.rs|20261223T110000Z:at": {"lines": "9-9", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:pay:p1:inst-read", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
+    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:e327b5f67e64e874:20261223T110000Z|code:gears/pay/src/lib.rs|20261223T110000Z:at": {"lines": "9-9", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:pay:p1:inst-read", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:ea1cf2d52c1a8f8a:20261223T110000Z|sec:gears/pay/docs/DESIGN.md#snake_case-names|20261223T110000Z:at": {
      "lines": "24-24",
      "path": "gears/pay/docs/DESIGN.md",
@@ -5950,7 +6183,7 @@
      "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d",
      "role": "at"
     },
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:ea6ef23f7c08645e:20261223T110000Z|doc:gears/pay/src/lib.rs|20261223T110000Z:at": {"lines": "8-8", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
+    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:ea6ef23f7c08645e:20261223T110000Z|code:gears/pay/src/lib.rs|20261223T110000Z:at": {"lines": "8-8", "path": "gears/pay/src/lib.rs", "quote": "// @cpt-begin:cpt-cf-pay-flow-take", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:f395bf7f66265016:20261223T110000Z|sec:gears/pay/docs/DESIGN.md#design-of-gear-name|20261223T110000Z:at": {"lines": "6-6", "path": "gears/pay/docs/DESIGN.md", "quote": "See also [nothing](./NONE.md) and [nothing", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:f3eca6c37faa878a:20261223T110000Z|sec:gears/pay/docs/guide {Name}.md#title|20261223T110000Z:at": {"lines": "1-1", "path": "gears/pay/docs/guide {Name}.md", "quote": "", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:fa7987a88a4554a5:20261223T110000Z|sec:gears/pay/docs/PRD.md#export-deferred|20261223T110000Z:at": {"lines": "23-23", "path": "gears/pay/docs/PRD.md", "quote": "- [ ] `p1` - **ID**: `cpt-cf-pay-fr-export`", "revision": "9d21c8b2c181c0ddad19879ea07050a86840db0d", "role": "at"},
@@ -6526,7 +6759,6 @@
       "unit": ["pay"]
      }
     ],
-    "doc:gears/pay/src/lib.rs": ["gts.cf.core.graph.node.v1~cf.core.graph.phantom_node.v1~", null, {}],
     "doc:gears/plain/docs/PRD.md": [
      "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~",
      "Plain",

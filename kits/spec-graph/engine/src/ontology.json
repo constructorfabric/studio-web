@@ -875,7 +875,7 @@
  {
   "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~",
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "description": "A heading section of a DESIGN or ADR document: its own text up to the next heading. Searchable by text and vector, so a judge can retrieve the section that answers a requirement.",
+  "description": "A heading of a document with its own text, up to the next heading. Found by text and by vector, so a judge can find the section that answers a requirement.",
   "x-gts-traits": {
    "index": [
     "/payload/gear",
@@ -1091,7 +1091,7 @@
  {
   "$id": "gts://gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.finding.v2~",
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "description": "A rule's conclusion that needs a person: e.g. two passages that contradict each other (contradiction.value), a broken link. Written by `python -m ingest.analysis` (scope `analysis:<gear>`) or `python -m specq.store` (scope `findings:<label>`, every rule); `finding_cites` edges point at the passages. `fingerprint` is the finding's identity across revisions and surfaces (PR threads, the graph page, MCP); `gate` block or advise.",
+  "description": "What a rule or a judge concluded and a person decides on, such as a broken link or two passages that contradict each other. Its `finding_cites` edges point at the passages; its `fingerprint` is the same from run to run.",
   "x-gts-traits": {
    "index": [
     "/payload/gear",
@@ -1944,7 +1944,7 @@
  {
   "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.links_to.v2~",
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "description": "A Markdown link in a document: from the section it stands in (or the document) to a document, a section by anchor, or a repository path. A link whose target does not exist points at an undefined key (a phantom in graph-storage).",
+  "description": "A Markdown link: from the section it stands in (or the document) to a document, a section by its anchor, or a path of the repository. One that leads nowhere ends at a `phantom_node`.",
   "x-gts-traits": {
    "src_types": [
     "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~",
@@ -2046,7 +2046,7 @@
  {
   "$id": "gts://gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.supersedes.v2~",
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "description": "A decision record states that it replaces another (front matter, a banner, a `**Supersedes**` field, or a sentence; ingest.supersession), from the new record to the old. `scope` whole or partial; `how` the way it was stated; `quote` the stating line.",
+  "description": "A decision record says that it replaces another, in its front matter, a banner, a `**Supersedes**` field or a sentence: from the new record to the old, whole or in part, with the line that says so.",
   "x-gts-traits": {
    "src_types": [
     "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~"
@@ -2451,7 +2451,8 @@
    ],
    "dst_types": [
     "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.document.v3~",
-    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~"
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.section.v2~",
+    "gts.cf.core.graph.node.v1~cf.core.graph.owned_node.v1~cf.ns.spec.code_file.v1~"
    ]
   },
   "type": "object",

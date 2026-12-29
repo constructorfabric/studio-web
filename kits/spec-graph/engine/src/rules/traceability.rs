@@ -253,16 +253,15 @@ fn system(id: &str) -> &str {
         .unwrap_or("")
 }
 
+/// The systems of the ids the documents define.
+fn systems<'g>(g: &'g Ground<'_>) -> BTreeSet<&'g str> {
+    let ids = g.view.nodes.values().map(|n| text(&n.payload, "cpt_id"));
+    ids.filter(|id| !id.is_empty()).map(system).collect()
+}
+
 /// `orphan.code-marker` (`code-inst-orphan`) and `marker.balanced` (`marker-begin-no-end`).
 fn markers(g: &Ground<'_>, out: &mut Vec<Verdict>) {
-    let own: BTreeSet<&str> = g
-        .view
-        .nodes
-        .values()
-        .map(|n| text(&n.payload, "cpt_id"))
-        .filter(|id| !id.is_empty())
-        .map(system)
-        .collect();
+    let own = systems(g);
     for e in g.edges("implemented_by") {
         let path = e.dst.strip_prefix("code:").unwrap_or(&e.dst);
         let gear = g.field(&e.dst, "gear");
@@ -412,8 +411,10 @@ fn done(g: &Ground<'_>, out: &mut Vec<Verdict>) {
     }
 }
 
-/// `reference.defined` (`ref-no-definition`): every id named is defined.
+/// `reference.defined` (`ref-no-definition`): every id named is defined. An id
+/// that names no gear may be of a document the graph does not read: advice.
 fn references(g: &Ground<'_>, out: &mut Vec<Verdict>) {
+    let own = systems(g);
     for e in g
         .edges("references")
         .chain(g.edges("mentions"))
@@ -424,24 +425,34 @@ fn references(g: &Ground<'_>, out: &mut Vec<Verdict>) {
             .strip_prefix("doc:")
             .or_else(|| e.src.strip_prefix("code:"))
             .unwrap_or(&e.src);
+        let mut advice = None;
         let (outcome, reason) = match g.owner(&e.dst) {
             Some(owner) => (
                 Outcome::Fail,
                 format!("{} is not defined in {owner}", e.dst),
             ),
+            None if !e.dst.starts_with("cpt-cf-") && own.contains(system(&e.dst)) => {
+                advice = Some("it may be defined in a document the graph does not read".to_owned());
+                (
+                    Outcome::Fail,
+                    format!("{} is defined in none of the documents read", e.dst),
+                )
+            }
             None => (
                 Outcome::Unknown,
                 "id of a gear outside the graph".to_owned(),
             ),
         };
         let (subject, gear) = (format!("{from}->{}", e.dst), g.field(&e.src, "gear"));
-        out.push(Verdict::new(
+        let mut verdict = Verdict::new(
             "reference.defined",
             subject,
             outcome,
             reason,
             vec![edge_evidence(e)],
             gear,
-        ));
+        );
+        verdict.advice = advice;
+        out.push(verdict);
     }
 }

@@ -186,3 +186,20 @@ fn an_anchor_is_the_one_github_makes() {
         assert_eq!(anchor(title), expected);
     }
 }
+
+#[test]
+fn a_definition_may_end_with_a_remark() {
+    let ids = |text: &str| {
+        let read = IdGrammar::default().read_document(text);
+        let ids = read.definitions.into_iter().map(|d| (d.id, d.priority));
+        ids.collect::<Vec<_>>()
+    };
+    let defined = vec![("cpt-shop-fr-pay".to_owned(), Some("p1".to_owned()))];
+    assert_eq!(
+        ids("- [ ] `p1` - **ID**: `cpt-shop-fr-pay` (approved)\n"),
+        defined
+    );
+    assert_eq!(ids("- [ ] `p1` - **ID**: `cpt-shop-fr-pay`\n"), defined);
+    // a sentence that goes on is no definition
+    assert_eq!(ids("**ID**: `cpt-shop-fr-pay` is named here\n"), []);
+}

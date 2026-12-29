@@ -255,8 +255,11 @@ fn rows(found: Found, scope: &str, sections: &Sections, registry: &Registry) -> 
     (nodes, edges)
 }
 
-/// Each document's sections by their first line.
-pub(crate) struct Sections<'v>(HashMap<&'v str, BTreeMap<usize, &'v str>>);
+/// Each document's sections by their first line, and the files of code.
+pub(crate) struct Sections<'v> {
+    of: HashMap<&'v str, BTreeMap<usize, &'v str>>,
+    code: HashMap<&'v str, &'v str>,
+}
 
 impl<'v> Sections<'v> {
     pub fn of(view: &'v GraphView) -> Self {
@@ -268,12 +271,24 @@ impl<'v> Sections<'v> {
                 .or_default()
                 .insert(line, key.as_str());
         }
-        Self(out)
+        let code = view
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.node_type == "code_file");
+        Self {
+            of: out,
+            code: code
+                .map(|(k, n)| (text(&n.payload, "path"), k.as_str()))
+                .collect(),
+        }
     }
 
-    /// The section a line stands in, or the document.
+    /// The section a line stands in, or the document or the file of code.
     pub fn at(&self, path: &str, line: usize) -> String {
-        let sections = self.0.get(path);
+        if let Some(key) = self.code.get(path) {
+            return (*key).to_owned();
+        }
+        let sections = self.of.get(path);
         let held = sections.and_then(|s| s.range(..=line).next_back());
         held.map_or_else(|| format!("doc:{path}"), |(_, key)| (*key).to_owned())
     }

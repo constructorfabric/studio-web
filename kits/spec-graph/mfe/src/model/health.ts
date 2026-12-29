@@ -36,6 +36,9 @@ export function findingsOn(key: string, neighbors: Neighbors | null, stored: Doc
   if (key.startsWith('doc:')) {
     const file = key.slice(4);
     hits = (p) => p.path === file;
+  } else if (key.startsWith('code:')) {
+    const file = key.slice(5);
+    hits = (p) => p.path === file;
   } else {
     const sections = (key.startsWith('sec:') ? [key] : (neighbors?.out.defined_in ?? [])).map(sectionOf);
     if (!sections.length) return [];

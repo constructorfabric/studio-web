@@ -1926,8 +1926,8 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .description(
             "The node types (document, section, requirement, design element, decision, …) and edge \
          types the spec graph is built of, what each edge connects and whether it is static or a \
-         judge's conclusion, how keys are formed, and how many nodes of each type the project's \
-         graph holds.",
+         judge's conclusion, how keys are formed, how many nodes of each type the project's \
+         graph holds, and what its `phantom_node`s stand for (`undefined`).",
         )
         .tag("StudioSpecGraph")
         .authenticated()

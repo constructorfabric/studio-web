@@ -1,5 +1,6 @@
 //! The graph in its storage: what the Python engine wrote there and read from
-//! it, then what differs on purpose.
+//! it, then what differs on purpose. The recording is changed where a finding in
+//! code cites its file, which the Python engine left to a phantom.
 //!
 //! To compare over a whole repository, unpacked at the same commit:
 //!
@@ -23,7 +24,7 @@ use spec_graph_engine::explore::{
 };
 use spec_graph_engine::graph::Payload;
 use spec_graph_engine::index::{clear_others, index};
-use spec_graph_engine::ontology::{name, ontology};
+use spec_graph_engine::ontology::{Undefined, name, ontology};
 use spec_graph_engine::project::Repository;
 use spec_graph_engine::rules::{
     Decided, Dismissal, Origin, Outcome, Scope, Settings, check, graphs,
@@ -381,6 +382,52 @@ fn code_of_a_gear_inside_another_is_the_inner_ones() {
     assert_eq!(names, ["pay", "pay/sdk"]);
 }
 
+#[test]
+fn a_finding_in_code_cites_the_file_and_phantoms_are_told_apart() {
+    let prd = "# PRD\n\n#### Pay\n\n- [ ] `p1` - **ID**: `cpt-cf-pay-fr-take`\n\nSee \
+               `cpt-cf-pay-fr-lost`, [a heading](#nowhere) and [a file](gone.md).\n";
+    let repository = files(&[
+        ("gears/pay/docs/PRD.md", prd),
+        (
+            "gears/pay/src/lib.rs",
+            "// @cpt-algo:cpt-cf-pay-algo-gone:p1\n",
+        ),
+    ]);
+    let scope = Scope::Gears(vec!["gears/pay".to_owned()]);
+    let storage = Memory::default();
+    let at = "2026-12-23T09:00:00Z";
+    now(indexed(&storage, &repository, &scope, at, 1));
+    let code = now(neighbors(
+        &storage,
+        "code:gears/pay/src/lib.rs",
+        Direction::In,
+    ));
+    assert_eq!(code.unwrap().incoming["finding_cites"].len(), 1);
+    let read = now(ontology_with_counts(&storage)).unwrap();
+    assert_eq!(
+        read.undefined,
+        Some(Undefined {
+            markers: 1,
+            ids: 1,
+            headings: 1,
+            files: 1,
+        })
+    );
+    assert_eq!(read.counts.unwrap()["phantom_node"], 4);
+    // once nothing names them they are no more, though the storage keeps the nodes
+    let mended = files(&[("gears/pay/docs/PRD.md", "# PRD\n")]);
+    now(indexed(
+        &storage,
+        &mended,
+        &scope,
+        "2026-12-23T10:00:00Z",
+        2,
+    ));
+    let read = now(ontology_with_counts(&storage)).unwrap();
+    assert_eq!(read.undefined, Some(Undefined::default()));
+    assert!(!read.counts.unwrap().contains_key("phantom_node"));
+}
+
 /// A reference to something undefined ends at a node of the storage's own.
 #[test]
 fn a_node_of_an_unknown_type_goes_by_its_short_name() {
@@ -622,6 +669,18 @@ fn what_others_write_of_the_project_is_not_of_its_spec_graph() {
         };
         storage.tables().rows.insert(key.to_owned(), row);
     }
+    let link = NewEdge {
+        type_id: ontology().edges["links_to"].id.clone(),
+        src: "doc:a.md".to_owned(),
+        dst: "doc:b.md".to_owned(),
+        discriminator: None,
+        payload: Payload::new(),
+    };
+    now(storage.write(Batch {
+        edges: vec![link],
+        ..Batch::default()
+    }))
+    .unwrap();
     let counted = json!({"document": 1, "phantom_node": 1});
     let read = now(ontology_with_counts(&storage)).unwrap();
     assert_eq!(json!(read.counts), counted);
