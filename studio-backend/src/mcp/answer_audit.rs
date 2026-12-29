@@ -16,6 +16,7 @@
 //! given, and the agent reads `AUDIT_UNAVAILABLE` instead.
 
 use serde_json::{Map, Value, json};
+use studio_kit_ports::audit::Channel;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
@@ -84,14 +85,19 @@ impl Outcome {
     }
 }
 
-/// The answer that leaves for `tool`, called with `args`, under `mode`: the
-/// check applied, its event kept in `tenant`'s audit first. `Err` is the
-/// refusal the agent reads when the event was not kept where the audit is
-/// guaranteed.
+/// The answer that leaves for `tool`, called with `args` over `channel`,
+/// under `mode`: the check applied, its event kept in `tenant`'s audit
+/// first. `Err` is the refusal the agent reads when the event was not kept
+/// where the audit is guaranteed.
+///
+/// The event says its channel and tool itself: the MCP route is not behind
+/// the layer that records them for the other routes.
+#[allow(clippy::too_many_arguments)]
 pub async fn checked(
     audit: &Audit,
     ctx: &SecurityContext,
     tenant: Uuid,
+    channel: Channel,
     mode: Mode,
     tool: &str,
     args: &Map<String, Value>,
@@ -99,7 +105,7 @@ pub async fn checked(
 ) -> Result<Value, String> {
     let (cleaned, removed) = safe_answers::clean(&answer);
     let outcome = Outcome::of(mode, &removed);
-    let event = AuditEvent::new(ctx, tenant, GEAR, ANSWER_CHECKED)
+    let mut event = AuditEvent::new(ctx, tenant, GEAR, ANSWER_CHECKED)
         .on(tool)
         .with(json!({
             "tool": tool,
@@ -112,6 +118,8 @@ pub async fn checked(
             "trace_lines": removed.trace_lines,
             "answer_chars": chars(&answer),
         }));
+    event.channel = channel;
+    event.tool = Some(tool.to_owned());
     match audit.attempt(ctx, event).await {
         Ok(attempt) => attempt.done(Value::Null).await,
         Err(unavailable) => {

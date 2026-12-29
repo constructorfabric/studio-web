@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::Result;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
-use studio_kit_ports::audit::{AuditRecorder, Outcome as Kept};
+use studio_kit_ports::audit::{AuditRecorder, Channel, Outcome as Kept};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
@@ -59,7 +59,17 @@ async fn check(
     called: Value,
     answer: Value,
 ) -> std::result::Result<Value, String> {
-    checked(audit, &ctx(), ORG, mode, "a_tool", &args(called), answer).await
+    checked(
+        audit,
+        &ctx(),
+        ORG,
+        Channel::Mcp,
+        mode,
+        "a_tool",
+        &args(called),
+        answer,
+    )
+    .await
 }
 
 #[tokio::test]
@@ -83,6 +93,9 @@ async fn an_answer_with_nothing_to_take_out_is_recorded_too_and_leaves_as_it_was
     let first = &events[0];
     assert_eq!(first.action, ANSWER_CHECKED);
     assert_eq!(first.tenant, ORG);
+    // Said by the event itself: the MCP route records no request facts.
+    assert_eq!(first.channel, Channel::Mcp);
+    assert_eq!(first.tool.as_deref(), Some("a_tool"));
     assert_eq!(
         first.detail,
         json!({

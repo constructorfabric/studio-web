@@ -218,8 +218,14 @@ impl protocol::Gate for KitGate {
             .as_ref()
             .and_then(super::session_agent::SessionAgent::tenant)
             .unwrap_or_else(|| self.ctx.subject_tenant_id());
+        // A session's own agent, through the IDE's relay, else an outside client.
+        let channel = if self.session.is_some() {
+            studio_kit_ports::audit::Channel::Agent
+        } else {
+            studio_kit_ports::audit::Channel::Mcp
+        };
         let audit = crate::audit::Audit::new(std::sync::Arc::clone(&self.state.hub));
-        answer_audit::checked(&audit, &self.ctx, tenant, mode, tool, args, answer).await
+        answer_audit::checked(&audit, &self.ctx, tenant, channel, mode, tool, args, answer).await
     }
 }
 
