@@ -10,6 +10,9 @@
         "APP": "learner-app",
         "FRAGMENT_VERSION": "glasshouse",
         "RUN_TESTS": "0"
+      },
+      "build_secrets": {
+        "npmrc": "NPMRC"
       }
     }
   ],

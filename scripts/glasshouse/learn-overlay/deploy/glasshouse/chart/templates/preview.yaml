@@ -64,10 +64,13 @@ spec:
   selector: {{- toYaml $labels | nindent 4 }}
   ports:
     - { name: http, port: 80, targetPort: http }
+{{- $url := (.Values.studio).url | default (printf "https://%s/fragments-playground/%s/" .Values.host .Values.fragment) }}
+{{- if and (.Values.httpRoute).enabled (not (.Values.httpRoute).parentRefs) }}{{ fail "httpRoute.parentRefs is required when httpRoute.enabled: the Gateway listener the Studio host is on" }}{{ end }}
+{{- if (.Values.ingress).enabled }}
 ---
 # The preview on the Studio host itself: each path in `paths` is a longer
-# prefix than the portal's `/`, so Traefik sends it here. Nothing is
-# stripped. TLS is the host's (Traefik), no secret here.
+# prefix than the portal's `/`, so the ingress controller sends it here.
+# Nothing is stripped. TLS is the host's, no secret here.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -75,9 +78,12 @@ metadata:
   labels: {{- toYaml $labels | nindent 4 }}
   annotations:
     # Where Studio's "Open the product" leads (environments/app_url.rs).
-    studio.constructor.tech/url: {{ (.Values.studio).url | default (printf "https://%s/fragments-playground/%s/" .Values.host .Values.fragment) | quote }}
+    studio.constructor.tech/url: {{ $url | quote }}
 spec:
-  ingressClassName: {{ .Values.ingressClassName }}
+  {{- /* ingressClassName: the value's name before ingress.className */}}
+  {{- with ((.Values.ingress).className | default .Values.ingressClassName) }}
+  ingressClassName: {{ . }}
+  {{- end }}
   rules:
     - host: {{ .Values.host | quote }}
       http:
@@ -90,3 +96,31 @@ spec:
                 name: {{ $name }}
                 port: { name: http }
           {{- end }}
+{{- end }}
+{{- if (.Values.httpRoute).enabled }}
+---
+# The same paths as a Gateway API route on the listener the Studio host is
+# on (Envoy Gateway and others): a longer PathPrefix match wins over the
+# portal's `/`. Nothing is rewritten. TLS is the listener's.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+  labels: {{- toYaml $labels | nindent 4 }}
+  annotations:
+    studio.constructor.tech/url: {{ $url | quote }}
+spec:
+  parentRefs: {{- toYaml .Values.httpRoute.parentRefs | nindent 4 }}
+  hostnames:
+    - {{ .Values.host | quote }}
+  rules:
+    - matches:
+        {{- range .Values.paths }}
+        - path:
+            type: {{ if eq . "/oidc/login" }}Exact{{ else }}PathPrefix{{ end }}
+            value: {{ . | quote }}
+        {{- end }}
+      backendRefs:
+        - name: {{ $name }}
+          port: 80
+{{- end }}

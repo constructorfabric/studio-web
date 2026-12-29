@@ -19,8 +19,13 @@ Dockerfile in both:
   `learn-demo-local` in the session builds the image with the host's Docker
   and runs it on a port.
 
-Status (2026-12-01): code only. Nothing below has been built or run yet; the
-[checklist](#verification-checklist) says what to run and what to look for.
+Status (2026-12-29): the code is in, and the overlay's image has been built
+against the frontend repository's main and run on one host (836058fe:
+`/healthz`, the playground at `glasshouse` and at `main`, the fragment's
+manifest and the sign-in page answer 200). The cluster build — the project's
+own build in the build namespace, the deploy and the route on the Studio
+host — has not run yet. The [checklist](#verification-checklist) says what
+to run and what to look for.
 
 ## What a fragment needs to be seen
 
@@ -108,7 +113,7 @@ What a snapshot is (`POST /studio-vendor-code/v1/snapshots`, the
   Organization › Vendor snapshots shows.
 
 ```sh
-export STUDIO_API=https://studio-glasshouse.cfabric.org/cf   # local stand: http://localhost:8090/cf
+export STUDIO_API=https://studio.example.com/cf   # local stand: http://localhost:8090/cf
 export STUDIO_TOKEN_FILE=~/.studio-token                     # the operator's access token
 scripts/glasshouse/publish-snapshot \
   --source-connection <vendor connection id> --source <partner repository> --ref <tag or branch> \
@@ -179,13 +184,13 @@ commits into its repository (the vendor snapshot) as `deploy/glasshouse/`:
 
 | File | What |
 |---|---|
-| `Dockerfile` | `node:24.22.2-bookworm-slim` (`.nvmrc`; engines `>=24.22.2`, engine-strict) + corepack `pnpm@10.30.2`; `pnpm fetch` from the lockfile alone into a BuildKit cache mount (`id=learn-pnpm-store`), then `COPY . .` and `pnpm install --frozen-lockfile --offline`; `RUN_TESTS=1` runs the app's `test:unit`; `pnpm run build` (version `FRAGMENT_VERSION`) and `pnpm run build:playground`; runtime `nginxinc/nginx-unprivileged:1.29-alpine` on 8080, user 101. Args: `APP` (default `learner-app`), `FRAGMENT` (the vite `name` if not `APP`: `instructor-reports` is `learn-instructor-reports`), `FRAGMENT_VERSION` (default `glasshouse`), `RUN_TESTS`. `@constructor/*` from the company's npm mirror as the repo's `.npmrc` says, anonymously; an optional BuildKit secret `npmrc` (`--secret id=npmrc,src=…`) is used as the npm user config if a token is ever needed (Studio's own builds pass no secrets yet) |
+| `Dockerfile` | `node:24.22.2-bookworm-slim` (`.nvmrc`; engines `>=24.22.2`, engine-strict) + corepack `pnpm@10.30.2`; `pnpm fetch` from the lockfile alone into a BuildKit cache mount (`id=learn-pnpm-store`), then `COPY . .` and `pnpm install --frozen-lockfile --offline`; `RUN_TESTS=1` runs the app's `test:unit`; `pnpm run build` (version `FRAGMENT_VERSION`) and `pnpm run build:playground`; runtime `nginxinc/nginx-unprivileged:1.29-alpine` on 8080, user 101. Args: `APP` (default `learner-app`), `FRAGMENT` (the vite `name` if not `APP`: `instructor-reports` is `learn-instructor-reports`), `FRAGMENT_VERSION` (default `glasshouse`), `RUN_TESTS`. `@constructor/*` from the company's npm mirror as the repo's `.npmrc` says; the optional BuildKit secret `npmrc` (`required=false`) is mounted as `/root/.npmrc` for `pnpm fetch` alone — the install after it is offline and never sees it, and no layer holds it. Studio's own build passes it from the project's configuration secret `NPMRC` (`build_secrets` in `studio/project-build.json`), by hand `--secret id=npmrc,src=…`. Before the runtime stage every `*.map` is deleted and every `sourceMappingURL` comment line stripped (the RUN fails if one is left): [build protection](build-protection.md) refuses an image with source maps |
 | `Dockerfile.dockerignore` | `node_modules`, `dist`, `dist-playground`, `.turbo`, `.git` out of the context |
-| `nginx/default.conf.template`, `nginx/learn-upstream.inc.template` | the paths above; `UPSTREAM_ORIGIN` (the binding's `upstreamOrigin`, the company's dev backend; the image's default is the placeholder `https://dev.example.com`) resolved at request time through the pod's resolver, so the preview starts even when the backend is unreachable |
+| `nginx/default.conf.template`, `nginx/learn-upstream.inc.template` | the paths above; `UPSTREAM_ORIGIN` (the binding's `upstreamOrigin`, the company's dev backend; the image's default is the placeholder `https://dev.example.com`) resolved at request time through the pod's resolver, so the preview starts even when the backend is unreachable; `autoindex off`, and any `*.map` path is denied (403), this build's and the upstream's |
 | `nginx/18-learn-preview.envsh` | the entrypoint's step that reads the fragment and version the image was built as and derives `UPSTREAM_HOST` |
 | `nginx/signin.html` | the token form |
-| `chart/` | `learn-preview`: Deployment (uid 101, no privilege, `/healthz` probes), Service, Ingress (`traefik`, the Studio host, no TLS secret). The deploy sets `preview.image.repository/tag` (the image's `app` is `preview`, the `ValuesPaths` convention `<app>.image.*`); the binding sets `fragment`, `host`, `upstreamOrigin`. `paths` lists the prefixes routed to the preview on the host: `/fragments-playground`, `/static/fragments`, `/oidc/login` (Exact), and Learn's API prefixes the app uses (`/api/platform`, `/api/lms`, `/api/lms-km`, `/api/lms-storage`, `/api/announcement`, `/api/widgets`, `/api/fragment`), all longer than the portal's `/`, none of them Studio's |
-| `studio/project-build.json` | `PUT /studio-environments/v1/project-build` body: `kind: own`, image `preview` → `learn-preview`, `build_args` `APP`, `FRAGMENT_VERSION`, `RUN_TESTS`, the chart, a 20Gi cache on `cinder-postgres` |
+| `chart/` | `learn-preview`: Deployment (uid 101, no privilege, `/healthz` probes), Service, and the route on the Studio host, no TLS secret: an Ingress (`ingress.enabled`, default on; `ingress.className` empty = the cluster's default class) and/or an HTTPRoute (`httpRoute.enabled`, `httpRoute.parentRefs`), see [Routing](#routing). The deploy sets `preview.image.repository/tag` (the image's `app` is `preview`, the `ValuesPaths` convention `<app>.image.*`); the binding sets `fragment`, `host`, `upstreamOrigin`. `paths` lists the prefixes routed to the preview on the host: `/fragments-playground`, `/static/fragments`, `/oidc/login` (Exact), and Learn's API prefixes the app uses (`/api/platform`, `/api/lms`, `/api/lms-km`, `/api/lms-storage`, `/api/announcement`, `/api/widgets`, `/api/fragment`), all longer than the portal's `/`, none of them Studio's |
+| `studio/project-build.json` | `PUT /studio-environments/v1/project-build` body: `kind: own`, image `preview` → `learn-preview`, `build_args` `APP`, `FRAGMENT_VERSION`, `RUN_TESTS`, `build_secrets` `{"npmrc": "NPMRC"}`, the chart, a 20Gi cache on `cinder-postgres` |
 | `studio/bindings.json` | `PUT /studio-environments/v1/bindings` body: profile `dev`, values `fragment`, `host`, `upstreamOrigin` |
 
 In studio-web, for the one-host run:
@@ -202,16 +207,42 @@ In studio-web, for the one-host run:
 Prerequisites as [demo B](demo-b.md) "What the demo organization
 configures": a pinned builder, an organization connection that reads the
 company's repository (the [vendor snapshot](#vendor-snapshot) in the
-installation's GitLab, or a GitHub organization), an organization registry
-connection on the environment, the bootstrapped deployer. Build Pods need
-egress to Docker Hub (`node`, `nginxinc/nginx-unprivileged`, `moby/buildkit`),
-`registry.npmjs.org` (corepack fetches pnpm, and the public packages),
-the company's npm mirror, and the registry; the preview Pod to the company's
-dev backend.
+installation's Git), an organization registry connection on the
+environment, the bootstrapped deployer (`deploy/k8s/studio-environments/bootstrap.yaml`,
+applied again if it was applied before the Gateway routes role, below).
+
+- **Kubernetes 1.30 or newer** on the build cluster: the build Pod sets
+  `appArmorProfile` (rootless BuildKit runs AppArmor `Unconfined`), a field
+  1.30 added; the bootstrap's admission policy needs 1.30 as well.
+- **Where it builds.** The project's `build_on` must be `{"kind":
+  "environment"}` (the environment's cluster). When the organization's CI
+  is Gitea Actions, a project's build starts from `build_on: ci`, which
+  this overlay does not use: set it with `build_setup_configure`
+  (`build_on: {kind: environment}`) before the first build.
+- **The `NPMRC` secret.** `studio/project-build.json` names the build secret
+  `npmrc` → the project's configuration secret `NPMRC`, so the environment
+  built in must set it, or the build is refused before it is queued
+  (`BUILD_SECRET_NOT_SET`). Its value is a whole npmrc: the mirror's
+  `//<mirror host and path>/:_authToken=<token>` line. A mirror that needs
+  no token still takes an `NPMRC`: a comment line (`# anonymous`) is
+  enough, and the fetch reads anonymously. The value reaches BuildKit as a
+  file and never the image, the Job's spec or the log.
+- **Egress of the build namespace** (`<slug>-build`; operator checklist,
+  the cluster's network policy or firewall):
+  - [ ] Docker Hub: `node`, `nginxinc/nginx-unprivileged`, the
+    `docker/dockerfile` frontend, `moby/buildkit` (unless the builder is
+    mirrored)
+  - [ ] `registry.npmjs.org`: corepack fetches pnpm there, and the public
+    packages
+  - [ ] the company's npm mirror (`@constructor/*`)
+  - [ ] the registry the image is pushed to
+  - [ ] the Studio host's Gitea (the build clones the repository there)
+- **Egress of the runtime namespace:** the preview Pod to the company's dev
+  backend (`upstreamOrigin`).
 
 ```sh
 cp -r <studio-web>/scripts/glasshouse/learn-overlay/deploy <learn fork>/   # commit it on the fork
-API=https://studio-glasshouse.cfabric.org/cf
+API=https://studio.example.com/cf
 P=<project id>; E=<environment id>; AUTH="Authorization: Bearer $TOKEN"
 curl -fsS -X PUT -H "$AUTH" -H 'content-type: application/json' \
   "$API/studio-environments/v1/project-build?project_id=$P" \
@@ -226,6 +257,33 @@ change: `gear-demo-ship <environment-id>` (it is not gear-specific: push,
 `POST /builds`, follow the log, `POST /deployments`, print the hosts), or the
 same `curl` calls as demo B "Run it". The preview answers at
 `https://<host>/fragments-playground/learner-app/glasshouse/`.
+
+### Routing
+
+The preview shares the Studio host: its `paths` are longer prefixes than
+the portal's `/`, so they win, but only on the same entry the host already
+goes through. Pick the chart's route by that entry, in the binding's
+values:
+
+| The Studio host's entry | Values | What renders |
+|---|---|---|
+| An ingress controller (an `Ingress` for the host) | `ingress.enabled: true` (default), `ingress.className: ""` (the cluster's default class, or the controller's) | an `Ingress`, `Prefix` paths (`/oidc/login` `Exact`) |
+| A Gateway (Gateway API, e.g. Envoy Gateway; an `HTTPRoute` for the host) | `ingress.enabled: false`, `httpRoute.enabled: true`, `httpRoute.parentRefs: [{name: <gateway>, namespace: <its namespace>, sectionName: <listener>}]` | an `HTTPRoute`, `hostnames: [<host>]`, the same paths as `PathPrefix` matches (`/oidc/login` `Exact`) |
+
+Both may be on while moving from one to the other. For the HTTPRoute:
+
+- the deployer's `admin` in the project namespace includes `httproutes`
+  only through the bootstrap's `constructor-studio-gateway-routes`
+  ClusterRole (aggregated into `admin`): apply the current
+  `bootstrap.yaml` on a cluster bootstrapped before it;
+- **operator action:** the Gateway listener's `allowedRoutes.namespaces`
+  must admit the project namespaces (`from: All`, or `from: Selector` on
+  `app.kubernetes.io/managed-by=constructor-studio`); with the default
+  `from: Same` the route is not accepted and the paths fall to the portal;
+- "Open the product" reads the `studio.constructor.tech/url` annotation
+  from the release's Ingresses only: with the HTTPRoute alone the release
+  has no address on Releases (the route still serves); open
+  `https://<host>/fragments-playground/learner-app/glasshouse/` directly.
 
 ## Run it on one host
 
@@ -278,8 +336,8 @@ feature, two findings a reviewer believes at once; the glossary from PRD
 
 ## The IDE session for Learn
 
-The session image is `cf-studio-theia-rust`, built from the `glasshouse`
-target of `kits/ide/theia/Dockerfile` (compose: `docker-compose.glasshouse.yml`; CI:
+The session image is `cf-studio-theia-glasshouse` (also tagged
+`cf-studio-theia-rust`), built from the `glasshouse` target of `kits/ide/theia/Dockerfile` (compose: `docker-compose.glasshouse.yml`; CI:
 `build-glasshouse-session-image`; cluster: `backend.sessions.image` in
 `values-glasshouse.example.yaml`). What it gives a Learn checkout, read off
 the repository:
@@ -291,7 +349,7 @@ the repository:
 | `@constructor/*` from the company's npm mirror (the repo's `.npmrc`) | nothing to do from the company network: the mirror answers anonymously. If it ever needs a token, set `GLASSHOUSE_NPM_TOKEN` and `GLASSHOUSE_NPM_REGISTRY` (the mirror's npm repository, as the `.npmrc` names it) in the session's environment (compose: on the host; Helm: `backend.sessions.extraEnv`); at start `session-entrypoint` writes `//<registry host and path>/:_authToken=${GLASSHOUSE_NPM_TOKEN}` into `~/.npmrc` (a reference, the value stays in the environment; without `GLASSHOUSE_NPM_REGISTRY` it names the placeholder `npm-mirror.example.com`). Never in the image |
 | `prepare`: `husky && constructor-cli postinstall`; husky's `pre-commit` / `prepare-commit-msg` call `pnpm` | git hooks run from the IDE's Source Control and from terminals with Node 24 on `PATH` |
 | vitest (`test:unit`) | runs on Node 24; Playwright's Chromium (`test:storybook`) is not in the image |
-| Claude Code with the repo's `.claude` (skills, the `PostToolUse` hook `validate-architecture.sh`, which needs `jq`) | `jq` installed; Claude Code (the chat's SDK and the `claude` CLI) runs on Node 24 and reads project settings (`settingSources` include `project`). The chat's working directory is the workspace root (`/workspace`), and the checkout is `/workspace/<source>`: for the repo's hooks and skills start `claude` in a terminal inside the checkout. The hook's `cpt validate` is `|| true`; there is no `cpt` in the image |
+| An agent in the checkout | OpenCode, the only agent in a Glasshouse session ([opencode-only.md](opencode-only.md)); `jq` installed. The repo's `.claude` settings and its `PostToolUse` hook are Claude Code's, which the image does not carry. The checkout is `/workspace/<source>` |
 | pnpm store | `/workspace/.pnpm-store` (and metadata cache `/workspace/.pnpm-cache`), written at start into pnpm's global rc (`~/.config/pnpm/rc`) from `GLASSHOUSE_PNPM_STORE_DIR` / `GLASSHOUSE_PNPM_CACHE_DIR`: the same filesystem as the checkouts (pnpm hard-links), and it persists with the workspace |
 
 **Two Nodes.** Theia itself stays on the image's Node 22.23.1: the
@@ -299,8 +357,8 @@ the repository:
 `kits/ide/theia/docker/entrypoint.sh` starts the IDE with that binary instead of
 `npm run start` (which would take `node` from `PATH`); Theia's backend and
 plugin host follow it (`process.execPath`). Everything the IDE spawns gets
-the image's `PATH` unchanged, so terminals, git hooks, Claude Code, Codex and
-Orca's CLIs see Node 24 first. In a terminal: `node -v` → `v24.22.2`,
+the image's `PATH` unchanged, so terminals, git hooks and OpenCode see Node
+24 first. In a terminal: `node -v` → `v24.22.2`,
 `pnpm -v` → `10.34.10` outside a project and `10.30.2` in Learn's checkout; `ps -o args= -p $(pgrep -f 'theia.js start' | head -1)`
 names `/usr/local/bin/node`.
 
@@ -375,17 +433,21 @@ of:
 
 ## Verification checklist
 
-Nothing here has run. In order, with what to look for:
+Items 1 and 3 ran on one host (836058fe); the rest, the cluster above
+all, has not. In order, with what to look for:
 
 1. **Image builds** (a Learn checkout with `deploy/glasshouse/` copied in;
    more than 6 GB free and no `cf-studio-gate-slot` container on this
    machine): `docker buildx build -f deploy/glasshouse/Dockerfile -t
-   learn-preview .`. Look for: `pnpm fetch` reaching the npm mirror without a token;
+   learn-preview .`. Look for: `pnpm fetch` reaching the npm mirror without a token
+   (with one: `--secret id=npmrc,src=<npmrc>`);
    `pnpm install --offline` passing with scripts on (husky off by
    `HUSKY=0`; `constructor-cli postinstall` must not need git or a token,
    otherwise add `--ignore-scripts` and check the build still works);
    `dist/manifest.glasshouse.json` and `dist-playground/index.html` present
-   (the RUN fails otherwise); the image size.
+   (the RUN fails otherwise); no `*.map` and no `sourceMappingURL` line in
+   the image (`docker run --rm learn-preview find /usr/share/nginx/html -name
+   '*.map'` prints nothing); the image size.
 2. **Times:** cold build (empty BuildKit cache), then touch one `.vue` and
    build again: only `COPY . .` and the build RUN rerun, the install offline.
    Note both, and the peak memory of the build (`docker stats` of the
@@ -411,13 +473,18 @@ Nothing here has run. In order, with what to look for:
    `/usr/local/bin/node` (22); `pnpm install` reaches the npm mirror without a token
    (`constructor-cli postinstall` and husky pass); `pnpm --filter
    @constructor/learner-app test:unit`; a commit from Source Control runs
-   husky's hooks; `claude` in the checkout lists the repo's `/cypilot-*`
-   skills and an edit of an architecture `.md` runs its hook. Time and peak
+   husky's hooks; OpenCode in the checkout makes the demo change and runs
+   the unit tests. Time and peak
    memory of install and tests, to size the session (plan item 4). With
    `GLASSHOUSE_NPM_TOKEN` set, `~/.npmrc` has the reference line.
 7. **One host:** `learn-demo-local` from a session of the glasshouse
    compose stand (the buildx fallback path), `--rollback`, `--stop`.
 8. **Cluster:** `helm template deploy/glasshouse/chart --set host=h --set
-   preview.image.repository=r` renders; then `POST /builds/plan`, a warm-up
-   build, a deploy, and the URL on the Studio host (the Ingress paths win
-   over the portal's `/`).
+   preview.image.repository=r` renders the Ingress, and with `--set
+   ingress.enabled=false --set httpRoute.enabled=true --set
+   'httpRoute.parentRefs[0].name=<gateway>'` the HTTPRoute; `build_on` is
+   `environment`, `NPMRC` set, the egress above open; then `POST
+   /builds/plan`, a warm-up build (publish passes build protection: no
+   `BUILD_IMAGE_CARRIES_SOURCE`), a deploy, and the URL on the Studio host
+   (the preview's paths win over the portal's `/`; with the HTTPRoute,
+   `kubectl get httproute -n <ns>` shows it `Accepted` by the Gateway).

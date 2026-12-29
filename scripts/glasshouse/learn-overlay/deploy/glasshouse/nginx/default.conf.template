@@ -27,6 +27,16 @@ server {
     absolute_redirect off;
     server_tokens off;
     resolver ${NGINX_LOCAL_RESOLVERS} valid=30s;
+    # No directory listings and no source maps, ours or the upstream's: the
+    # image carries none (the Dockerfile strips them), and build protection
+    # refuses a deploy that turns autoindex on.
+    autoindex off;
+
+    # First of the regex locations, so it wins over the playground's; the
+    # ^~ location of this build's fragment repeats it.
+    location ~ \.map$ {
+        deny all;
+    }
 
     location = /healthz {
         access_log off;
@@ -87,6 +97,9 @@ server {
     # This build's fragment.
     location ^~ /static/fragments/${FRAGMENT}/${FRAGMENT_VERSION}/ {
         try_files $uri =404;
+        location ~ \.map$ {
+            deny all;
+        }
         location ~ \.json$ {
             add_header Cache-Control "no-cache";
         }
