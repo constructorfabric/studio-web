@@ -13,7 +13,9 @@
 //! An answer leaving the deployment moves data across its boundary, so the
 //! action is gated (ADR-0092 D5): written before the answer leaves. Where the
 //! edition guarantees the audit and the event is not kept, the answer is not
-//! given, and the agent reads `AUDIT_UNAVAILABLE` instead.
+//! given, and the agent reads `AUDIT_UNAVAILABLE` instead. The tool has run
+//! by then, so the refusal says so: a change it made stands, and calling it
+//! again could make the change twice.
 
 use serde_json::{Map, Value, json};
 use studio_kit_ports::audit::Channel;
@@ -131,8 +133,10 @@ pub async fn checked(
             );
             return Err(format!(
                 "{AUDIT_UNAVAILABLE}: Glasshouse records every answer that leaves it, and this \
-                 one could not be recorded, so it is not given. Try again in a moment; if it \
-                 keeps happening, tell the person, and an administrator of the deployment can \
+                 one could not be recorded, so it is not given. The tool has run, and any \
+                 change it made stands: before calling a tool that changes something again, \
+                 check with a tool that only reads whether the first call took effect. If it \
+                 keeps happening, tell the person; an administrator of the deployment can \
                  check the audit."
             ));
         }

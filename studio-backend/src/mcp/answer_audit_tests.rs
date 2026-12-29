@@ -169,6 +169,9 @@ async fn where_the_audit_is_guaranteed_an_answer_whose_event_is_not_kept_is_not_
     let refusal = out.unwrap_err();
     assert!(refusal.starts_with(AUDIT_UNAVAILABLE), "{refusal}");
     assert!(!refusal.contains("passed"), "{refusal}");
+    // The tool has run: the agent is told its change stands, not to try again.
+    assert!(refusal.contains("any change it made stands"), "{refusal}");
+    assert!(!refusal.contains("Try again"), "{refusal}");
 }
 
 #[tokio::test]

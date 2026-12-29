@@ -534,7 +534,8 @@ call named, the mode, whether the answer was `sent` as it was, `cut`, or
 taken out or would have been, and the answer's length. Never the answer. An
 answer with nothing taken out is recorded too. Where the edition guarantees the
 audit and the event cannot be kept, the answer is not given: the tool answers
-`AUDIT_UNAVAILABLE` as an error.
+`AUDIT_UNAVAILABLE` as an error. The tool has run by then, so a change it made
+stands, and calling it again could make the change twice.
 
 ## 4. When something is wrong
 
@@ -542,7 +543,7 @@ audit and the event cannot be kept, the answer is not given: the tool answers
 | --- | --- |
 | `401` when connecting | the token expired or is not sent; check the variable the config reads |
 | a tool answers `Studio answered 403: …` | you may not do that in the portal either |
-| a tool answers `AUDIT_UNAVAILABLE: …` (glasshouse) | the audit could not record the answer, so it was not given; ask again in a moment, and tell an administrator if it goes on |
+| a tool answers `AUDIT_UNAVAILABLE: …` (glasshouse) | the audit could not record the answer, so it was not given; the tool did run, so a change it made (a build started, a file written) stands: check with a read tool whether it took effect before calling a tool that changes something again, and tell an administrator if it goes on |
 | `Studio answered 503: … is not part of this deployment` | the gear the tool needs is not running here |
 | a tool answers `KIT_NOT_INSTALLED (kit …)` | the tool comes with that kit, which does not apply to the project or organization the call names; install the kit, or ask an administrator to |
 | `spec_check` fails with `upstream not configured` | the spec-quality service has no key on this deployment |
