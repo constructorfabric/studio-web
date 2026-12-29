@@ -100,17 +100,17 @@ fn answers(storage: &Memory, ask: &Json, golden: &Json) {
         let way = Direction::named(way);
         same(
             what,
-            each(&|k| json!(now(neighbors(storage, k, way)).unwrap())),
+            each(&|k| json!(now(neighbors(storage, k, way, &[])).unwrap())),
         );
     }
     same(
         "subgraph",
-        each(&|k| json!(now(subgraph(storage, k, 2, &[], 300)).unwrap())),
+        each(&|k| json!(now(subgraph(storage, k, 2, &[], &[], 300)).unwrap())),
     );
     let some = names(&["document", "requirement"]);
     same(
         "subgraph of some",
-        each(&|k| json!(now(subgraph(storage, k, 3, &some, 10)).unwrap())),
+        each(&|k| json!(now(subgraph(storage, k, 3, &some, &[], 10)).unwrap())),
     );
     let types = names(&["requirement", "section"]);
     let queries = texts(&ask["queries"]);
@@ -401,6 +401,7 @@ fn a_finding_in_code_cites_the_file_and_phantoms_are_told_apart() {
         &storage,
         "code:gears/pay/src/lib.rs",
         Direction::In,
+        &[],
     ));
     assert_eq!(code.unwrap().incoming["finding_cites"].len(), 1);
     let read = now(ontology_with_counts(&storage)).unwrap();
@@ -443,7 +444,7 @@ fn a_node_of_an_unknown_type_goes_by_its_short_name() {
     ));
     let none = now(node(&storage, "doc:docs/NONE.md")).unwrap();
     assert_eq!(none.node_type, "phantom_node");
-    let missing = now(subgraph(&storage, "doc:elsewhere.md", 2, &[], 300));
+    let missing = now(subgraph(&storage, "doc:elsewhere.md", 2, &[], &[], 300));
     assert!(matches!(missing, Err(StorageError::Missing(_))));
 }
 

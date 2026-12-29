@@ -353,6 +353,8 @@ pub struct NodeQuery {
     pub project_id: String,
     pub key: String,
     pub direction: Option<String>,
+    /// Edge type names, comma-separated: only those are followed.
+    pub edges: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -362,6 +364,8 @@ pub struct SubgraphQuery {
     pub depth: Option<u32>,
     /// Node type names, comma-separated: only those of what is found.
     pub types: Option<String>,
+    /// Edge type names, comma-separated: only those are followed.
+    pub edges: Option<String>,
     pub limit: Option<u32>,
 }
 
@@ -1345,7 +1349,8 @@ async fn get_graph_neighbors(
     let project_id = reach(&st, &ctx, &q.project_id).await?;
     let graph = graph_of(&st, ctx, project_id)?;
     let direction = Direction::named(q.direction.as_deref().unwrap_or_default());
-    answer(explore::neighbors(&graph, &q.key, direction).await)
+    let edges = edge_list(q.edges.as_deref())?;
+    answer(explore::neighbors(&graph, &q.key, direction, &edges).await)
 }
 
 async fn get_graph_facts(
@@ -1385,6 +1390,19 @@ async fn get_fact_map(
     answer(explore::fact_map(&graph).await)
 }
 
+/// The edge types named. One the ontology does not have is refused: left out,
+/// it would mean every edge.
+fn edge_list(raw: Option<&str>) -> Result<Vec<String>, CanonicalError> {
+    let edges = type_list(raw);
+    match explore::unknown_edge(&edges) {
+        Some(name) => Err(invalid(
+            "edges",
+            format!("`{name}` is no edge type: graph/ontology lists them"),
+        )),
+        None => Ok(edges),
+    }
+}
+
 /// `a, b ,c` -> `["a", "b", "c"]`.
 fn type_list(raw: Option<&str>) -> Vec<String> {
     raw.unwrap_or_default()
@@ -1405,7 +1423,8 @@ async fn get_subgraph(
     let types = type_list(q.types.as_deref());
     let depth = u8::try_from(q.depth.unwrap_or(2)).unwrap_or(u8::MAX);
     let limit = q.limit.unwrap_or(300);
-    answer(explore::subgraph(&graph, &q.key, depth, &types, limit).await)
+    let edges = edge_list(q.edges.as_deref())?;
+    answer(explore::subgraph(&graph, &q.key, depth, &types, &edges, limit).await)
 }
 
 async fn get_overview(
@@ -1970,6 +1989,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
     .query_param("project_id", true, "The project")
     .query_param("key", true, "The node's key")
     .query_param("direction", false, "incoming, outgoing or either (default)")
+    .query_param("edges", false, "Edge type names, comma-separated (default all)")
     .handler(get_graph_neighbors)
     .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The edges")
     .error_400(openapi)
@@ -1985,7 +2005,8 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         "The nodes `depth` hops out from a node (1-4, default 2), both directions, and the edges \
          between them: each node with its key, type, name and file; each edge static (from the \
          documents) or analysis (a judge's conclusion). `types` (comma-separated node type names) \
-         keeps only those of the nodes found; at most `limit` nodes (300 by default, 1000 at most), \
+         keeps only those of the nodes found; `edges` (comma-separated edge type names) follows \
+         only those: `about,stated_in` goes from a concept to its facts and where they are stated; at most `limit` nodes (300 by default, 1000 at most), \
          `truncated` when there were more.",
     )
     .tag("StudioSpecGraph")
@@ -1995,6 +2016,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
     .query_param("key", true, "The node's key")
     .query_param("depth", false, "Hops out, 1-4 (default 2)")
     .query_param("types", false, "Node type names, comma-separated")
+    .query_param("edges", false, "Edge type names to follow, comma-separated (default all)")
     .query_param("limit", false, "At most this many nodes (default 300, at most 1000)")
     .handler(get_subgraph)
     .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The nodes and edges")

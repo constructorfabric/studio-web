@@ -194,6 +194,16 @@ fn ids(names: &[String]) -> Vec<String> {
     known.map(|t| t.id.clone()).collect()
 }
 
+fn edge_ids(names: &[String]) -> Vec<String> {
+    let known = names.iter().filter_map(|n| ontology().edges.get(n));
+    known.map(|t| t.id.clone()).collect()
+}
+
+/// The first of these names that is no edge type.
+pub fn unknown_edge(names: &[String]) -> Option<&String> {
+    names.iter().find(|n| !ontology().edges.contains_key(*n))
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Shown {
     pub key: String,
@@ -259,17 +269,21 @@ pub struct By {
     pub at: Option<Value>,
 }
 
+/// `edges`: names of the edge types to follow; all when empty.
+///
 /// # Errors
 /// The storage's.
 pub async fn neighbors<S: Storage>(
     storage: &S,
     key: &str,
     direction: Direction,
+    edges: &[String],
 ) -> Answer<Neighbors> {
     let walk = Walk {
         seeds: vec![key.to_owned()],
         depth: 1,
         direction,
+        edge_types: edge_ids(edges),
         max_nodes: 1000,
         ..Walk::default()
     };
@@ -627,7 +641,8 @@ pub struct Subgraph {
 }
 
 /// What is within `depth` edges of a node: its nodes of `types` (all when
-/// empty) and the edges between them. At most 4 edges away and 1000 nodes.
+/// empty) and the edges between them. `edges`: names of the edge types to
+/// follow; all when empty. At most 4 edges away and 1000 nodes.
 ///
 /// # Errors
 /// The storage's; [`StorageError::Missing`] for a key it does not have.
@@ -636,12 +651,14 @@ pub async fn subgraph<S: Storage>(
     key: &str,
     depth: u8,
     types: &[String],
+    edges: &[String],
     limit: u32,
 ) -> Answer<Subgraph> {
     let (depth, limit) = (depth.clamp(1, 4), limit.clamp(1, SUBGRAPH));
     let walk = Walk {
         seeds: vec![key.to_owned()],
         depth,
+        edge_types: edge_ids(edges),
         node_types: ids(types),
         max_nodes: limit,
         ..Walk::default()

@@ -166,12 +166,18 @@ fn facts() -> Value {
     )
 }
 
+const EDGES: &str = "Edge type names to follow, comma-separated; all without it. What a concept is \
+    said to be and where: about,stated_in. What names a concept: names. A requirement and what comes \
+    of it: defines,realizes,judged_realizes,addresses,covers. What replaced what: supersedes. \
+    References: references,links_to. Findings: finding_cites. spec_graph_ontology has them all.";
+
 fn neighbors() -> Value {
     object(
         json!({
             "project_id": { "type": "string", "description": PROJECT },
             "key": { "type": "string", "description": "The node's key." },
-            "direction": { "type": "string", "enum": ["incoming", "outgoing", "either"] }
+            "direction": { "type": "string", "enum": ["incoming", "outgoing", "either"] },
+            "edges": { "type": "string", "description": EDGES }
         }),
         &["project_id", "key"],
     )
@@ -184,6 +190,7 @@ fn subgraph() -> Value {
             "key": { "type": "string", "description": "The centre node's key." },
             "depth": { "type": "integer", "minimum": 1, "maximum": 4, "description": "Hops out (default 2)." },
             "types": { "type": "string", "description": "Node type names, comma-separated: only those of what is found." },
+            "edges": { "type": "string", "description": EDGES },
             "limit": { "type": "integer", "description": "At most this many nodes (default 300, at most 1000)." }
         }),
         &["project_id", "key"],
@@ -377,7 +384,8 @@ pub fn tools() -> Vec<Tool> {
             name: "spec_graph_subgraph",
             description: "The graph around one node of a project's spec graph, `depth` hops out \
                 (1-4) in both directions: its nodes (key, type, name, file) and the edges between \
-                them, static or a judge's conclusion.",
+                them, static or a judge's conclusion. Name `edges` to follow only the links that \
+                matter to the question: without them, two hops bring most of a document.",
             input_schema: subgraph,
             effect: Effect::Read,
             experimental: false,

@@ -225,11 +225,11 @@ async fn answers<S: Storage>(storage: &S, keys: &[String]) -> Vec<(String, Json)
         };
         out.push((format!("node {key}"), shown));
         for way in [Direction::Either, Direction::In, Direction::Out] {
-            let found = neighbors(storage, key, way).await.unwrap();
+            let found = neighbors(storage, key, way, &[]).await.unwrap();
             out.push((format!("{way:?} {key}"), json!(found)));
         }
         for types in [&[][..], &some[..]] {
-            let around = match subgraph(storage, key, 2, types, 300).await {
+            let around = match subgraph(storage, key, 2, types, &[], 300).await {
                 Ok(around) => json!(around),
                 Err(StorageError::Missing(key)) => json!({ "missing": key }),
                 Err(e) => panic!("{key}: {e}"),
@@ -420,7 +420,7 @@ async fn a_graph_nobody_filled_is_not_found() {
         ontology_with_counts(&real).await.err(),
         search(&real, "x", &sections, 5).await.err(),
         node(&real, "doc:a.md").await.err(),
-        subgraph(&real, "doc:a.md", 2, &[], 300).await.err(),
+        subgraph(&real, "doc:a.md", 2, &[], &[], 300).await.err(),
     ];
     for e in refusals {
         let said = match e {

@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use common::memory::{Memory, now};
 use common::{Files, files};
 use serde_json::{Value, json};
-use spec_graph_engine::explore::{fact_map, facts, matching_facts, shared_concepts};
+use spec_graph_engine::explore::{
+    fact_map, facts, matching_facts, neighbors, shared_concepts, subgraph,
+};
 use spec_graph_engine::index::index;
 use spec_graph_engine::judge::contradictions::contradictions;
 use spec_graph_engine::judge::layer::{index_facts, keep_realization};
@@ -17,7 +19,7 @@ use spec_graph_engine::judge::realization::realization;
 use spec_graph_engine::judge::review::{Change, changed_lines, review};
 use spec_graph_engine::judge::{JobError, Model, NoReply, Question, Reply, Stop, Vectors};
 use spec_graph_engine::rules::{Check, Gate, Scope, Settings, check, compare, graphs};
-use spec_graph_engine::storage::{Storage, StorageError};
+use spec_graph_engine::storage::{Direction, Storage, StorageError};
 use spec_graph_engine::stored;
 
 /// Answers by what is asked; everything asked is kept.
@@ -431,6 +433,35 @@ fn facts_are_stored_with_their_sections_and_concepts_and_replaced() {
             link("200", "sec:docs/PRD.md#limits"),
         ]
     );
+    // over the edges asked for alone: the concept, its facts and where they are
+    let over = |edges: &[&str]| {
+        let edges: Vec<String> = edges.iter().map(|e| (*e).to_owned()).collect();
+        let found = now(subgraph(&storage, "concept:demo:page", 2, &[], &edges, 300)).unwrap();
+        let mut kinds: Vec<_> = found
+            .picture
+            .edges
+            .into_iter()
+            .map(|e| e.edge_type)
+            .collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        (found.picture.nodes.len(), kinds)
+    };
+    assert_eq!(over(&["about"]).0, 3);
+    assert_eq!(
+        over(&["about", "stated_in"]),
+        (5, vec!["about".to_owned(), "stated_in".to_owned()])
+    );
+    assert!(over(&[]).0 > 5);
+    let named = ["names".to_owned()];
+    let at = now(neighbors(
+        &storage,
+        "concept:demo:page",
+        Direction::Either,
+        &named,
+    ))
+    .unwrap();
+    assert_eq!(at.incoming.keys().collect::<Vec<_>>(), ["names"]);
     let shared = now(shared_concepts(&storage)).unwrap().concepts;
     assert_eq!(shared.len(), 1);
     assert_eq!((shared[0].facts, shared[0].documents.len()), (2, 2));
