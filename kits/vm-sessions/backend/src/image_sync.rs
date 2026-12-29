@@ -23,6 +23,9 @@
 //!      fails anywhere is deleted;
 //!   4. checks Glance's own `os_hash_value` against the build's SHA-512 and
 //!      pins the image for launches ([`ImageSync::pinned`]);
+//!      where Glance refuses uploads, step 3 goes through a Cinder volume
+//!      instead ([`import_volume`]), and the pin records the SHA-512 of the
+//!      raw volume Glance stores;
 //!   5. prunes this repository's images of releases older than the previous
 //!      two that no server boots from and no setting names.
 //!
@@ -218,9 +221,14 @@ pub fn release_reference(
 pub struct Env {
     pub reference: String,
     pub registry_auth: Option<String>,
+    /// How the disk gets into Glance ([`import_volume::IMPORT_ENV`]).
+    pub import: import_volume::Strategy,
     /// A test's fake Glance and Nova, instead of Keystone's catalog.
     #[cfg(test)]
     pub cloud: Option<String>,
+    /// A test's stand-in for the volume import's helper VM.
+    #[cfg(test)]
+    pub helper: Option<String>,
 }
 
 fn env_from_process() -> Result<Env> {
@@ -232,8 +240,11 @@ fn env_from_process() -> Result<Env> {
             var(EDITION_ENV).as_deref(),
         )?,
         registry_auth: var(REGISTRY_AUTH_ENV).filter(|a| !a.trim().is_empty()),
+        import: import_volume::Strategy::parse(var(import_volume::IMPORT_ENV).as_deref())?,
         #[cfg(test)]
         cloud: None,
+        #[cfg(test)]
+        helper: None,
     })
 }
 
@@ -1186,6 +1197,8 @@ struct CloudSettings {
     project: Option<Uuid>,
     /// The image and SHA-512 the administrator pinned, if any.
     explicit: Option<(Uuid, String)>,
+    /// What an import through a volume needs.
+    volume: import_volume::Target,
 }
 
 fn cloud_settings(settings: &Settings) -> Option<CloudSettings> {
@@ -1200,6 +1213,7 @@ fn cloud_settings(settings: &Settings) -> Option<CloudSettings> {
             auth_url: auth_url.clone(),
             project: *project,
             explicit: image.zip(sha512.clone()),
+            volume: import_volume::Target::of(settings),
         }),
         Provider::KubeVirt { .. } => None,
     }
@@ -1219,7 +1233,13 @@ fn cloud_key(cloud: &CloudSettings) -> String {
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct SyncOutcome {
     pub image_id: Uuid,
+    /// The SHA-512 Glance stores, which launches check: the build's disk's
+    /// for a direct upload, the raw volume's through a volume.
     pub sha512: String,
+    /// The build's qcow2 SHA-512 (`studio.disk.sha512`).
+    pub disk_sha512: String,
+    /// How the image got into Glance.
+    pub import: import_volume::Strategy,
     pub artifact: String,
     pub revision: String,
     /// An image already in Glance was taken; nothing was uploaded.
@@ -1275,18 +1295,39 @@ async fn publish(
         ])
         .await?
     {
-        if image["cf_studio_artifact"] == art.artifact.as_str() && hash_matches(&image, &art.sha512)
-        {
-            found = Some(uuid(&image["id"])?);
+        if image["cf_studio_artifact"] != art.artifact.as_str() {
+            continue;
+        }
+        if hash_matches(&image, &art.sha512) {
+            found = Some((
+                uuid(&image["id"])?,
+                art.sha512.clone(),
+                import_volume::Strategy::Direct,
+            ));
+            break;
+        }
+        if let Some(sum) = import_volume::reusable(&image, &art) {
+            found = Some((uuid(&image["id"])?, sum, import_volume::Strategy::Volume));
             break;
         }
     }
-    let (image_id, reused) = match found {
-        Some(id) => (id, true),
-        None => (
-            upload(&mut registry, &cloud, &reference, &art, progress, created).await?,
-            false,
-        ),
+    let (image_id, sha512, import, reused) = match found {
+        Some((id, sum, how)) => (id, sum, how, true),
+        None => {
+            let made = import_volume::import(
+                env,
+                settings,
+                credential,
+                &mut registry,
+                &cloud,
+                &reference,
+                &art,
+                progress,
+                created,
+            )
+            .await?;
+            (made.id, made.sha512, made.strategy, false)
+        }
     };
     progress.phase("pruning");
     let mut keep = keep.to_vec();
@@ -1297,7 +1338,9 @@ async fn publish(
     };
     Ok(SyncOutcome {
         image_id,
-        sha512: art.sha512,
+        sha512,
+        disk_sha512: art.sha512,
+        import,
         artifact: art.artifact,
         revision: art.revision,
         reused,
@@ -1956,14 +1999,17 @@ impl ImageSync {
             Ok(status) => status,
             Err(e) => return fail(format!("{e:#}"), reached),
         };
-        let progress = match status.bytes_total {
-            Some(total) if total > 0 => format!(
-                ", {}% ({} of {} MiB)",
+        // The phase names the import's way (`through a volume: …`) and step.
+        let progress = match (status.phase, status.bytes_total) {
+            (phase, Some(total)) if total > 0 => format!(
+                ", {}{}% ({} of {} MiB)",
+                phase.map(|p| format!("{p}: ")).unwrap_or_default(),
                 status.bytes_done.saturating_mul(100) / total,
                 status.bytes_done >> 20,
                 total >> 20
             ),
-            _ => status.phase.map(|p| format!(", {p}")).unwrap_or_default(),
+            (Some(p), _) => format!(", {p}"),
+            _ => String::new(),
         };
         let detail = match (last.state, last.error) {
             (JobState::Failed, Some(e)) => {
@@ -2173,6 +2219,9 @@ impl KitRoutes for SyncRoutes {
             .layer(Extension(self.clone()))
     }
 }
+
+#[path = "image_import_volume.rs"]
+mod import_volume;
 
 #[cfg(test)]
 #[path = "image_sync_tests.rs"]

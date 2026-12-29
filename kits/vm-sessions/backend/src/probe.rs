@@ -244,7 +244,7 @@ fn token() -> Result<String> {
 }
 
 /// The smallest enabled flavor that boots a cloud image.
-fn flavor(list: &Value) -> Option<String> {
+pub(crate) fn flavor(list: &Value) -> Option<String> {
     let enabled: Vec<&Value> = list["flavors"]
         .as_array()?
         .iter()
@@ -290,7 +290,7 @@ fn cloud_image(list: &Value) -> Option<(Uuid, u32)> {
 }
 
 /// A probe's root volume: the image's own minimum, never under 10 GiB.
-fn volume_gib(image: &Value) -> u32 {
+pub(crate) fn volume_gib(image: &Value) -> u32 {
     let gib = |bytes: Option<u64>| bytes.map_or(0, |b| b.div_ceil(1 << 30));
     let need = gib(image["virtual_size"].as_u64())
         .max(gib(image["size"].as_u64()))

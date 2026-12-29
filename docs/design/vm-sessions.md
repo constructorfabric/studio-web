@@ -574,6 +574,70 @@ KubeVirt.
   where the settings leave the image to Studio and nothing is pinned yet is
   refused with "the guest image of this Studio release is not synced yet".
 
+  **Where Glance refuses uploads.** Some clouds' Glance policy keeps
+  `upload_image` from the project's roles: `PUT /v2/images/{id}/file`
+  answers 403 (a client streaming gigabytes sees a connection reset
+  mid-upload), and the interoperable import (`stage`, then `glance-direct`)
+  may fail as well, while Cinder's upload of a volume to an image
+  (`os-volume_upload_image`) works. Step 3 then goes through a volume
+  (`kits/vm-sessions/backend/src/image_import_volume.rs`). The chart value
+  `backend.vmSessions.guestImageImport` (`STUDIO_VM_GUEST_IMAGE_IMPORT`)
+  chooses: `auto` (default) uploads one byte to a throwaway image before
+  the disk, and a 403 picks the volume (remembered per cloud while the
+  backend runs; a direct upload refused later switches too), `direct`
+  only uploads, `volume` only takes the volume. The volume path:
+  1. reads the qcow2 header off the first bytes of the layer for the
+     disk's virtual size and creates a volume of it, rounded up to GiB, of
+     the settings' volume type;
+  2. boots a one-shot helper server: the smallest flavor with 1 GiB (as
+     the network probe picks), from a volume of the newest public Debian or
+     Ubuntu cloud image, its port in the session network under a temporary
+     group `studio-vm-import-<installation>` (IPv4 egress anywhere,
+     ingress on 3003 from `backend_ip`, or the private ranges before it is
+     known), the target volume as its second disk, and a config drive whose
+     cloud-init runs `image_import_volume.py`. The script pulls the layer
+     by digest itself, anonymously (the registry's token flow) or, where
+     the backend needs a credential, with the short-lived token the
+     backend's own pull just minted; the long-lived credential never goes
+     into user-data, and a registry that takes only Basic credentials
+     cannot be used this way. It checks the layer's SHA-256 and the disk's
+     SHA-512 against the build's, writes the disk onto the volume as raw
+     (its own qcow2 reader, Python's standard library only, so no package
+     mirror is needed; `qemu-img`, installed from the distribution's
+     mirror, only for a feature the reader lacks: zstd compression,
+     extended L2 entries, encryption), zeroes the rest of the volume, reads
+     the whole volume back for its SHA-512, and answers the backend's poll
+     on 3003 with its phase and progress, as the network probe does;
+  3. deletes the helper (the volume detaches) and asks Cinder to upload
+     the volume as a `raw`, `bare` image: raw so that nothing converts it
+     again and the hash stays the one the helper read, and raw boots as
+     any image does;
+  4. sets the properties the direct sync sets at creation, plus
+     `cf_studio_disk_sha512` (the build's qcow2 SHA-512),
+     `cf_studio_import=volume`, `visibility=private` and `min_disk`;
+  5. compares Glance's `os_hash_value` with the helper's SHA-512 of the
+     volume, and the size with the volume's. **The pin and
+     `provider.sha512` hold that raw SHA-512**, the hash of what Glance
+     stores, because launches check Glance's hash against it; the build's
+     SHA-512 is what the helper checked before writing a byte, and stays on
+     the image as `cf_studio_disk_sha512`. A rerun reuses an active image
+     whose `cf_studio_disk_sha512` is the build's. A cloud whose image
+     store is Cinder itself records no hash, and the import refuses;
+  6. always deletes the helper server, its port, the temporary group and
+     the volume, on error and timeout too (90 minutes for the helper, 90
+     for Cinder's upload); a cancelled sync deletes them from a spawned
+     task and the half-made image, and each run first sweeps what an
+     interrupted one left (servers tagged `cf-studio-vm-import`, volumes
+     named `studio-vm-import-<installation>`).
+
+  The `image` check and `vm_image_sync` show the way and the step
+  (`through a volume: writing the disk onto the volume in the helper VM:
+  40% …`); the sync's outcome says `import: direct|volume`. The volume path
+  needs Cinder's upload-to-image, outbound access from the session network
+  to the registry (the helper's group opens egress for it alone), a public
+  Debian or Ubuntu cloud image, the session network known (Advanced, or
+  discovery), and quota for one more small server, port and two volumes.
+
   Fallbacks, for a backend that cannot reach the registry or the cloud's
   image API: `scripts/openstack/publish-session-image.sh` (the reference
   behaviour, with `--prune [--apply]` and `--prune-only`) and the

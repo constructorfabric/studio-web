@@ -553,8 +553,12 @@ backend:
   # `…@sha256:<digest>`); empty, it is the session image's registry, path and
   # tag with the edition's name. A registry that refuses anonymous pulls takes
   # `<user>:<token>` in the appSecrets key vm_guest_registry_auth [optional].
+  # guestImageImport: how the image gets into Glance: auto (default; tests an
+  # upload and, where Glance refuses uploads, goes through a Cinder volume
+  # and a one-shot helper VM), direct, or volume [optional].
   vmSessions:
     guestImage: ""
+    guestImageImport: ""
   sessions:
     enabled: false
     # Open an IDE only from Construct Browser, which adds `Construct/<version>`
