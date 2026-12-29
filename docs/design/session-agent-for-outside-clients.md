@@ -184,8 +184,13 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   which decide what git runs later, outside any lock, with the config and hooks
   of the folder an existing `commondir` names when that is in the workspace. A `.git` file (a linked worktree, a
   submodule) is put back too, with the config and hooks of the git folder it
-  names when that is in the workspace. The agent cannot edit a protected file through a hard link
-  a command made to it;
+  names when that is in the workspace. `.git` files and `commondir`s are put back first, then the
+  paths are scanned again, so the files of a git folder they no longer name are never taken for new ones. A
+  protected link's target in the workspace is kept and put back too; a file put in place of a folder on the way
+  to a protected file is kept in the quarantine and the folder made again. A folder the guard cannot read would
+  leave its protected files out of the copy, so the guard refuses commands until it can read it. Files that
+  git's `include.path` loads into a repository's config are not kept yet (a follow-up). The agent cannot edit a
+  protected file through a hard link a command made to it;
 - where the kernel has no Landlock, the guard could find what a command
   leaves running only by a mark in its environment, which a process can
   clear, and so change a protected file after the check: there, unless
@@ -197,11 +202,14 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   launcher restricts itself, then runs bash:
   - a command may write ordinary files in the workspace, a private scratch
     folder (`TMPDIR`, `XDG_CACHE_HOME` and npm's cache point there) and
-    `/dev`; the protected paths, `.git`, `/app`, the home folder and `/tmp`
-    are read-only for it and for everything it starts;
+    `/dev`; the protected paths, `.git`, the git folders a `.git` file, link
+    or `commondir` names elsewhere in the workspace, the workspace targets of
+    protected links, `/app`, the home folder and `/tmp` are read-only for it
+    and for everything it starts;
   - the launcher is a child subreaper, and ends every process the command
     started when it ends;
-  - if the lock cannot be applied, the command does not run (exit 126);
+  - if the lock cannot be applied, or a workspace folder cannot be read to
+    plan it, the command does not run (exit 126);
   - Landlock grants rights per folder, so a new protected file in a folder
     that had none (`src/AGENTS.md`) can still be created. After each command
     the guard moves such entries to `glasshouse-quarantine/` beside the audit

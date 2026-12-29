@@ -91,6 +91,55 @@ def glob(pattern):
     return re.compile("^" + ".*".join(re.escape(part) for part in pattern.split("*")) + "$")
 
 
+def read_head(path):
+    """The start of a small file git reads (a .git file, a commondir): at most 4096 bytes."""
+    with open(path, "rb") as handle:
+        return handle.read(4096).decode("utf-8", "replace")
+
+
+def inside(workspace, path):
+    """A real path's name in the workspace, or None outside it."""
+    rel = os.path.relpath(path, workspace)
+    return None if rel == "." or rel == ".." or rel.startswith("../") or os.path.isabs(rel) else rel.replace(os.sep, "/")
+
+
+def git_folders(workspace, path):
+    """The git folders a .git entry sends git to, inside the workspace: the one a .git file or link names, and the
+    commondir of that folder (or of a .git folder itself)."""
+    real_workspace = os.path.realpath(workspace)
+    try:
+        if os.path.islink(path) or os.path.isdir(path):
+            target = os.path.realpath(path)
+        else:
+            named = re.search(r"^gitdir:\s*(.+?)\s*$", read_head(path), re.M)
+            target = os.path.realpath(os.path.join(os.path.dirname(path), named.group(1))) if named else None
+    except OSError:
+        return []
+    found = []
+    if target and os.path.isdir(target):
+        found.append(target)
+        try:
+            common = os.path.realpath(os.path.join(target, read_head(os.path.join(target, "commondir")).strip()))
+            if os.path.isdir(common):
+                found.append(common)
+        except OSError:
+            pass
+    names = (inside(real_workspace, folder) for folder in found)
+    return [name for name in names if name]
+
+
+def link_target(workspace, path):
+    """A protected link's target, when it is in the workspace: what the link says is in it."""
+    if not os.path.islink(path):
+        return None
+    return inside(os.path.realpath(workspace), os.path.realpath(path))
+
+
+def fail(error):
+    # A folder the walk cannot read would be granted whole, protected files in it included: nothing runs.
+    raise error
+
+
 def plan(workspace, patterns):
     """The workspace folders and files a command may write in, and the protected entries it may not."""
     protected = [glob(p) for p in patterns]
@@ -102,15 +151,27 @@ def plan(workspace, patterns):
         return is_protected(name) or is_protected(name + "/-")
 
     # Every folder on the way to a protected entry: there, grants go to the entries one by one.
-    ancestors, found = {""}, []
-    for folder, folders, files in os.walk(workspace):
+    # Also read-only: the git folders a .git file, link or commondir names elsewhere in the workspace (git runs their
+    # config and hooks as .git's own), and the targets of protected links there.
+    ancestors, found, held = {""}, [], set()
+
+    def note(child, path):
+        found.append(child)
+        if os.path.basename(path) == ".git":
+            held.update(git_folders(workspace, path))
+        else:
+            target = link_target(workspace, path)
+            if target:
+                held.add(target)
+
+    for folder, folders, files in os.walk(workspace, onerror=fail):
         rel = os.path.relpath(folder, workspace)
         rel = "" if rel == "." else rel.replace(os.sep, "/")
         kept = []
         for name in folders:
             child = f"{rel}/{name}" if rel else name
             if name == ".git" or protected_entry(child):
-                found.append(child)
+                note(child, os.path.join(folder, name))
             elif name not in SKIPPED:
                 kept.append(name)
         folders[:] = kept
@@ -118,7 +179,8 @@ def plan(workspace, patterns):
             child = f"{rel}/{name}" if rel else name
             # A .git file (a linked worktree, a submodule) says where git finds the repository: read-only like .git.
             if name == ".git" or protected_entry(child):
-                found.append(child)
+                note(child, os.path.join(folder, name))
+    found += sorted(held - set(found))
     for entry in found:
         parts = entry.split("/")
         for depth in range(1, len(parts)):
@@ -130,7 +192,7 @@ def plan(workspace, patterns):
         path = os.path.join(workspace, rel) if rel else workspace
         for entry in sorted(os.scandir(path), key=lambda e: e.name):
             child = f"{rel}/{entry.name}" if rel else entry.name
-            if entry.name == ".git" or protected_entry(child) or entry.is_symlink():
+            if entry.name == ".git" or protected_entry(child) or child in held or entry.is_symlink():
                 continue
             if entry.is_dir(follow_symlinks=False):
                 if child in ancestors:

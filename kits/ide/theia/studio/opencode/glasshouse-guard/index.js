@@ -121,7 +121,7 @@ function scratchFolder(workspace) {
   return mkdtempSync(join(tmpdir(), "glasshouse-agent-"));
 }
 
-const glob = (pattern) => new RegExp("^" + pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+const glob = (pattern) => new RegExp("^" + pattern.replace(/\*+/g, "*").split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
 
 /** The real location of a path that may not exist yet: resolve its nearest existing parent. */
 function realTarget(path) {
@@ -160,6 +160,17 @@ function hashFile(path) {
   return hash.digest("hex");
 }
 
+/** The start of a small file git reads (a .git file, a commondir): at most 4096 bytes, never the whole file. */
+function readHead(path) {
+  const fd = openSync(path, "r");
+  try {
+    const head = Buffer.alloc(4096);
+    return head.toString("utf8", 0, readSync(fd, head, 0, head.length, 0));
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /**
  * The words bash passes for a command, quotes taken off, or undefined for an unclosed quote. Only plain words reach
  * here: SHELL_META refuses $, `, \ and the rest, so nothing inside quotes expands.
@@ -187,29 +198,110 @@ function shellWords(command) {
   return words;
 }
 
-/** A file pattern (*, **, ?, [...], {a,b}) as a regular expression over a whole path. */
-function filePattern(pattern) {
-  let out = "";
+// A file pattern in a command expands to at most this many alternatives ({a,b}{c,d} makes four); past it, the
+// pattern is taken to match everything, so the command is refused.
+const BRACE_LIMIT = 64;
+
+/** Where the [...] set that opens at `i` closes, or -1 when it does not. */
+const setEnd = (pattern, i) => pattern.indexOf("]", i + 2);
+
+/** A file pattern's {a,b} alternatives, written out; null past BRACE_LIMIT, [] for an unclosed brace. */
+function expandBraces(pattern) {
+  let open = -1;
+  let depth = 0;
   for (let i = 0; i < pattern.length; i++) {
     const char = pattern[i];
-    if (char === "*") {
-      if (pattern[i + 1] === "*") {
-        i++;
-        if (pattern[i + 1] === "/") { i++; out += "(?:.*/)?"; } else out += ".*";
-      } else out += "[^/]*";
-    } else if (char === "?") out += "[^/]";
-    else if (char === "[") {
-      const end = pattern.indexOf("]", i + 2);
-      if (end < 0) { out += "\\["; continue; }
-      const set = pattern.slice(i + 1, end).replace(/^[!^]/, "^").replace(/\\/g, "\\\\");
-      out += `[${set}]`;
-      i = end;
-    } else if (char === "{") out += "(?:";
-    else if (char === "}") out += ")";
-    else if (char === ",") out += /\(\?:[^)]*$/.test(out) ? "|" : ",";
-    else out += char.replace(/[.+^$()|\\]/g, "\\$&");
+    if (char === "[" && setEnd(pattern, i) > 0) { i = setEnd(pattern, i); continue; }
+    if (char === "{") { if (depth++ === 0) open = i; continue; }
+    if (char !== "}" || depth === 0 || --depth > 0) continue;
+    const options = [];
+    let from = open + 1;
+    let inner = 0;
+    for (let j = open + 1; j < i; j++) {
+      if (pattern[j] === "[" && setEnd(pattern, j) > 0 && setEnd(pattern, j) < i) j = setEnd(pattern, j);
+      else if (pattern[j] === "{") inner++;
+      else if (pattern[j] === "}") inner--;
+      else if (pattern[j] === "," && inner === 0) { options.push(pattern.slice(from, j)); from = j + 1; }
+    }
+    options.push(pattern.slice(from, i));
+    const out = [];
+    for (const option of options) {
+      const each = expandBraces(pattern.slice(0, open) + option + pattern.slice(i + 1));
+      if (each === null || out.length + each.length > BRACE_LIMIT) return null;
+      out.push(...each);
+    }
+    return out;
   }
-  try { return new RegExp(`^${out}$`); } catch { return /^$/; }
+  return depth > 0 ? [] : [pattern];
+}
+
+/**
+ * A file pattern (*, **, ?, [...], {a,b}) as a test over a whole path. It is matched step by step, one character at
+ * a time over every place the pattern could be at, never by backtracking: a command with many wildcards in a word
+ * (prettier --write ********Z) takes as long to check as its length, not more.
+ */
+function filePattern(pattern) {
+  const alternatives = expandBraces(pattern);
+  if (alternatives === null) return { test: () => true };
+  const programs = alternatives.map((alternative) => {
+    // Steps: a character, any character but "/", a [...] set, "*" (no "/"), "**" (anything), and a skip (the
+    // optional "anything/" of "**/").
+    const steps = [];
+    for (let i = 0; i < alternative.length; i++) {
+      const char = alternative[i];
+      if (char === "*") {
+        let run = 1;
+        while (alternative[i + 1] === "*") { i++; run++; }
+        if (run === 1) steps.push({ kind: "star" });
+        else if (alternative[i + 1] === "/") {
+          i++;
+          steps.push({ kind: "skip", to: steps.length + 3 }, { kind: "any" }, { kind: "char", char: "/" });
+        } else steps.push({ kind: "any" });
+      } else if (char === "?") steps.push({ kind: "one" });
+      else if (char === "[" && setEnd(alternative, i) > 0) {
+        const end = setEnd(alternative, i);
+        const set = alternative.slice(i + 1, end).replace(/^[!^]/, "^").replace(/\\/g, "\\\\");
+        let test;
+        try { test = new RegExp(`^[${set}]$`); } catch { return null; }
+        steps.push({ kind: "set", test });
+        i = end;
+      } else steps.push({ kind: "char", char });
+    }
+    return steps;
+  }).filter((steps) => steps !== null);
+  const run = (steps, text) => {
+    // The places the pattern can be at, with each "*", "**" and skip also passed over without a character.
+    const close = (places) => {
+      const out = new Set();
+      const todo = [...places];
+      while (todo.length > 0) {
+        const at = todo.pop();
+        if (out.has(at)) continue;
+        out.add(at);
+        const step = steps[at];
+        if (!step) continue;
+        if (step.kind === "star" || step.kind === "any") todo.push(at + 1);
+        else if (step.kind === "skip") todo.push(at + 1, step.to);
+      }
+      return out;
+    };
+    let places = close([0]);
+    for (const char of text) {
+      const next = [];
+      for (const at of places) {
+        const step = steps[at];
+        if (!step) continue;
+        if (step.kind === "char" ? step.char === char
+          : step.kind === "one" ? char !== "/"
+            : step.kind === "set" ? step.test.test(char) : false) next.push(at + 1);
+        else if ((step.kind === "star" && char !== "/") || step.kind === "any") next.push(at);
+      }
+      if (next.length === 0) return false;
+      places = close(next);
+    }
+    return places.has(steps.length);
+  };
+  return { test: (text) => programs.some((steps) => run(steps, text)) };
 }
 
 export default {
@@ -417,7 +509,11 @@ export default {
      * (.vscode, .claude). Links are not followed, so the search stays inside the workspace. Each entry carries its
      * permissions. With `copy`, each file also carries a hash, and its content while the copies stay within
      * COPY_LIMIT (past it, `overLimit` is set, and every entry is still listed and hashed); the search goes inside
-     * protected folders, as it does with "names" (names only). A file it cannot read is noted, never a reason to fail.
+     * protected folders, as it does with "names" (names only). A file it cannot read is noted, never a reason to fail;
+     * a folder it cannot read is (`incomplete` names it): the protected files in it would be missing from the copy,
+     * and a command that made the folder readable could change them unseen, so commands are refused until it can.
+     * A protected link's target in the workspace is noted under its own name too: a command that writes the target
+     * changes what the link says without changing the link.
      */
     const protectedEntries = (copy) => {
       const found = new Map();
@@ -431,7 +527,13 @@ export default {
       while (folders.length > 0) {
         const folder = folders.pop();
         let entries;
-        try { entries = readdirSync(folder, { withFileTypes: true }); } catch { continue; }
+        try {
+          entries = readdirSync(folder, { withFileTypes: true });
+        } catch (error) {
+          // Gone in the meantime is fine; a folder there but closed is not.
+          if (error?.code !== "ENOENT" && error?.code !== "ENOTDIR") found.incomplete ??= relative(workspace, folder) || ".";
+          continue;
+        }
         for (const entry of entries) {
           const path = join(folder, entry.name);
           const name = relative(workspace, path).split(sep).join("/");
@@ -466,7 +568,7 @@ export default {
         try {
           if (lstatSync(path).isSymbolicLink()) target = realpathSync(path);
           else {
-            const text = readFileSync(path, "utf8").slice(0, 4096);
+            const text = readHead(path);
             const named = text.match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
             if (named) target = realpathSync(resolve(dirname(path), named));
           }
@@ -493,6 +595,7 @@ export default {
           let link = "";
           try { link = readlinkSync(path); } catch { /* gone */ }
           found.set(name, { hash: `link:${link}`, link });
+          linkTarget(path);
         } else if (copy !== true || !entry.isFile()) {
           found.set(name, { hash: entry.isFile() ? "file" : "other", mode: modeOf(path) });
         } else {
@@ -511,6 +614,24 @@ export default {
         }
       }
 
+      /** A protected link's target, when it is a file in the workspace: noted under its own name. */
+      function linkTarget(path) {
+        let real;
+        let info;
+        try {
+          real = realpathSync(path);
+          info = lstatSync(real);
+        } catch {
+          return;
+        }
+        const targetName = inWorkspace(real);
+        if (!targetName || !info.isFile() || found.has(targetName)) return;
+        record(targetName, real, info);
+        // Kept as it was, never taken for a file a command made: a link it made to an ordinary file goes out, the
+        // file stays.
+        found.get(targetName).target = true;
+      }
+
       /**
        * A repository's GIT_RUNS entries: its config files, every entry of its hooks folder, its commondir, and the
        * config.worktree and commondir of each of its linked worktrees (.git/worktrees/NAME/), which git reads for
@@ -525,7 +646,12 @@ export default {
           try { info = lstatSync(path); } catch { continue; }
           if (item === "hooks" && info.isDirectory()) {
             let hooks;
-            try { hooks = readdirSync(path, { withFileTypes: true }); } catch { continue; }
+            try {
+              hooks = readdirSync(path, { withFileTypes: true });
+            } catch {
+              found.incomplete ??= `${gitName}/hooks`;
+              continue;
+            }
             for (const hook of hooks) record(`${gitName}/hooks/${hook.name}`, join(path, hook.name), hook);
           } else {
             record(`${gitName}/${item}`, path, info);
@@ -545,7 +671,7 @@ export default {
         // A commondir it already has sends git to another folder's config and hooks: those are kept too, when that
         // folder is in the workspace (outside it, a command cannot write there under the outer lock).
         try {
-          const common = realpathSync(resolve(git, readFileSync(join(git, "commondir"), "utf8").trim()));
+          const common = realpathSync(resolve(git, readHead(join(git, "commondir")).trim()));
           const commonName = inWorkspace(common);
           if (commonName && lstatSync(common).isDirectory()) gitEntries(common, commonName);
         } catch {
@@ -554,16 +680,22 @@ export default {
       }
     };
 
-    /** Removes a link that took the place of a folder on the way to a protected file, so a restore stays inside. */
-    const clearPath = (name) => {
+    /**
+     * Clears the way to a protected entry: a link that took the place of a folder on the way is removed, so a
+     * restore stays inside; a file put in place of a folder is kept for the developer (`changes` notes it), so the
+     * folder can be made again. Nothing is removed without a copy but a link.
+     */
+    const clearPath = (name, stamp, changes) => {
       const parts = name.split("/");
       for (let depth = 1; depth < parts.length; depth++) {
-        const folder = join(workspace, ...parts.slice(0, depth));
-        try {
-          if (lstatSync(folder).isSymbolicLink()) rmSync(folder, { force: true });
-        } catch {
-          return;
-        }
+        const folderName = parts.slice(0, depth).join("/");
+        const folder = join(workspace, folderName);
+        let info;
+        try { info = lstatSync(folder); } catch { return; }
+        if (info.isSymbolicLink()) rmSync(folder, { force: true });
+        else if (!info.isDirectory()) changes.push({ name: folderName, change: "replaced", kept: keep(folderName, stamp) });
+        else continue;
+        return;
       }
     };
 
@@ -580,7 +712,9 @@ export default {
           if (error?.code !== "EXDEV") throw error;
         }
       }
-      cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+      // A link is copied as a link, one that leads nowhere included.
+      if (lstatSync(from).isSymbolicLink()) symlinkSync(readlinkSync(from), to);
+      else cpSync(from, to, { recursive: true, verbatimSymlinks: true });
       if (!copyOnly) rmSync(from, { recursive: true, force: true });
       return to;
     };
@@ -589,10 +723,23 @@ export default {
      * With the lock: moves the protected entries that were not there `before` out of the workspace, and puts back the
      * permissions of those that were, which the lock does not cover (chmod).
      */
+    /** A .git file or link, or a commondir: an entry that says where git finds a repository's config. */
+    const gitPointer = (name) => basename(name) === ".git" || basename(name) === "commondir";
+
     const sweep = (before, stamp) => {
-      const now = protectedEntries(false);
+      let now = protectedEntries(false);
       const changes = [];
-      for (const name of [...now.keys()].filter((name) => !before.has(name)).sort()) {
+      // A new .git file or link, or commondir, first: it decides which folder's config the scan takes for git's,
+      // and that folder's files were there before; once it is out, the scan is taken again.
+      for (const name of [...now.keys()].filter((name) => gitPointer(name) && !before.has(name)).sort()) {
+        try {
+          changes.push({ name, change: "created", kept: keep(name, stamp) });
+        } catch (error) {
+          changes.push({ name, change: "created", failed: String(error?.code ?? error) });
+        }
+      }
+      if (changes.length > 0) now = protectedEntries(false);
+      for (const name of [...now.keys()].filter((name) => !before.has(name) && !now.get(name).target).sort()) {
         if (changes.some((change) => name.startsWith(`${change.name}/`))) continue;
         try {
           changes.push({ name, change: "created", kept: keep(name, stamp) });
@@ -619,11 +766,27 @@ export default {
      */
     const restore = (before, stamp) => {
       // Every entry there now, hashed, however large: only `before` needs copies.
-      const now = protectedEntries(true);
+      let now = protectedEntries(true);
       const changes = [];
+      // .git files and links and commondirs first, new ones moved out and changed or removed ones put back: they
+      // decide which folders' config the scan takes for git's, and with one changed, files that were there before
+      // would look new (web/.git turned from ../admin to ../other: other/config). Then the scan is taken again.
+      for (const name of [...new Set([...now.keys(), ...before.keys()])].filter(gitPointer).sort()) {
+        const was = before.get(name);
+        const is = now.get(name);
+        if (was && is && was.hash === is.hash) continue;
+        if (!was) {
+          try {
+            changes.push({ name, change: "created", kept: keep(name, stamp) });
+          } catch (error) {
+            changes.push({ name, change: "created", failed: String(error?.code ?? error) });
+          }
+        } else changes.push(putBack(name, was, is, stamp, changes));
+      }
+      if (changes.length > 0) now = protectedEntries(true);
       // New entries first: a link put in place of a protected folder goes before the folder is put back.
       for (const name of [...now.keys()].sort()) {
-        if (before.has(name) || changes.some((change) => name.startsWith(`${change.name}/`))) continue;
+        if (before.has(name) || now.get(name).target || changes.some((change) => name.startsWith(`${change.name}/`))) continue;
         try {
           changes.push({ name, change: "created", kept: keep(name, stamp) });
         } catch (error) {
@@ -661,7 +824,7 @@ export default {
         if (is !== undefined && is === mode) continue;
         const change = is === undefined ? "deleted" : "permissions changed";
         try {
-          clearPath(folder);
+          clearPath(folder, stamp, changes);
           let info;
           try { info = lstatSync(path); } catch { /* gone */ }
           // What took its place (a file, a link) went out with the new entries above; anything left goes too.
@@ -674,36 +837,53 @@ export default {
         }
       }
       for (const [name, was] of before) {
+        if (gitPointer(name)) continue;
         const is = now.get(name);
         if (is && is.hash === was.hash) continue;
-        let change = is ? "changed" : "deleted";
-        if (was.data === undefined && was.link === undefined) {
-          changes.push({ name, change, failed: NO_COPY });
-          continue;
-        }
-        const path = join(workspace, name);
-        try {
-          // A link on the way out first; then whatever stands at the path now, a folder put in place of the file
-          // included, is kept for the developer before the file is put back: nothing is removed without a copy.
-          clearPath(name);
-          let there = false;
-          try { lstatSync(path); there = true; } catch { /* gone */ }
-          if (there && !is) change = "replaced";
-          const kept = there ? keep(name, stamp, true) : undefined;
-          rmSync(path, { force: true, recursive: true });
-          mkdirSync(dirname(path), { recursive: true });
-          if (was.link !== undefined) symlinkSync(was.link, path);
-          else {
-            // With its permissions too: a git hook that lost its execute bit no longer runs.
-            writeFileSync(path, was.data, { mode: was.mode ?? 0o644 });
-            if (was.mode !== undefined) chmodSync(path, was.mode);
-          }
-          changes.push({ name, change, kept });
-        } catch (error) {
-          changes.push({ name, change, failed: String(error?.code ?? error) });
-        }
+        // Not found by the scan, but there as it was: a protected link's target the link no longer names.
+        if (!is && was.data !== undefined && unchanged(name, was)) continue;
+        changes.push(putBack(name, was, is, stamp, changes));
       }
       return changes;
+    };
+
+    /** Whether a file is there now as it was in a copy. */
+    const unchanged = (name, was) => {
+      const path = join(workspace, name);
+      try {
+        return lstatSync(path).isFile() && `${hashFile(path)}:${modeOf(path)?.toString(8)}` === was.hash;
+      } catch {
+        return false;
+      }
+    };
+
+    /**
+     * Puts one protected entry back as it was in `was`; returns the change. A link on the way out first; then
+     * whatever stands at the path now, a folder put in place of the file included, is kept for the developer before
+     * the file is put back: nothing is removed without a copy.
+     */
+    const putBack = (name, was, is, stamp, changes) => {
+      let change = is ? "changed" : "deleted";
+      if (was.data === undefined && was.link === undefined) return { name, change, failed: NO_COPY };
+      const path = join(workspace, name);
+      try {
+        clearPath(name, stamp, changes);
+        let there = false;
+        try { lstatSync(path); there = true; } catch { /* gone */ }
+        if (there && !is) change = "replaced";
+        const kept = there ? keep(name, stamp, true) : undefined;
+        rmSync(path, { force: true, recursive: true });
+        mkdirSync(dirname(path), { recursive: true });
+        if (was.link !== undefined) symlinkSync(was.link, path);
+        else {
+          // With its permissions too: a git hook that lost its execute bit no longer runs.
+          writeFileSync(path, was.data, { mode: was.mode ?? 0o644 });
+          if (was.mode !== undefined) chmodSync(path, was.mode);
+        }
+        return { name, change, kept };
+      } catch (error) {
+        return { name, change, failed: String(error?.code ?? error) };
+      }
     };
 
     const describe = (changes) => changes.map(({ name, change, failed }) =>
@@ -771,6 +951,13 @@ export default {
     // command whose sweep failed. It is kept, not replaced by what the command left, and put back (swept again)
     // before the next tool call runs; until then, tool calls are refused.
     let pending;
+    /** Refuses a command when the guard could not read every folder before it, so its copy would be incomplete. */
+    const refuseIncomplete = (entries, command) => {
+      const reason = `the guard cannot read the folder ${entries.incomplete} in this workspace, so it cannot tell what a ` +
+        "command changes in the protected files there, and commands are refused. Ask the developer to make the folder readable.";
+      audit({ kind: "denied", action: "shell", resources: [command], reason });
+      throw new Error(PREFIX + reason);
+    };
     const stampFor = (key) => `${new Date().toISOString().replace(/[:.]/g, "-")}-${String(key).replace(/[^\w-]/g, "").slice(0, 40)}`;
     const failedRestore = (changes) => changes.some((change) => change.failed && change.failed !== NO_COPY);
     // Output folders the guard made at the top of the workspace for the commands now running.
@@ -917,13 +1104,16 @@ export default {
         }
         if (locked) {
           if (!READ_ONLY_COMMAND.test(command)) makeOutputFolders();
-          running.set(event.id ?? command, { command, entries: protectedEntries(false), processes: markedProcesses() });
+          const entries = protectedEntries(false);
+          if (entries.incomplete) refuseIncomplete(entries, command);
+          running.set(event.id ?? command, { command, entries, processes: markedProcesses() });
           return;
         }
         // Without the lock, one copy serves all the commands that run at the same time, so one command's change
         // never becomes the copy another puts back.
         if (running.size === 0 || !baseline) {
           const copy = protectedEntries(true);
+          if (copy.incomplete) refuseIncomplete(copy, command);
           baseline = copy.overLimit ? undefined : copy;
         }
         if (!baseline) {
