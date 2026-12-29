@@ -181,7 +181,8 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   `.git/config.worktree`, `.git/commondir` (which sends git to another
   folder's config and hooks), each linked worktree's
   `.git/worktrees/<name>/config.worktree` and `commondir`, and `.git/hooks/`,
-  which decide what git runs later, outside any lock. A `.git` file (a linked worktree, a
+  which decide what git runs later, outside any lock, with the config and hooks
+  of the folder an existing `commondir` names when that is in the workspace. A `.git` file (a linked worktree, a
   submodule) is put back too, with the config and hooks of the git folder it
   names when that is in the workspace. The agent cannot edit a protected file through a hard link
   a command made to it;

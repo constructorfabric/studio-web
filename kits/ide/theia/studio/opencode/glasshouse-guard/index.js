@@ -474,22 +474,17 @@ export default {
           return;
         }
         if (!target) return;
-        const inWorkspace = (real) => {
-          const inside = relative(workspace, real);
-          return inside !== "" && !inside.startsWith("..") && !isAbsolute(inside) ? inside.split(sep).join("/") : undefined;
-        };
         // Outside the workspace, a command cannot write there under the outer lock; the .git file itself is kept.
         const gitName = inWorkspace(target);
         if (!gitName) return;
         try { if (!lstatSync(target).isDirectory()) return; } catch { return; }
         gitEntries(target, gitName);
-        try {
-          const common = realpathSync(resolve(target, readFileSync(join(target, "commondir"), "utf8").trim()));
-          const commonName = inWorkspace(common);
-          if (commonName && lstatSync(common).isDirectory()) gitEntries(common, commonName);
-        } catch {
-          // No commondir: the folder is the repository's own.
-        }
+      }
+
+      /** A real path's name in the workspace, or undefined outside it. */
+      function inWorkspace(real) {
+        const inside = relative(workspace, real);
+        return inside !== "" && !inside.startsWith("..") && !isAbsolute(inside) ? inside.split(sep).join("/") : undefined;
       }
 
       /** Notes one entry, with its content while the copies stay within COPY_LIMIT. */
@@ -546,6 +541,15 @@ export default {
             try { info = lstatSync(path); } catch { continue; }
             record(`${gitName}/worktrees/${tree.name}/${item}`, path, info);
           }
+        }
+        // A commondir it already has sends git to another folder's config and hooks: those are kept too, when that
+        // folder is in the workspace (outside it, a command cannot write there under the outer lock).
+        try {
+          const common = realpathSync(resolve(git, readFileSync(join(git, "commondir"), "utf8").trim()));
+          const commonName = inWorkspace(common);
+          if (commonName && lstatSync(common).isDirectory()) gitEntries(common, commonName);
+        } catch {
+          // No commondir: the folder is the repository's own.
         }
       }
     };

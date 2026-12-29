@@ -870,6 +870,19 @@ test("under restore, a commondir that sends git to another folder's config is mo
     assert.match(output, /web\/\.git\/worktrees\/alt\/commondir \(changed, put back\)/);
 });
 
+test('under restore, the config of the folder an existing commondir names is put back too', async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n', 'web/.git/commondir': '../../shared\n', 'web/.git/HEAD': 'ref: refs/heads/main\n',
+        'shared/config': '[core]\n', 'shared/hooks/pre-commit': '#!/bin/sh\n', 'web/src/main.ts': 'main\n' }, { commandMode: 'restore' });
+    const output = guarded.call('shell', { command: 'npm test' }, () => {
+        writeFileSync(guarded.at('shared/config'), '[core]\n\tfsmonitor = touch /tmp/x\n');
+        writeFileSync(guarded.at('shared/hooks/post-checkout'), '#!/bin/sh\n');
+    });
+    assert.equal(guarded.read('shared/config'), '[core]\n');
+    assert.equal(existsSync(guarded.at('shared/hooks/post-checkout')), false);
+    assert.match(output, /shared\/config \(changed, put back\)/);
+    assert.match(output, /shared\/hooks\/post-checkout \(created, moved out\)/);
+});
+
 test('under the lock, permission changes inside protected folders and to git config are put back, and a new .git file is moved out',
     { skip: !LANDLOCK && 'no Landlock here' }, async () => {
         const guarded = await load({ 'AGENTS.md': 'rules\n', '.vscode/settings.json': '{}\n', '.git/config': '[core]\n', 'src/main.ts': 'main\n' });
