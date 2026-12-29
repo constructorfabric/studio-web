@@ -133,6 +133,10 @@ push already tested does not run `test-backend` or `test-frontend` again: it
 reuses that run's pass, only from a run of this workflow started by a push of
 exactly that commit that concluded successfully, and only for a job of that
 run that itself passed. The frontend dist then comes from that run as well.
+A pull request from a branch of this repository is not tested by its own
+`pull_request` run: the `push` run of the same head commit tests it and builds
+its images, so the pull-request run stops at change detection. A fork's pull
+request, which has no push run here, is tested by its `pull_request` run.
 
 Required checks include:
 

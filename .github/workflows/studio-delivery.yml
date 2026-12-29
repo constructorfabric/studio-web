@@ -6,6 +6,10 @@ on:
   push:
     branches: ["**"]
     tags: ["v*", "infra-v*"]
+  # A pull request from a branch of this repository is tested by the push
+  # run of the same head commit, which also builds its images; its own run
+  # stops at test-changes (see there). Only a fork's pull request -- which
+  # has no push run here -- is tested by this event.
   pull_request:
   workflow_dispatch:
     inputs:
@@ -138,7 +142,17 @@ env:
 jobs:
   test-changes:
     name: Detect changed components
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.operation == 'Build and publish' || github.event.inputs.operation == 'Build, publish and deploy'
+    # Not for a pull request whose branch is in this repository: every push
+    # to that branch starts a run of its own on the same head commit, which
+    # tests it and (being a push) builds its images. Both runs used to test
+    # the commit, two test-backend and two test-frontend fighting for the
+    # same runners. Skipping here skips every job that needs this one; the
+    # Contract job, which needs nothing, still runs (half a minute on a
+    # small pod). What the pull-request run alone tested was the merge with
+    # the base branch; main's own push run tests the squash-merged result.
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) &&
+      (github.event_name != 'workflow_dispatch' || github.event.inputs.operation == 'Build and publish' || github.event.inputs.operation == 'Build, publish and deploy')
     runs-on: ${{ (vars.STUDIO_FORCE_GITHUB_HOSTED == 'true' || github.repository != 'constructorfabric/studio-web' || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || 'studio-small' }}
     permissions:
       # actions: read for the earlier runs of this commit (Reuse step).
@@ -953,13 +967,16 @@ jobs:
     # job that does. Measured on 2026-09-23: a `Deploy existing images` run
     # spent over two hours queued for these two `echo` jobs and never reached
     # the deployment. Skipped, they cost nothing and assert nothing, which is
-    # the same amount of assertion with none of the wait.
+    # the same amount of assertion with none of the wait. The same goes for
+    # the pull-request run of a branch in this repository: test-changes
+    # skips it (its push run tests the commit), and so does this gate.
     name: 1. Tests passed
     needs: [test-changes, test-backend, test-frontend, test-api-usage, test-theia-session-gate, test-infra, test-deployment-config]
     if: >-
       always() &&
       github.event.inputs.operation != 'Deploy existing images' &&
       (needs.test-changes.result == 'success' || needs.test-changes.result == 'skipped') &&
+      (github.event_name != 'pull_request' || needs.test-changes.result == 'success') &&
       (needs.test-backend.result == 'success' || needs.test-backend.result == 'skipped') &&
       (needs.test-frontend.result == 'success' || needs.test-frontend.result == 'skipped') &&
       needs.test-api-usage.result == 'success' &&
