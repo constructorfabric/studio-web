@@ -195,7 +195,7 @@ pub struct OrganizationService {
     graphs: Option<Arc<dyn ProjectGraphs>>,
     /// The read model a deleted project's rows are dropped from, when not
     /// resolved from the hub: a test's.
-    read_model: Option<Arc<dyn crate::domain_model::mirror::TenantReadModel>>,
+    read_model: Option<Arc<dyn crate::domain_model::TenantReadModel>>,
 }
 
 /// An organization onboarded for somebody else, and its first owner's
@@ -276,7 +276,7 @@ impl OrganizationService {
     #[cfg(test)]
     pub(crate) fn with_read_model(
         mut self,
-        read_model: Arc<dyn crate::domain_model::mirror::TenantReadModel>,
+        read_model: Arc<dyn crate::domain_model::TenantReadModel>,
     ) -> Self {
         self.read_model = Some(read_model);
         self
@@ -1386,13 +1386,13 @@ impl OrganizationService {
     }
 
     /// The domain model's read model, where it has a database.
-    fn read_model(&self) -> Option<Arc<dyn crate::domain_model::mirror::TenantReadModel>> {
+    fn read_model(&self) -> Option<Arc<dyn crate::domain_model::TenantReadModel>> {
         if let Some(read_model) = &self.read_model {
             return Some(Arc::clone(read_model));
         }
         self.hub
             .as_ref()?
-            .get::<dyn crate::domain_model::mirror::TenantReadModel>()
+            .get::<dyn crate::domain_model::TenantReadModel>()
             .ok()
     }
 

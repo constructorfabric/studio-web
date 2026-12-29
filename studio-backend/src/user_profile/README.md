@@ -14,8 +14,12 @@ README is what you need to work in the directory.
 - Config section `gears.studio-user`: database `studio_users`, and
   - `platform_admins` — sign-in subjects that get a membership of the platform
     root at every start; an entry may hold several, comma-separated, and empty
-    entries are dropped. With none, the gear warns at boot: nothing else makes
-    a platform administrator.
+    entries are dropped. Only this list is seeded, so an administrator
+    granted or revoked inside Studio stays so across restarts. With none, the
+    gear warns at boot: once one administrator exists, the others are granted
+    and revoked inside Studio (`platform_admins.rs`, routes in
+    `platform_admins_rest.rs`, ADR-0018 Amendment 1), but the first one comes
+    from here.
   - `on_first_login` — `{organization, role}` a new person joins on first
     sight; `role` defaults to `member`, and `owner` is refused.
   - `service_account` — Studio's service identity (`subject`, `display_name`,

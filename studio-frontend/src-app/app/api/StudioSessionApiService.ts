@@ -35,6 +35,8 @@ export interface SessionSize {
   memory_gib: number;
   gpus: number;
   default: boolean;
+  /** Where a session of this size runs; set only when the platform offers both (ADR-0096 amendment). */
+  runtime?: 'pod' | 'vm';
 }
 
 export interface LaunchStudioSessionBody {

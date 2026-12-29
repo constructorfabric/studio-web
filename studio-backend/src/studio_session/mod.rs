@@ -23,6 +23,7 @@ pub mod proxy;
 pub mod ready_task;
 pub mod reap_task;
 pub mod rest;
+pub mod routing;
 pub mod sdk;
 pub mod service;
 pub mod session_api;

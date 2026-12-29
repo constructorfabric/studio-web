@@ -389,6 +389,17 @@ which run on for the others; every change is audited.
 | `me_invitations` | the invitations waiting for an address your identity provider verified |
 | `invitation_accept` | *changes:* accepts an invitation by `token` or `invitation_id`; an owner's makes you the owner |
 
+**The platform's administrators.** Granted and revoked inside Studio, so an
+installation needs no change to its configuration to add one (ADR-0018
+Amendment 1). A platform administrator's; every grant and revoke, refusals
+included, is audited.
+
+| Tool | What it answers or does |
+| --- | --- |
+| `platform_admins_list` | the platform administrators: name, e-mail, sign-in subjects, and `source` — `installation` (named in the installation's configuration, seeded at every start, not revocable here) or `granted` (with who granted it and when) |
+| `platform_admin_grant` | *changes:* makes a person a platform administrator, named by `person_id`, `subject` (a user of Studio's identity provider) or `email` (verified, for somebody who has signed in at least once) |
+| `platform_admin_revoke` | *changes:* stops a granted administrator being one; refused for the installation's (`PLATFORM_ADMIN_FROM_INSTALLATION`) and for the last one (`LAST_PLATFORM_ADMIN`) |
+
 Without a kit that brings one, `providers` is empty: Search finds places
 only and People draws from what the core knows. Both are the core's
 (`src/user_profile/kit_ports.rs`) and name no kit.

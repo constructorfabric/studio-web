@@ -680,6 +680,21 @@
     },
     {
       "method": "DELETE",
+      "path": "/studio-user/v1/platform/administrators/{person_id}",
+      "operation_id": "studio_user.revoke_platform_administrator",
+      "tag": "StudioUser",
+      "summary": "Stop a person being a platform administrator",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-user/v1/platform/grants/{grant_id}",
       "operation_id": "studio_user.delete_platform_grant",
       "tag": "StudioUser",
@@ -6180,6 +6195,22 @@
     },
     {
       "method": "GET",
+      "path": "/studio-user/v1/platform/administrators",
+      "operation_id": "studio_user.list_platform_administrators",
+      "tag": "StudioUser",
+      "summary": "The platform administrators",
+      "authenticated": true,
+      "responses": [
+        "PlatformAdministratorListDto"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-user/v1/platform/grants",
       "operation_id": "studio_user.list_platform_grants",
       "tag": "StudioUser",
@@ -10306,6 +10337,25 @@
         "400",
         "401",
         "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-user/v1/platform/administrators",
+      "operation_id": "studio_user.create_platform_administrator",
+      "tag": "StudioUser",
+      "summary": "Make a person a platform administrator",
+      "authenticated": true,
+      "request": "GrantPlatformAdministratorRequest",
+      "responses": [
+        "PlatformAdministratorDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "404",
         "500"
       ]
     },

@@ -71,6 +71,7 @@ inventory::submit! {
 }
 
 pub mod artifact_ingest;
+mod creation_steps; // the `repository` step of a project's creation (ADR-0079 §4)
 pub mod gear;
 pub mod outcome;
 pub mod refresh;

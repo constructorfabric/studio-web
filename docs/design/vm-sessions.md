@@ -1057,6 +1057,32 @@ The chart gains a `backend.sessions.openstack` block with its keys and
 - With `kubevirt`, the chart renders the sessions' NetworkPolicy as today,
   the Role with the KubeVirt rules, and a quota line for a VM's launcher Pod.
 
+### 15.1 Where sessions run (ADR-0096 amendment 2026-12-28)
+
+VMs are added beside Pods; they never replace them. The cluster driver is
+always built, the kit's VM driver sits beside it, and
+`studio_session/routing.rs` routes each launch.
+
+| `runtime` (kit settings) | Sizes listed | A launch without a size | With a size |
+|---|---|---|---|
+| `pods` (default; also no settings, or settings saved before the field) | the cluster's (none on Kubernetes today) | Pod | Pod |
+| `vms` | the kit's VM sizes | VM, the kit's default size | VM |
+| `both` | `pod` (default, from the session CPU/memory requests) and each VM size, each with `runtime` | Pod | the size's runtime |
+
+- Read before sizes are listed and before each launch: no restart. A changed
+  document rebuilds the VM driver; the replaced one is kept to drain its pool.
+- Missing or invalid VM settings refuse VM launches only (503 with the
+  reason). The Pod runtime goes on.
+- A VM session's handle is `vm:<handle>`; every later call on the session
+  goes to the runtime it started on.
+- Closed egress is asked of the routed runtime. Session API, IDE boundary,
+  transfers and audit do not depend on the runtime.
+- The portal shows the runtime beside each size when the catalogue carries
+  it (`both`); `ide_session_sizes` returns it, `ide_session` returns the
+  session's `driver`.
+- Per-organization choice: not now; it would narrow the choice in
+  `Routing::choice_for` from the organization the launch is counted against.
+
 ## 16. MCP tools
 
 The same for every driver.
@@ -1069,6 +1095,7 @@ The same for every driver.
 | `ide_session_sizes` | the same | the sizes, whether the organization may use each, and why not | 2 |
 | `ide_session_pools` | platform administrator | each size's pool: `ready`, schedule, VMs by state, hours this week | 4 |
 | `ide_session_pool_set` | platform administrator | set `ready` and the schedule of a size | 4 |
+| `ide_session_runtime_set` | platform administrator | where sessions run: `pods`, `vms` or `both` (§15.1); applies at the next launch | amendment |
 | `organization_limits`, `organization_limit_set` | platform administrator, account manager | ADR-0085's limits table, the session sizes and GPUs among them | 2, from the `quotas` kit |
 
 The stage is also the readiness run's phase, which `task_run` reads. With

@@ -2869,7 +2869,9 @@ kit's `mfe/` (§3.24).
   studio-product move"). Every repository read and write goes through the
   repository port (`repositories`) on the core's proof of the tenant it
   acts in: the routes make it (`reach`, `reach_organization_of`), the runs
-  carry it (`TaskContext::reach`), the creation steps are handed it. The
+  carry it (`TaskContext::reach`), the creation step is handed it (the
+  starter gear, `scaffold`; the `repository` step it writes into is the
+  Project Git kit's since 2026-12-28, so every edition with Git has it). The
   platform root's own gear repositories, the corpus the engine starts
   from, are the core's to read (`platform_gear_repositories`): the crate
   never acts in the root. The gear match finds a strategy's service through

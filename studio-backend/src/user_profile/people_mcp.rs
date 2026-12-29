@@ -1,6 +1,7 @@
 //! An organization's people as MCP tools (`crate::mcp`, #1311): who is in
 //! it and what they reach, inviting and withdrawing, a person's role and
-//! standing, and the invited person's acceptance. Each sends the portal's
+//! standing, and the invited person's acceptance; and the platform's
+//! administrators, granted and revoked inside Studio (ADR-0018 Amendment 1). Each sends the portal's
 //! request as the caller, so an agent may what the person may.
 
 use serde_json::json;
@@ -124,6 +125,54 @@ pub fn tools() -> Vec<Tool> {
             effect: Effect::Destructive,
             experimental: true,
             run: Run::Delete("/studio-user/v1/users/{user_id}/memberships/{org_id}"),
+        },
+        Tool {
+            name: "platform_admins_list",
+            description: "The platform administrators: each person with their name, e-mail, \
+                sign-in subjects and `source` — `installation` (named in the installation's \
+                configuration and made one again at every start, so not revocable here) or \
+                `granted` (made one inside Studio, with who granted it and when). For a \
+                platform administrator.",
+            input_schema: || object(json!({}), &[]),
+            effect: Effect::Read,
+            experimental: true,
+            run: Run::Get("/studio-user/v1/platform/administrators"),
+        },
+        Tool {
+            name: "platform_admin_grant",
+            description: "Make a person a platform administrator, named by exactly one of \
+                `person_id`, `subject` (a user of Studio's identity provider, as \
+                `GET /studio-identity/v1/users` lists them) or `email` (an address the identity \
+                provider verified for somebody who has signed in at least once). They can then \
+                do everything on the platform. For a platform administrator. Audited. Ask your \
+                person first.",
+            input_schema: || {
+                object(
+                    json!({
+                        "person_id": { "type": "string" },
+                        "subject": { "type": "string" },
+                        "email": { "type": "string", "format": "email" }
+                    }),
+                    &[],
+                )
+            },
+            effect: Effect::Write,
+            experimental: true,
+            run: Run::Post {
+                path: "/studio-user/v1/platform/administrators",
+                query: &[],
+            },
+        },
+        Tool {
+            name: "platform_admin_revoke",
+            description: "Stop a person being a platform administrator. Refused for one the \
+                installation's configuration names (`PLATFORM_ADMIN_FROM_INSTALLATION`: take \
+                them out of the configuration, restart, then revoke) and for the last one (`LAST_PLATFORM_ADMIN`), you \
+                included. For a platform administrator. Audited. Ask your person first.",
+            input_schema: || object(json!({ "person_id": { "type": "string" } }), &["person_id"]),
+            effect: Effect::Destructive,
+            experimental: true,
+            run: Run::Delete("/studio-user/v1/platform/administrators/{person_id}"),
         },
         Tool {
             name: "me_invitations",
