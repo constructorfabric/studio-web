@@ -372,6 +372,25 @@ async fn protected_sources(
     out
 }
 
+/// What the Studio MCP's safe answers read a project's protected code
+/// through (`port.rs`): build protection's own index, read once per checkout
+/// commit (#1306), so an answer is held to the same lines as a build's log.
+pub struct VendorLinesPort(pub Arc<EnvironmentService>);
+
+#[async_trait::async_trait]
+impl studio_kit_ports::session::ProjectVendorLines for VendorLinesPort {
+    async fn vendor_lines(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+    ) -> Option<Arc<dyn studio_kit_ports::session::VendorLines>> {
+        let sources = protected_sources(&self.0.hub, ctx, project_id).await;
+        protected_lines(sources)
+            .await
+            .map(|index| index as Arc<dyn studio_kit_ports::session::VendorLines>)
+    }
+}
+
 /// Whether a project's logs are masked: where the edition guarantees build
 /// protection, or where one of its sources holds a vendor's code.
 fn is_protected(sources: &[Option<Protected>]) -> bool {

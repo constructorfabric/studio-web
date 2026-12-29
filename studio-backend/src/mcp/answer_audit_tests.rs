@@ -67,6 +67,7 @@ async fn check(
         mode,
         "a_tool",
         &args(called),
+        None,
         answer,
     )
     .await
@@ -103,6 +104,7 @@ async fn an_answer_with_nothing_to_take_out_is_recorded_too_and_leaves_as_it_was
             "project_id": PROJECT,
             "workspace_id": null,
             "mode": "enforce",
+            "rule": "all_code",
             "outcome": "sent",
             "code_lines": 0,
             "secrets": 0,

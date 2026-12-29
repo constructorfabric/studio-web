@@ -446,3 +446,15 @@ fn the_vendor_index_survives_its_file() {
         vec![Finding::Source("app/src/price.ts".into())]
     );
 }
+
+/// The Studio MCP's safe answers ask the same index through the port, and it
+/// answers as it does for a build's log: the vendor's line, not the
+/// company's own.
+#[test]
+fn the_index_answers_the_safe_answers_port_as_it_masks_a_log() {
+    let index: std::sync::Arc<dyn studio_kit_ports::session::VendorLines> =
+        std::sync::Arc::new(index());
+    assert!(index.holds("  const base = order.items.reduce((s, i) => s + i.price, 0);"));
+    assert!(index.holds("return applyLoyaltyRules(base, order.customer);"));
+    assert!(!index.holds("const ours = order.items.filter((i) => i.onSale);"));
+}

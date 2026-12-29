@@ -9,7 +9,11 @@
 //!   its status ([`DeploymentsPort`]);
 //! - `studio_kit_ports::path::ProjectDeliveryStages`: a project's stages from
 //!   its product to running, for its status's whole path
-//!   ([`DeliveryStagesPort`]).
+//!   ([`DeliveryStagesPort`]);
+//! - `studio_kit_ports::session::ProjectVendorLines`: a project's protected
+//!   code, line by line, for the Studio MCP's safe answers
+//!   ([`VendorLinesPort`]).
 
 pub(crate) use super::rest::DeploymentsPort;
 pub(crate) use super::service::DeliveryStagesPort;
+pub(crate) use super::service::protection_service::VendorLinesPort;

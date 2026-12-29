@@ -9,12 +9,18 @@
 //! where to see the code instead. Secrets are masked and long stack traces are
 //! cut. Outside glasshouse nothing here runs.
 //!
-//! The rules read only the answer's text, so they take out the developer's own
-//! code too, not only the vendor's: telling the two apart needs the vendor's
-//! code to compare with, which a later step adds. They are a net, not a
-//! guarantee: code written as prose, or in a shape they do not know, passes.
-//! What holds for the session's agent is the answers filter in the session,
-//! which knows the vendor's lines (ADR-0094 D6).
+//! For a tool that reads only the named project's own sources, where that
+//! project's protected code can be read ([`VendorLines`], build protection's
+//! index, #1306; the gate in `rest.rs` decides), a line of code is
+//! taken out only when it is one of the vendor's lines, so the company's own
+//! code may leave (its own work, the safe-answers rule). Where it cannot be
+//! read (no project in the call, a source never synced here, a checkout that
+//! cannot be read), the rules read only the answer's text and take out every
+//! line that reads as code, the developer's own too: the exit fails closed.
+//! Both are a net, not a guarantee: code written as prose, a short line the
+//! index does not keep, or a shape the rules do not know, passes. What holds
+//! for the session's agent is the answers filter in the session, which knows
+//! the vendor's lines (ADR-0094 D6).
 //!
 //! `mode` (`gears.studio-mcp.config.safe_answers`): `enforce` (the default),
 //! `count` (a trial: log what would be taken out and change nothing) or `off`.
@@ -23,6 +29,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::Value;
+use studio_kit_ports::session::VendorLines;
 
 /// What the check does in the glasshouse edition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,17 +76,50 @@ impl Removed {
 
 /// Where code was taken out of a text.
 pub const CODE_MARKER: &str = "[code removed: source code does not leave Glasshouse]";
+/// Where the vendor's code was taken out of a text, read against the
+/// project's index: the session's answers filter's marker (ADR-0094 D6).
+pub const VENDOR_MARKER: &str = "[vendor code withheld: ask for a description instead]";
+
+/// Which rule took code out of an answer, for its audit entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rule {
+    /// Every line that reads as code: the project's code could not be read.
+    AllCode,
+    /// Only the vendor's lines, read against the project's index.
+    VendorIndex,
+}
+
+impl Rule {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AllCode => "all_code",
+            Self::VendorIndex => "vendor_index",
+        }
+    }
+}
 const SECRET_MARKER: &str = "[secret removed]";
 const TRACE_MARKER: &str = "[stack trace cut]";
 
 /// The note an answer with code taken out carries, for the agent that reads it.
+#[cfg(test)]
 pub fn note(removed: &Removed) -> String {
+    note_for(removed, Rule::AllCode)
+}
+
+/// The note an answer with code taken out carries, for the agent that reads
+/// it, saying whose code it was when the rule knew.
+pub fn note_for(removed: &Removed, rule: Rule) -> String {
     let mut parts = Vec::new();
     if removed.code_lines > 0 {
         parts.push(format!(
-            "{} line{} of source code",
+            "{} line{} of {}source code",
             removed.code_lines,
-            if removed.code_lines == 1 { "" } else { "s" }
+            if removed.code_lines == 1 { "" } else { "s" },
+            if rule == Rule::VendorIndex {
+                "the vendor's "
+            } else {
+                ""
+            }
         ));
     }
     if removed.secrets > 0 {
@@ -104,22 +144,34 @@ pub fn note(removed: &Removed) -> String {
 /// The answer with what may not leave taken out, and what that was. Strings
 /// are checked wherever they sit in the answer (most tools answer JSON), and
 /// the rest of its shape is kept.
+#[cfg(test)]
 pub fn clean(answer: &Value) -> (Value, Removed) {
+    clean_with(answer, None)
+}
+
+/// The answer with what may not leave taken out, and what that was. Strings
+/// are checked wherever they sit in the answer (most tools answer JSON), and
+/// the rest of its shape is kept. With `index`, held to the project's
+/// protected code: only the lines it holds are taken out.
+pub fn clean_with(answer: &Value, index: Option<&dyn VendorLines>) -> (Value, Removed) {
     let mut removed = Removed::default();
-    let cleaned = clean_value(answer, &mut removed);
+    let cleaned = clean_value(answer, index, &mut removed);
     (cleaned, removed)
 }
 
-fn clean_value(value: &Value, removed: &mut Removed) -> Value {
+fn clean_value(value: &Value, index: Option<&dyn VendorLines>, removed: &mut Removed) -> Value {
     match value {
         Value::String(text) => {
-            let (cleaned, found) = clean_text(text);
+            let (cleaned, found) = clean_text_with(text, index);
             removed.add(&found);
             Value::String(cleaned)
         }
-        Value::Array(items) => {
-            Value::Array(items.iter().map(|v| clean_value(v, removed)).collect())
-        }
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|v| clean_value(v, index, removed))
+                .collect(),
+        ),
         Value::Object(fields) => Value::Object(
             fields
                 .iter()
@@ -129,7 +181,7 @@ fn clean_value(value: &Value, removed: &mut Removed) -> Value {
                         removed.secrets += 1;
                         (k.clone(), Value::String(SECRET_MARKER.to_owned()))
                     }
-                    _ => (k.clone(), clean_value(v, removed)),
+                    _ => (k.clone(), clean_value(v, index, removed)),
                 })
                 .collect(),
         ),
@@ -139,7 +191,25 @@ fn clean_value(value: &Value, removed: &mut Removed) -> Value {
 
 /// One text, line by line: fenced blocks and diffs go whole, code-like lines
 /// go one by one, each run of them leaving one marker.
+#[cfg(test)]
 pub fn clean_text(text: &str) -> (String, Removed) {
+    clean_text_with(text, None)
+}
+
+/// One text, line by line: without `index`, fenced blocks and diffs go
+/// whole and code-like lines one by one, each run leaving one marker. With
+/// `index`, only the vendor's lines: in a fenced
+/// block, a diff or a code-like line, a line the index holds is taken out
+/// and the rest stay (their secrets masked). The fences and a diff's headers
+/// stay, so what is left reads as it was written.
+pub fn clean_text_with(text: &str, index: Option<&dyn VendorLines>) -> (String, Removed) {
+    match index {
+        None => clean_all_code(text),
+        Some(index) => clean_vendor_lines(text, index),
+    }
+}
+
+fn clean_all_code(text: &str) -> (String, Removed) {
     let mut removed = Removed::default();
     let mut out: Vec<String> = Vec::new();
     let mut in_fence = false;
@@ -232,6 +302,124 @@ pub fn clean_text(text: &str) -> (String, Removed) {
     } else {
         (text.to_owned(), removed)
     }
+}
+
+fn clean_vendor_lines(text: &str, index: &dyn VendorLines) -> (String, Removed) {
+    let mut removed = Removed::default();
+    let mut out: Vec<String> = Vec::new();
+    let mut in_key = false;
+    let mut in_hunk = false;
+    let mut trace_run = 0usize;
+    let mut marked = false;
+    for line in text.lines() {
+        let t = line.trim();
+        // Secrets and traces as without an index: they are no one's to share.
+        if in_key {
+            if t.contains("-----END") {
+                in_key = false;
+            }
+            continue;
+        }
+        let lower = t.to_ascii_lowercase();
+        if lower.contains("-----begin") && lower.contains("private key") {
+            removed.secrets += 1;
+            out.push(SECRET_MARKER.to_owned());
+            marked = false;
+            in_key = !lower.contains("-----end");
+            continue;
+        }
+        if is_diff_header(line) {
+            in_hunk = true;
+        } else if in_hunk
+            && !(line.starts_with('+')
+                || line.starts_with('-')
+                || line.starts_with(' ')
+                || line.starts_with('\\'))
+        {
+            in_hunk = false;
+        }
+        if is_trace_line(t) {
+            trace_run += 1;
+            if trace_run == 4 {
+                out.push(TRACE_MARKER.to_owned());
+            }
+            if trace_run >= 4 {
+                removed.trace_lines += 1;
+                continue;
+            }
+        } else {
+            trace_run = 0;
+        }
+        // Every line is read against the index, not only those that read as
+        // code: a vendor's line in prose, a list or a diff is still theirs.
+        let body = if in_hunk && !is_diff_header(line) {
+            line.get(1..).unwrap_or("")
+        } else {
+            line
+        };
+        if vendor_holds(index, body) {
+            removed.code_lines += 1;
+            if !marked {
+                out.push(VENDOR_MARKER.to_owned());
+                marked = true;
+            }
+            continue;
+        }
+        marked = false;
+        let (masked, secrets) = mask_secrets(line);
+        removed.secrets += secrets;
+        let (masked, quotes) = clean_inline_vendor(&masked, index);
+        removed.code_lines += quotes;
+        out.push(masked);
+    }
+    let mut cleaned = out.join("\n");
+    if text.ends_with('\n') && !cleaned.is_empty() {
+        cleaned.push('\n');
+    }
+    if removed.any() {
+        (cleaned, removed)
+    } else {
+        (text.to_owned(), removed)
+    }
+}
+
+/// Whether `line` is one of the vendor's lines, as an answer may wrap it: a
+/// read tool's line number, a list's or a quote's mark, backticks.
+fn vendor_holds(index: &dyn VendorLines, line: &str) -> bool {
+    let t = line.trim();
+    if t.is_empty() {
+        return false;
+    }
+    let mut candidates = vec![t];
+    if let Some(n) = without_line_number(t) {
+        candidates.push(n);
+    }
+    for c in candidates.clone() {
+        for mark in ["- ", "* ", "> ", "+ "] {
+            if let Some(rest) = c.strip_prefix(mark) {
+                candidates.push(rest.trim());
+            }
+        }
+    }
+    candidates
+        .iter()
+        .any(|c| index.holds(c) || index.holds(c.trim_matches('`').trim()))
+}
+
+/// Inline quotes of the vendor's code in a sentence are taken out; any other
+/// quote stays.
+fn clean_inline_vendor(line: &str, index: &dyn VendorLines) -> (String, usize) {
+    static QUOTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`([^`\n]+)`").expect("QUOTE"));
+    let mut count = 0;
+    let out = QUOTE.replace_all(line, |c: &regex::Captures| {
+        if index.holds(c[1].trim()) {
+            count += 1;
+            format!("`{VENDOR_MARKER}`")
+        } else {
+            c[0].to_owned()
+        }
+    });
+    (out.into_owned(), count)
 }
 
 /// The line without the number a read tool puts in front of it
@@ -748,5 +936,95 @@ mod tests {
         assert!(!cleaned.contains("sk-abc"), "{cleaned}");
         assert!(cleaned.contains("risk-based"), "{cleaned}");
         assert_eq!(removed.secrets, 1);
+    }
+
+    /// A project's index, as the delivery kit's would answer: the vendor's
+    /// lines, whitespace aside.
+    struct Vendor(Vec<&'static str>);
+
+    impl VendorLines for Vendor {
+        fn holds(&self, line: &str) -> bool {
+            self.0.iter().any(|l| l.trim() == line.trim())
+        }
+    }
+
+    fn vendor() -> Vendor {
+        Vendor(vec![
+            "fn price_with_tax(net: u64) -> u64 {",
+            "net * 119 / 100",
+            "let licence = verify_signature(&key, &blob)?;",
+        ])
+    }
+
+    #[test]
+    fn with_an_index_the_vendors_lines_go_and_the_companys_own_code_stays() {
+        let text = "The vendor's price rule, then ours:\n```rust\nfn price_with_tax(net: u64) -> u64 {\n    net * 119 / 100\n}\nfn our_discount(p: u64) -> u64 {\n    p * 9 / 10\n}\n```";
+        let (cleaned, removed) = clean_text_with(text, Some(&vendor()));
+        assert_eq!(
+            cleaned,
+            format!(
+                "The vendor's price rule, then ours:\n```rust\n{VENDOR_MARKER}\n}}\nfn our_discount(p: u64) -> u64 {{\n    p * 9 / 10\n}}\n```"
+            )
+        );
+        assert_eq!(removed.code_lines, 2);
+    }
+
+    #[test]
+    fn with_an_index_a_vendors_line_goes_in_a_diff_a_list_a_numbered_read_and_a_quote() {
+        let index = vendor();
+        for text in [
+            "@@ -1,1 +1,1 @@\n-    net * 119 / 100\n+    net * 120 / 100",
+            "- let licence = verify_signature(&key, &blob)?;",
+            "12: let licence = verify_signature(&key, &blob)?;",
+            "> fn price_with_tax(net: u64) -> u64 {",
+        ] {
+            let (cleaned, removed) = clean_text_with(text, Some(&index));
+            assert!(cleaned.contains(VENDOR_MARKER), "{text} -> {cleaned}");
+            assert!(
+                !cleaned.contains("119") && !cleaned.contains("verify_signature"),
+                "{cleaned}"
+            );
+            assert_eq!(removed.code_lines, 1, "{text}");
+        }
+        let (cleaned, removed) = clean_text_with(
+            "It checks with `let licence = verify_signature(&key, &blob)?;` first.",
+            Some(&index),
+        );
+        assert_eq!(cleaned, format!("It checks with `{VENDOR_MARKER}` first."));
+        assert_eq!(removed.code_lines, 1);
+    }
+
+    #[test]
+    fn with_an_index_secrets_and_traces_still_go() {
+        let text = "fn our_setup() {\n    let api_key = \"abcd1234efgh5678\";\n}";
+        let (cleaned, removed) = clean_text_with(text, Some(&vendor()));
+        assert!(!cleaned.contains("abcd1234efgh5678"), "{cleaned}");
+        assert!(cleaned.contains("fn our_setup()"), "{cleaned}");
+        assert_eq!((removed.code_lines, removed.secrets), (0, 1));
+        let trace = "at a (/x/a.js:1:1)\nat b (/x/b.js:2:2)\nat c (/x/c.js:3:3)\nat d (/x/d.js:4:4)\nat e (/x/e.js:5:5)";
+        let (cleaned, removed) = clean_text_with(trace, Some(&vendor()));
+        assert!(cleaned.contains(TRACE_MARKER), "{cleaned}");
+        assert_eq!(removed.trace_lines, 2);
+    }
+
+    #[test]
+    fn without_an_index_every_code_line_goes_as_before() {
+        let text = "```rust\nfn our_discount(p: u64) -> u64 {\n    p * 9 / 10\n}\n```";
+        assert_eq!(clean_text_with(text, None), clean_text(text));
+        assert!(clean_text(text).0.contains(CODE_MARKER));
+        let answer = json!({"content": text});
+        assert_eq!(clean_with(&answer, None), clean(&answer));
+    }
+
+    #[test]
+    fn the_note_says_whose_code_it_was_when_the_index_told() {
+        let removed = Removed {
+            code_lines: 2,
+            ..Removed::default()
+        };
+        assert!(
+            note_for(&removed, Rule::VendorIndex).contains("2 lines of the vendor's source code")
+        );
+        assert!(note(&removed).contains("2 lines of source code"));
     }
 }

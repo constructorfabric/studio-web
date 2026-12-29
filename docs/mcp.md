@@ -527,15 +527,23 @@ before it leaves (`safe_answers` below, `enforce` by default): what reads as
 code (a fenced block, a diff, a line of code in the usual shapes, a numbered
 line, a YAML block, a quoted statement), secrets and the middle of a long
 stack trace are taken out, the explanation stays, and a note tells the agent
-what went and that the code can be seen in the Glasshouse IDE. The check reads
-only the answer's text: it is a net, not a guarantee, and code retold in
-words passes it. The session's own answers filter, which knows the vendor's
+what went and that the code can be seen in the Glasshouse IDE. For the tools
+that read only the named project's own sources (`pull_request_diff`,
+`pull_request_get`, `pull_request_list`), the check reads the answer against
+the project's protected code, the index build protection masks a build's log
+with: only the vendor's lines are taken out (`[vendor code withheld: …]`), and
+the company's own code may leave. Where that index cannot be read (a source
+never synced, a checkout that cannot be read), and for every other tool, the
+check reads only the answer's text and takes out everything that reads as
+code. Either way it is a net, not a guarantee: code retold in words, or a line
+too short for the index to keep, passes it. The session's own answers filter, which knows the vendor's
 lines, is what holds for `ide_agent_ask` (ADR-0094 D6); there the IDE also
 refuses `sandbox: workspace-write` from an outside caller.
 
 Each answer the check sees is recorded in the organization's audit before it
 leaves (`mcp.answer_checked`, ADR-0092): the tool, the project or workspace the
-call named, the mode, whether the answer was `sent` as it was, `cut`, or
+call named, the mode, the rule it read code by (`vendor_index` or
+`all_code`), whether the answer was `sent` as it was, `cut`, or
 `counted` (under `count`), how many lines of code, secrets and trace lines were
 taken out or would have been, and the answer's length. Never the answer. An
 answer with nothing taken out is recorded too. Where the edition guarantees the

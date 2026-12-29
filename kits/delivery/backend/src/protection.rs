@@ -145,6 +145,15 @@ pub struct ProtectedLines {
     lines: HashSet<u64>,
 }
 
+/// What the Studio MCP's safe answers ask of the index
+/// (`studio_kit_ports::session::VendorLines`): only whether a line is one of
+/// the protected lines.
+impl studio_kit_ports::session::VendorLines for ProtectedLines {
+    fn holds(&self, line: &str) -> bool {
+        ProtectedLines::holds(self, line)
+    }
+}
+
 /// A text, masked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Masked {

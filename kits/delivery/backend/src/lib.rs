@@ -362,6 +362,13 @@ impl RestApiCapability for StudioEnvironmentsGear {
             .register::<dyn studio_kit_ports::path::ProjectDeliveryStages>(Arc::new(
                 port::DeliveryStagesPort(Arc::clone(&service)),
             ));
+        // A project's protected code, for the Studio MCP's safe answers:
+        // build protection's index, so an answer is held to the lines a
+        // build's log is.
+        ctx.client_hub()
+            .register::<dyn studio_kit_ports::session::ProjectVendorLines>(Arc::new(
+                port::VendorLinesPort(Arc::clone(&service)),
+            ));
         let router = rest::register_routes(router, openapi, service);
         // The write routes a kit claims answer KIT_NOT_INSTALLED without it
         // (ADR-0071 §4): studio-kits' one shared check.
