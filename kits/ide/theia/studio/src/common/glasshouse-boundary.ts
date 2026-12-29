@@ -37,6 +37,13 @@ export interface BoundaryPolicy {
     /** Whether the terminal stays available while the boundary is on. */
     terminal: boolean;
     /**
+     * What guards the protected paths around an allowed command, which runs code the guard does not see:
+     * `restore` puts back what the command changed (the default); `lock` makes them read-only while it runs
+     * (Landlock, Linux 6.2+), which also stops builds adding files beside a
+     * protected one; `off` does neither. Without Landlock, no agent command runs unless it is `off`.
+     */
+    commandMode: BoundaryCommandMode;
+    /**
      * The agent's tools it may call, as `*` globs over the tool's name (OpenCode's `read`, `edit`, `shell`),
      * and Studio's own MCP tools as `mcp:<glob>`, `mcp:@read` (every tool that only reads) or
      * `mcp:@read:<glob>`. The guard refuses every other one, whatever the agent's own configuration
@@ -49,6 +56,10 @@ export interface BoundaryPolicy {
      */
     deployTargets?: string[];
 }
+
+/** See {@link BoundaryPolicy.commandMode}. */
+export type BoundaryCommandMode = 'lock' | 'restore' | 'off';
+const COMMAND_MODES: readonly BoundaryCommandMode[] = ['lock', 'restore', 'off'];
 
 /** What {@link BOUNDARY_POLICY_ENV} said. */
 export type BoundaryPolicyReading =
@@ -103,6 +114,7 @@ export const GLASSHOUSE_FALLBACK_POLICY: BoundaryPolicy = Object.freeze({
     protectedPaths: BOUNDARY_PROTECTED_PATHS,
     textFiles: ['txt', 'md', 'csv'],
     terminal: false,
+    commandMode: 'restore',
 });
 
 // ── end of the fallback ─────────────────────────────────────────────────────
@@ -113,7 +125,8 @@ const strings = (value: unknown): string[] =>
 /**
  * Reads {@link BOUNDARY_POLICY_ENV}. A field the policy leaves out is the
  * strict choice: no commands, no protected paths beyond the guard's own, no
- * visible file kinds, no terminal; `enabled` defaults to on.
+ * visible file kinds, no terminal; `enabled` defaults to on, and `commandMode`
+ * (also when it names no mode) to `restore`.
  */
 export function parseBoundaryPolicy(raw: string | undefined): BoundaryPolicyReading {
     const text = raw?.trim();
@@ -142,6 +155,7 @@ export function parseBoundaryPolicy(raw: string | undefined): BoundaryPolicyRead
             protectedPaths: strings(given.protectedPaths),
             textFiles: strings(given.textFiles).map(kind => kind.replace(/^\./, '')).filter(kind => /^[A-Za-z0-9_+-]+$/.test(kind)),
             terminal: given.terminal === true,
+            commandMode: COMMAND_MODES.find(mode => mode === given.commandMode) ?? 'restore',
             ...(Array.isArray(given.tools) ? { tools: strings(given.tools) } : {}),
             ...(Array.isArray(given.deployTargets) ? { deployTargets: strings(given.deployTargets) } : {}),
         },
@@ -235,6 +249,7 @@ export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: Boundar
                     ...(options.relay ? { relay: options.relay } : {}),
                     shellAllow: policy.shellAllow,
                     protectedPaths: policy.protectedPaths,
+                    commandMode: policy.commandMode,
                     ...(policy.tools ? { tools: policy.tools } : {}),
                     ...(policy.deployTargets ? { deployTargets: policy.deployTargets } : {}),
                 },

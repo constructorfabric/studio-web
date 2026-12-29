@@ -15,16 +15,25 @@ export function launchPolicy(raw) {
   }
 }
 
+/** What guards the protected paths around a command; the first is the default. */
+export const COMMAND_MODES = ["restore", "lock", "off"];
+
+const commandMode = (value) => COMMAND_MODES.includes(value) ? value : undefined;
+
 /**
  * The guard's lists: the options, never wider than the launch's policy.
- * `loosened` says the options tried to widen it.
+ * `loosened` says the options tried to widen it. The command mode is the
+ * launch's (its default when it names none): the options cannot change it.
  */
 export function effectiveLists(options, launch) {
   const shell = stringList(options.shellAllow) ?? [];
   const paths = stringList(options.protectedPaths) ?? [];
   const tools = stringList(options.tools);
-  if (!launch) return { shellAllow: shell, protectedPaths: paths, tools, loosened: false };
+  const mode = commandMode(options.commandMode) ?? COMMAND_MODES[0];
+  if (!launch) return { shellAllow: shell, protectedPaths: paths, tools, commandMode: mode, loosened: false };
   let loosened = false;
+  const launchMode = commandMode(launch.commandMode) ?? COMMAND_MODES[0];
+  if (options.commandMode !== undefined && options.commandMode !== launchMode) loosened = true;
   const launchShell = stringList(launch.shellAllow) ?? [];
   const shellAllow = shell.filter((entry) => launchShell.includes(entry) || !(loosened = true));
   const protectedPaths = [...paths];
@@ -44,7 +53,7 @@ export function effectiveLists(options, launch) {
       kept = tools.filter((entry) => launchTools.includes(entry) || !(loosened = true));
     }
   }
-  return { shellAllow, protectedPaths, tools: kept, loosened };
+  return { shellAllow, protectedPaths, tools: kept, commandMode: launchMode, loosened };
 }
 
 const globMatches = (pattern, text) =>
