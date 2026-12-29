@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
+use account_management_sdk::AccountManagementClient;
 use anyhow::{Context, bail};
 use serde_json::json;
 use studio_kit_ports::audit::{Audit, AuditAction, AuditEvent, Gate, Outcome};
@@ -119,6 +120,13 @@ impl Masker {
             masked
         }
     }
+
+    /// `text` masked in place, its counts added to `total`.
+    fn mask_into(&self, text: &mut String, total: &mut Tally) {
+        let masked = self.mask(text);
+        total.add(&masked);
+        *text = masked.text;
+    }
 }
 
 /// What the masking of a log's parts came to.
@@ -155,14 +163,12 @@ impl EnvironmentService {
         build_id: &str,
     ) -> Result<BuildLog> {
         let mut log = self.build_log(ctx, project, build_id).await?;
-        let Some(masker) = self.masker(ctx, project).await else {
+        let Some(masker) = masker(&self.hub, ctx, project).await else {
             return Ok(log);
         };
         let mut total = Tally::default();
         for step in &mut log.steps {
-            let masked = masker.mask(&step.log);
-            total.add(&masked);
-            step.log = masked.text;
+            masker.mask_into(&mut step.log, &mut total);
         }
         self.note_masked(
             ctx,
@@ -191,14 +197,12 @@ impl EnvironmentService {
     ) -> Result<Vec<crate::deploy::ContainerLog>> {
         let project_id = self.deployment_of(ctx, org, project, id).await?.project_id;
         let mut logs = self.logs(ctx, caller, org, project, id, lines).await?;
-        let Some(masker) = self.masker(ctx, project_id).await else {
+        let Some(masker) = masker(&self.hub, ctx, project_id).await else {
             return Ok(logs);
         };
         let mut total = Tally::default();
         for log in &mut logs {
-            let masked = masker.mask(&log.text);
-            total.add(&masked);
-            log.text = masked.text;
+            masker.mask_into(&mut log.text, &mut total);
         }
         self.note_masked(
             ctx,
@@ -210,23 +214,6 @@ impl EnvironmentService {
         )
         .await?;
         Ok(logs)
-    }
-
-    /// How the project's logs are masked; `None` where they are not
-    /// protected (not the Glasshouse edition and no vendor's code).
-    async fn masker(&self, ctx: &SecurityContext, project: Uuid) -> Option<Masker> {
-        let sources = self.protected_sources(ctx, project).await;
-        let vendor = sources
-            .iter()
-            .any(|s| s.as_ref().is_some_and(|s| !s.revisions.is_empty()));
-        let guaranteed = protection::guaranteed();
-        if !guaranteed && !vendor {
-            return None;
-        }
-        Some(Masker {
-            index: protected_lines(sources).await,
-            blocks: guaranteed,
-        })
     }
 
     /// The masking of one log read, in the organization's audit: how many
@@ -326,59 +313,97 @@ impl EnvironmentService {
         }
         Ok(out)
     }
+}
 
-    /// Each of the project's sources with its checkout on this server and
-    /// the vendor's revisions imported into it; `None` for a source never
-    /// synced here. Empty when the sources cannot be read.
-    async fn protected_sources(
-        &self,
-        ctx: &SecurityContext,
-        project: Uuid,
-    ) -> Vec<Option<Protected>> {
-        let Ok(port) = self
-            .hub
-            .get::<dyn studio_kit_ports::project::SourceCheckouts>()
-        else {
-            return Vec::new();
+/// Each of the project's sources with its checkout on this server and
+/// the vendor's revisions imported into it; `None` for a source never
+/// synced here. Empty when the sources cannot be read.
+async fn protected_sources(
+    hub: &Arc<ClientHub>,
+    ctx: &SecurityContext,
+    project: Uuid,
+) -> Vec<Option<Protected>> {
+    let Ok(port) = hub.get::<dyn studio_kit_ports::project::SourceCheckouts>() else {
+        return Vec::new();
+    };
+    let origin = hub
+        .get::<dyn studio_kit_ports::session::SessionCodeOrigin>()
+        .ok();
+    // The vendor's share went to the project's workspace: the tenant
+    // above the project.
+    let workspace = match (&origin, hub.get::<dyn AccountManagementClient>()) {
+        (Some(_), Ok(am)) => am
+            .get_tenant(ctx, project)
+            .await
+            .ok()
+            .and_then(|t| t.parent_id)
+            .map(|p| p.0),
+        _ => None,
+    };
+    let mut out = Vec::new();
+    for (entry, checkout) in port.checkouts(ctx, project).await {
+        let Some(checkout) = checkout else {
+            out.push(None);
+            continue;
         };
-        let origin = self
-            .hub
-            .get::<dyn studio_kit_ports::session::SessionCodeOrigin>()
-            .ok();
-        // The vendor's share went to the project's workspace: the tenant
-        // above the project.
-        let workspace = match &origin {
-            Some(_) => self
-                .store
-                .am()
-                .get_tenant(ctx, project)
-                .await
-                .ok()
-                .and_then(|t| t.parent_id)
-                .map(|p| p.0),
-            None => None,
+        let revisions = match (&origin, workspace) {
+            (Some(origin), Some(workspace)) => studio_kit_ports::session::vendor_revisions(
+                &origin
+                    .origin_env(ctx, workspace, std::slice::from_ref(&entry.clone_url))
+                    .await,
+            ),
+            _ => Vec::new(),
         };
-        let mut out = Vec::new();
-        for (entry, checkout) in port.checkouts(ctx, project).await {
-            let Some(checkout) = checkout else {
-                out.push(None);
-                continue;
-            };
-            let revisions = match (&origin, workspace) {
-                (Some(origin), Some(workspace)) => studio_kit_ports::session::vendor_revisions(
-                    &origin
-                        .origin_env(ctx, workspace, std::slice::from_ref(&entry.clone_url))
-                        .await,
-                ),
-                _ => Vec::new(),
-            };
-            out.push(Some(Protected {
-                dir: checkout.dir,
-                commit: checkout.commit,
-                revisions,
-            }));
-        }
-        out
+        out.push(Some(Protected {
+            dir: checkout.dir,
+            commit: checkout.commit,
+            revisions,
+        }));
+    }
+    out
+}
+
+/// Whether a project's logs are masked: where the edition guarantees build
+/// protection, or where one of its sources holds a vendor's code.
+fn is_protected(sources: &[Option<Protected>]) -> bool {
+    protection::guaranteed()
+        || sources
+            .iter()
+            .any(|s| s.as_ref().is_some_and(|s| !s.revisions.is_empty()))
+}
+
+/// The one masking entry point: how a project's logs are masked -- a build's
+/// log, a deployed release's container logs and the crashing container's
+/// lines a deploy's failure reason quotes alike. `None` where they are not
+/// protected (not the Glasshouse edition and no vendor's code).
+pub(crate) async fn masker(
+    hub: &Arc<ClientHub>,
+    ctx: &SecurityContext,
+    project: Uuid,
+) -> Option<Masker> {
+    let sources = protected_sources(hub, ctx, project).await;
+    if !is_protected(&sources) {
+        return None;
+    }
+    Some(Masker {
+        index: protected_lines(sources).await,
+        blocks: protection::guaranteed(),
+    })
+}
+
+/// What a project's container wrote, as a person is shown it: masked as a
+/// build's log is ([`masker`]) where the project is protected, as it is
+/// otherwise. A deploy's failure reason quotes a crashing container's last
+/// lines through it.
+pub(crate) async fn logs_masked(
+    hub: &Arc<ClientHub>,
+    ctx: &SecurityContext,
+    project: Uuid,
+    text: &str,
+) -> String {
+    match masker(hub, ctx, project).await {
+        Some(masker) => masker.mask(text).text,
+        None => text.to_owned(),
     }
 }
 
@@ -603,4 +628,42 @@ pub(crate) fn research_refused() -> Option<(&'static str, String)> {
                 .to_owned(),
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_containers_lines_are_masked_as_a_build_log_is() {
+        let mut index = ProtectedLines::default();
+        index.add("    let licence_key = vendor::derive(seed, &salt);\n");
+        let log = "starting\n    let licence_key = vendor::derive(seed, &salt);\nError: boom";
+        let masker = Masker {
+            index: Some(Arc::new(index)),
+            blocks: false,
+        };
+        let masked = masker.mask(log);
+        assert_eq!(masked.withheld, 1);
+        assert!(!masked.text.contains("vendor::derive"), "{}", masked.text);
+        assert!(masked.text.contains("Error: boom"), "{}", masked.text);
+        // Nothing to mask against: nothing of it is shown.
+        let whole = Masker {
+            index: None,
+            blocks: false,
+        }
+        .mask(log);
+        assert!(!whole.text.contains("starting"), "{}", whole.text);
+        assert_eq!(whole.withheld, 3);
+    }
+
+    #[test]
+    fn a_source_holding_a_vendors_code_protects_the_project() {
+        let vendor = Some(Protected {
+            dir: PathBuf::from("/x"),
+            commit: "c".into(),
+            revisions: vec!["r1".into()],
+        });
+        assert!(is_protected(&[None, vendor]));
+    }
 }
