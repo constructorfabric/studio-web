@@ -6422,6 +6422,7 @@ response	GET /studio-kits/v1/session-settings/discovery	quotas.memory_gib_left	i
 response	GET /studio-kits/v1/session-settings/discovery	quotas.volume_gib_left	i64	optional
 response	GET /studio-kits/v1/session-settings/discovery	quotas.volumes_left	i64	optional
 response	GET /studio-kits/v1/session-settings/discovery	volume_types	Vec<{}>	always
+response	GET /studio-kits/v1/session-settings/discovery	volume_types.default	bool	optional
 response	GET /studio-kits/v1/session-settings/discovery	volume_types.gib_left	i64	optional
 response	GET /studio-kits/v1/session-settings/discovery	volume_types.id	String	always
 response	GET /studio-kits/v1/session-settings/discovery	volume_types.name	String	always
@@ -10902,6 +10903,7 @@ response	POST /studio-kits/v1/session-settings/connect	discovery.quotas.memory_g
 response	POST /studio-kits/v1/session-settings/connect	discovery.quotas.volume_gib_left	i64	optional
 response	POST /studio-kits/v1/session-settings/connect	discovery.quotas.volumes_left	i64	optional
 response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types	Vec<{}>	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.default	bool	optional
 response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.gib_left	i64	optional
 response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.id	String	always
 response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.name	String	always

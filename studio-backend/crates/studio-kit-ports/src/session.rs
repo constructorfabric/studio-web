@@ -440,6 +440,20 @@ pub trait DriverStorage: Send + Sync {
     async fn launch(&self, id: Uuid) -> anyhow::Result<Option<Vec<u8>>>;
     async fn create(&self, id: Uuid, record: Vec<u8>) -> anyhow::Result<()>;
     async fn remove(&self, id: Uuid) -> anyhow::Result<()>;
+    /// Replace the stored settings with `settings`, keeping the credential,
+    /// only while they are still exactly `expected`: for a value the kit
+    /// derives on its own, with no administrator's request to carry it (the
+    /// guest image a background sync published). `Ok(false)`: they changed
+    /// meanwhile, and nothing is written. A host that does not let the kit
+    /// write answers an error.
+    async fn record(
+        &self,
+        expected: &serde_json::Value,
+        settings: serde_json::Value,
+    ) -> anyhow::Result<bool> {
+        let _ = (expected, settings);
+        anyhow::bail!("this host does not let the kit record derived settings")
+    }
 }
 
 /// Configuration and optional application credential supplied once at startup.

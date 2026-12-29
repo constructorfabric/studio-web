@@ -2,7 +2,8 @@
 //! name none: `studio-vm-sessions-<installation>` in the cloud project,
 //! tagged by Studio, holding exactly
 //!
-//! - ingress: TCP on the IDE runtime's port (3003) from `backend_ip/32`;
+//! - ingress: TCP on the IDE runtime's port (3003) from `backend_ip/32`, or
+//!   from `backend_cidr` where the settings name that network;
 //! - egress: TCP to the gateway URL's address and port, and each entry of
 //!   `egress_allow` (protocol, network, each port), DNS among them where the
 //!   list names it;
@@ -201,20 +202,19 @@ pub fn egress_rules(
     Ok(rules)
 }
 
-/// The session group's rules: the backend's ingress on `port`, and
-/// [`egress_rules`].
+/// The session group's rules: the backend's ingress on `port` from `source`
+/// (`backend_ip/32`, or `backend_cidr`: [`crate::settings::Settings::backend_source`]),
+/// and [`egress_rules`].
 pub fn session_rules(
-    backend: Ipv4Addr,
+    source: &str,
     port: u16,
     gateway: Option<(Ipv4Addr, u16)>,
     allow: Option<&[EgressRule]>,
 ) -> Result<Vec<Rule>> {
-    ensure!(
-        backend.is_private(),
-        "a private backend IPv4 address is required"
-    );
+    let (network, prefix) = crate::settings::backend_network(source)
+        .map_err(|_| anyhow!("a private backend IPv4 address or network is required"))?;
     let mut rules = egress_rules(gateway, allow)?;
-    rules.push(Rule::tcp(true, format!("{backend}/32"), port));
+    rules.push(Rule::tcp(true, format!("{network}/{prefix}"), port));
     rules.sort();
     Ok(rules)
 }
@@ -394,7 +394,7 @@ mod tests {
 
     fn wanted() -> Vec<Rule> {
         session_rules(
-            BACKEND,
+            "10.0.0.1/32",
             3003,
             Some((Ipv4Addr::new(192, 0, 2, 10), 8091)),
             Some(&allow()),
@@ -432,18 +432,29 @@ mod tests {
             (Ipv4Addr::new(192, 0, 2, 10), 443)
         );
         // A public backend address or an open list is refused.
-        assert!(session_rules(Ipv4Addr::new(203, 0, 113, 1), 3003, None, Some(&[])).is_err());
+        assert!(session_rules("203.0.113.1/32", 3003, None, Some(&[])).is_err());
         let open: Vec<EgressRule> =
             serde_json::from_value(json!([{"cidr": "0.0.0.0/0", "ports": [443]}])).unwrap();
-        assert!(session_rules(BACKEND, 3003, None, Some(&open)).is_err());
+        assert!(session_rules("10.0.0.1/32", 3003, None, Some(&open)).is_err());
         // No list: egress is not closed, and the group says so with one rule.
         assert_eq!(
-            session_rules(BACKEND, 3003, None, None).unwrap(),
+            session_rules("10.0.0.1/32", 3003, None, None).unwrap(),
             vec![
                 Rule::open_egress(),
                 Rule::tcp(true, "10.0.0.1/32".into(), 3003)
             ]
         );
+        // A backend network: the ingress admits it whole; a wide or public
+        // one is refused.
+        assert_eq!(
+            session_rules("10.0.30.0/23", 3003, None, None).unwrap(),
+            vec![
+                Rule::open_egress(),
+                Rule::tcp(true, "10.0.30.0/23".into(), 3003)
+            ]
+        );
+        assert!(session_rules("10.0.0.0/8", 3003, None, None).is_err());
+        assert!(session_rules("198.51.100.0/24", 3003, None, None).is_err());
     }
 
     #[tokio::test]
@@ -498,7 +509,7 @@ mod tests {
                 "port_range_min": null, "port_range_max": null}));
         }
         let moved = session_rules(
-            Ipv4Addr::new(10, 0, 0, 2),
+            "10.0.0.2/32",
             3003,
             Some((Ipv4Addr::new(192, 0, 2, 10), 8091)),
             Some(&allow()),
@@ -601,7 +612,7 @@ mod tests {
         let http = crate::driver::client().build().unwrap();
         let api = fake_cloud::catalog(&http, &local);
         let tags = session_tags("0a1b2c3d");
-        let rules = session_rules(BACKEND, 3003, None, None).unwrap();
+        let rules = session_rules("10.0.0.1/32", 3003, None, None).unwrap();
         let outcome = ensure(&api, &session_group_name("0a1b2c3d"), &tags, &rules)
             .await
             .unwrap();

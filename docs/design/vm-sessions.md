@@ -852,7 +852,13 @@ to 150. A GPU size has no pool unless the owner asks for one.
   hex digits of SHA-256 over `STUDIO_INSTALLATION_ID`, which the chart sets
   to `<namespace>/<release>`, so installations sharing a project keep apart
   groups). It holds exactly: ingress TCP 3003 from `backend_ip/32` (none
-  until the readiness check has detected the address); where
+  until the readiness check has detected the address), or from
+  `backend_cidr` where the administrator sets that network (a private IPv4
+  network, at most a /16: where the backend's source address moves, as on
+  Kubernetes, whose nodes SNAT a Pod's traffic to their own address; the
+  launch check and the closed-egress check then expect that network as the
+  ingress, and the guest's firewall admits it, from the `backend-cidr` file
+  of its launch data); where
   `egress_allow` is set, egress TCP to the gateway URL's address and port and
   each entry of the list, one rule per port (DNS only where the list names
   it); where it is unset (egress not closed), one IPv4 "any" egress rule.
@@ -868,7 +874,12 @@ to 150. A GPU size has no pool unless the owner asks for one.
 #### The network paths: part of the readiness check (#1341)
 
 Whether VM sessions can work in this cloud is answered by the readiness check
-(§15.2): after `cloud` (0) and `image` (100) come `security_group` (200, the
+(§15.2): after `cloud` (0), `volume_type` (50: the root and workspace
+volumes' type has quota left for a root volume; unset, Studio picks one
+with quota, the only one, else the cloud's default, else one named like
+`standard`, else the first by name, and records it, so the probe and the
+launches never take a cloud default the project has no quota for) and
+`image` (100) come `security_group` (200, the
 managed group above, created or reconciled and recorded) and the network
 paths (500). The paths' check boots one short-lived probe server:
 
@@ -898,7 +909,7 @@ too; a check first deletes what an interrupted earlier one left.
 | Check | Passes when | The fix it offers |
 |---|---|---|
 | `security_group` | the managed group is created or reconciled (its id is recorded), or the named group admits the backend alone and closes egress where the list is set | the credential's Neutron rights, or the named group's rules |
-| `backend_path` | the credential signs in with compute, network, image and volume endpoints and a readable network; the probe server starts; the backend reaches it on 3003; it sees the backend connect from a private address. That detected address is recorded as `backend_ip` (authoritative for the managed group, which follows it at once) | quota, a flavor or an image for the probe; a route from the cluster to the subnet on TCP 3003; one fixed private source address (SNAT) for the backend |
+| `backend_path` | the credential signs in with compute, network, image and volume endpoints and a readable network; the probe server starts; the backend reaches it on 3003; it sees the backend connect from a private address. That detected address is recorded as `backend_ip` (authoritative for the managed group, which follows it at once). An address other than the recorded one is said, with a `backend_cidr` to set (the subnet Neutron shows it in, else its /23), never set by Studio; with `backend_cidr` set, the address must lie in it | quota, a flavor or an image for the probe; a route from the cluster to the subnet on TCP 3003; one fixed private source address (SNAT) for the backend |
 | `gateway_path` | the VM got an HTTP answer from the gateway URL | `backend.sessionApi.vmService`, or a gateway the subnet reaches |
 | `egress_<n>` | the VM reached entry n on its ports | a route to the entry |
 
@@ -1213,12 +1224,14 @@ means Studio manages it:
 | Value | Filled by |
 |---|---|
 | `provider.project` | the credential's token, at connect and at every check |
-| `provider.network`, `provider.volume_type` | discovery, when the project has exactly one; otherwise picked by name under Advanced |
+| `provider.network` | discovery, when the project has exactly one; otherwise picked by name under Advanced |
+| `provider.volume_type` | discovery and readiness `volume_type`: of the types with quota left, the only one, else the cloud's default, else one named like `standard`, else the first by name |
 | a size's `vcpus`, `memory_gib` | its flavor, read from discovery |
 | `provider.security_group` | the Studio-managed group (readiness `security_group`, part B) |
 | `backend_ip` | the address the probe VM sees the backend connect from (readiness `backend_path`, part B) |
 | `gateway_url` | not stored: the chart's internal session API address, read at each driver build and check (part B) |
-| `provider.image`, `provider.sha512` | the guest image of this release, synced into Glance (readiness `image`, part C) |
+| `provider.image`, `provider.sha512` | the guest image of this release, synced into Glance (readiness `image`, part C); the background sync records them too when it ends, so a restart boots the image at once and its sync reuses it instead of uploading again |
+| `backend_cidr` | never: the administrator's own, which `backend_path` suggests when the detected address moves |
 
 | Route (`/studio-kits/v1/session-settings…`) | MCP | What it does |
 |---|---|---|
@@ -1233,6 +1246,7 @@ The checks, in order:
 | Order | Check | Part | Records |
 |---|---|---|---|
 | 0 | `cloud`: the credential signs in to the project the settings name | A | `provider.project` |
+| 50 | `volume_type`: the type has quota left for a root volume (*volume type X has no quota* otherwise); unset, one with quota is picked | A | `provider.volume_type` |
 | 100 | `image`: this release's guest image active in Glance; a missing one starts the sync and the check fails with its progress (§9.3) | C | `provider.image`, `provider.sha512` |
 | 200 | `security_group`: the managed group created or reconciled; a named one checked (§13.2) | B | `provider.security_group` |
 | 500 | `backend_path`, then `gateway_path` and `egress_<n>`: the probe server (§13.2), with the report's `request` | B | `backend_ip` |

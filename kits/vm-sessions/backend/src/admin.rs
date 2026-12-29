@@ -137,7 +137,7 @@ inventory::submit! {
             },
             Tool {
                 name: "vm_discover",
-                description: "List what the connected OpenStack project offers, with the stored application credential: the project, networks with subnets, flavors (vCPU, memory, disk; boot_from_volume marks zero-disk flavors, fine here), volume types with quota left, and quotas.",
+                description: "List what the connected OpenStack project offers, with the stored application credential: the project, networks with subnets, flavors (vCPU, memory, disk; boot_from_volume marks zero-disk flavors, fine here), volume types with quota left (default marks the cloud's default; types with none left are not offered), and quotas.",
                 input_schema: || object(json!({}), &[]),
                 effect: Effect::Read,
                 experimental: true,
@@ -145,7 +145,7 @@ inventory::submit! {
             },
             Tool {
                 name: "vm_connect",
-                description: "Connect VM sessions to an OpenStack project: the identity URL and an application credential (omit the credential to reuse the stored one for the same URL). Studio signs in, discovers the project, picks a single network and volume type, proposes sizes from the flavors, and saves. Sessions keep running where they run; follow with vm_check.",
+                description: "Connect VM sessions to an OpenStack project: the identity URL and an application credential (omit the credential to reuse the stored one for the same URL). Studio signs in, discovers the project, picks a single network, a volume type with quota left (the only one, else the cloud default, else one named standard, else the first by name), proposes sizes from the flavors, and saves. Sessions keep running where they run; follow with vm_check.",
                 input_schema: || object(json!({
                     "auth_url": {"type":"string","format":"uri"},
                     "application_credential_id": {"type":"string"},
@@ -167,7 +167,7 @@ inventory::submit! {
             },
             Tool {
                 name: "vm_check",
-                description: "Run the VM readiness check: the cloud sign-in, the guest image of this release in Glance (a missing one starts syncing), the Studio-managed security group, the network paths a short-lived probe VM tests (backend to VM on 3003, VM to Studio's gateway, each egress entry) and whether every value a launch needs is set. Saves what passed checks derive (image, security group, backend_ip) and the report; each failing check carries its fix, and request is a text for the infrastructure team. The probe boots a VM, so the check runs in the background: this waits up to 90 s, then answers running: true; call again with result_only to read it.",
+                description: "Run the VM readiness check: the cloud sign-in, a volume type with quota left (picked when unset), the guest image of this release in Glance (a missing one starts syncing), the Studio-managed security group, the network paths a short-lived probe VM tests (backend to VM on 3003, VM to Studio's gateway, each egress entry) and whether every value a launch needs is set. Saves what passed checks derive (image, security group, backend_ip) and the report; each failing check carries its fix, and request is a text for the infrastructure team. The probe boots a VM, so the check runs in the background: this waits up to 90 s, then answers running: true; call again with result_only to read it.",
                 input_schema: || object(json!({
                     "result_only": {"type": "boolean", "description": "Only wait for and read the latest check; start none."}
                 }), &[]),
@@ -344,11 +344,18 @@ fn same_cloud(a: &Provider, b: &Provider) -> bool {
 /// An administrator's save keeps what only Studio writes: the readiness
 /// report always, and each derived value the request leaves out (the
 /// project, security group, image and checksum of the same cloud; the
-/// backend address and gateway URL).
+/// backend address and gateway URL). The backend network is the
+/// administrator's own but kept the same way, so a form that does not show
+/// it leaves it be; an empty one clears it.
 fn keep_derived(next: &mut Settings, previous: &Settings) {
     next.readiness = previous.readiness.clone();
     if next.backend_ip.is_none() {
         next.backend_ip = previous.backend_ip;
+    }
+    match next.backend_cidr.as_deref() {
+        None => next.backend_cidr = previous.backend_cidr.clone(),
+        Some("") => next.backend_cidr = None,
+        Some(_) => {}
     }
     if next.gateway_url.is_none() {
         next.gateway_url = previous.gateway_url.clone();
@@ -426,6 +433,9 @@ async fn put(
     match &previous {
         Some(previous) => keep_derived(&mut settings, previous),
         None => settings.readiness = None,
+    }
+    if settings.backend_cidr.as_deref() == Some("") {
+        settings.backend_cidr = None;
     }
     // A size naming a flavor without its numbers takes them from the cloud,
     // when Studio can sign in (the new credential, or the stored one).
@@ -523,6 +533,7 @@ fn fresh(auth_url: &str, previous: Option<Settings>) -> Settings {
         }
         None => Settings {
             backend_ip: None,
+            backend_cidr: None,
             default_size: "standard".into(),
             sizes: Default::default(),
             gpu_organizations: Default::default(),
@@ -1014,6 +1025,7 @@ fn cloud_settings() -> Settings {
 fn a_save_keeps_what_studio_derived_and_the_stored_report() {
     let mut previous = cloud_settings();
     previous.gateway_url = Some("http://192.0.2.10:8091/cf".into());
+    previous.backend_cidr = Some("10.0.0.0/23".into());
     previous.readiness = Some(readiness::Report {
         checked_at: 1,
         ok: true,
@@ -1035,6 +1047,7 @@ fn a_save_keeps_what_studio_derived_and_the_stored_report() {
     keep_derived(&mut next, &previous);
     assert_eq!(next.backend_ip, previous.backend_ip);
     assert_eq!(next.gateway_url, previous.gateway_url);
+    assert_eq!(next.backend_cidr, previous.backend_cidr);
     assert_eq!(next.readiness, previous.readiness);
     assert_eq!(
         next.provider.cloud().unwrap().image,
@@ -1050,6 +1063,11 @@ fn a_save_keeps_what_studio_derived_and_the_stored_report() {
     .unwrap();
     keep_derived(&mut other, &previous);
     assert!(other.provider.cloud().is_err());
+    // An empty backend network clears it.
+    let mut cleared = next.clone();
+    cleared.backend_cidr = Some(String::new());
+    keep_derived(&mut cleared, &previous);
+    assert_eq!(cleared.backend_cidr, None);
 }
 
 #[test]
