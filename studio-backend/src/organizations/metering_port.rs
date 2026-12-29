@@ -58,30 +58,41 @@ pub async fn viewable(
         .collect()
 }
 
-/// What `meters` say was spent over `[from, to)`, together: the first
-/// meter's currency, every meter's items. A meter that cannot say makes the
-/// whole window unreadable.
-pub async fn spent(
+/// What `meters` say was spent over each of `periods`, in their order,
+/// together: per period, the first meter's currency and every meter's items.
+/// Each meter is asked once for all the periods, so it can share its gate,
+/// its walk of the tree and each tenant's reach between them. A meter that
+/// cannot say makes every period unreadable.
+pub async fn spent_periods(
     meters: &[&'static CostMeter],
     hub: &ClientHub,
     ctx: &SecurityContext,
     org: Uuid,
-    from: OffsetDateTime,
-    to: OffsetDateTime,
-) -> anyhow::Result<Metered> {
+    periods: &[(OffsetDateTime, OffsetDateTime)],
+) -> anyhow::Result<Vec<Metered>> {
     let parts = futures_util::future::join_all(
         meters
             .iter()
-            .map(|m| m.source.spent(hub, ctx, org, from, to)),
+            .map(|m| m.source.spent_periods(hub, ctx, org, periods)),
     )
     .await;
-    let mut out: Option<Metered> = None;
+    let mut out: Option<Vec<Metered>> = None;
     for part in parts {
         let part = part?;
+        anyhow::ensure!(
+            part.len() == periods.len(),
+            "a meter said {} periods of {}",
+            part.len(),
+            periods.len()
+        );
         match out.as_mut() {
             None => out = Some(part),
-            Some(all) => all.items.extend(part.items),
+            Some(all) => {
+                for (all, part) in all.iter_mut().zip(part) {
+                    all.items.extend(part.items);
+                }
+            }
         }
     }
-    Ok(out.unwrap_or_default())
+    Ok(out.unwrap_or_else(|| periods.iter().map(|_| Metered::default()).collect()))
 }

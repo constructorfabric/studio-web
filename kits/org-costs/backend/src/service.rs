@@ -524,6 +524,38 @@ pub(super) const SESSIONS_PRICED: [&str; 3] = [
 
 /// Everything recorded in `tenant` over the period, as facts; of a session,
 /// the `session_types` usage types.
+/// [`facts_of`] over each of `periods`, in their order, for one tenant.
+///
+/// With several periods the tenant is read once over all of them first: one
+/// that used nothing in that span -- most of a large tree, on most days --
+/// then costs one read per usage type rather than one per type and period.
+/// The span covers every period, so nothing there is nothing in each.
+pub(super) async fn facts_over(
+    collector: &dyn UsageCollectorClientV1,
+    ctx: &SecurityContext,
+    tenant: Uuid,
+    periods: &[(OffsetDateTime, OffsetDateTime)],
+    session_types: &[&str],
+) -> anyhow::Result<Vec<Vec<Fact>>> {
+    if periods.len() > 1 {
+        let from = periods.iter().map(|p| p.0).min();
+        let to = periods.iter().map(|p| p.1).max();
+        if let (Some(from), Some(to)) = (from, to)
+            && facts_of(collector, ctx, tenant, from, to, session_types)
+                .await?
+                .is_empty()
+        {
+            return Ok(periods.iter().map(|_| Vec::new()).collect());
+        }
+    }
+    futures_util::future::try_join_all(
+        periods
+            .iter()
+            .map(|&(from, to)| facts_of(collector, ctx, tenant, from, to, session_types)),
+    )
+    .await
+}
+
 pub(super) async fn facts_of(
     collector: &dyn UsageCollectorClientV1,
     ctx: &SecurityContext,
@@ -757,6 +789,81 @@ mod tests {
         assert_eq!(facts[0].payer, Some(Payer::Organization));
         assert_eq!((facts[0].ci_seconds, facts[0].session_seconds), (90, 0));
     }
+    /// Three consecutive days, as the metrics board asks for its buckets.
+    fn three_days() -> [(OffsetDateTime, OffsetDateTime); 3] {
+        [
+            (
+                datetime!(2026-10-01 0:00 UTC),
+                datetime!(2026-10-02 0:00 UTC),
+            ),
+            (
+                datetime!(2026-10-02 0:00 UTC),
+                datetime!(2026-10-03 0:00 UTC),
+            ),
+            (
+                datetime!(2026-10-03 0:00 UTC),
+                datetime!(2026-10-04 0:00 UTC),
+            ),
+        ]
+    }
+
+    fn reads_of_one_window() -> usize {
+        // Four token types, the priced session types and CI seconds.
+        4 + SESSIONS_PRICED.len() + 1
+    }
+
+    #[tokio::test]
+    async fn a_tenant_that_used_nothing_is_read_once_for_all_periods() {
+        let collector = Sums(Vec::new(), AtomicUsize::new(0));
+        let ctx = SecurityContext::builder()
+            .subject_id(ADA)
+            .subject_tenant_id(WS)
+            .build()
+            .unwrap();
+        let facts = facts_over(&collector, &ctx, WS, &three_days(), &SESSIONS_PRICED)
+            .await
+            .unwrap();
+        assert_eq!(facts, vec![Vec::new(), Vec::new(), Vec::new()]);
+        assert_eq!(collector.1.load(Ordering::Relaxed), reads_of_one_window());
+    }
+
+    #[tokio::test]
+    async fn a_tenant_that_used_something_is_read_per_period_after_the_span() {
+        let collector = Sums(
+            vec![(types::CI_SECONDS, key(&["gitea", "organization"]), 90)],
+            AtomicUsize::new(0),
+        );
+        let ctx = SecurityContext::builder()
+            .subject_id(ADA)
+            .subject_tenant_id(WS)
+            .build()
+            .unwrap();
+        let facts = facts_over(&collector, &ctx, WS, &three_days(), &SESSIONS_PRICED)
+            .await
+            .unwrap();
+        assert_eq!(facts.len(), 3);
+        assert!(facts.iter().all(|f| f.len() == 1 && f[0].ci_seconds == 90));
+        assert_eq!(
+            collector.1.load(Ordering::Relaxed),
+            4 * reads_of_one_window()
+        );
+    }
+
+    #[tokio::test]
+    async fn one_period_is_read_without_a_span_first() {
+        let collector = Sums(Vec::new(), AtomicUsize::new(0));
+        let ctx = SecurityContext::builder()
+            .subject_id(ADA)
+            .subject_tenant_id(WS)
+            .build()
+            .unwrap();
+        let facts = facts_over(&collector, &ctx, WS, &three_days()[..1], &SESSIONS_PRICED)
+            .await
+            .unwrap();
+        assert_eq!(facts, vec![Vec::new()]);
+        assert_eq!(collector.1.load(Ordering::Relaxed), reads_of_one_window());
+    }
+
     fn key(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|s| (*s).to_owned()).collect()
     }
