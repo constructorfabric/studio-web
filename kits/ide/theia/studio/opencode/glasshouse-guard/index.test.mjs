@@ -119,6 +119,16 @@ test("the guard closes the secret files OpenCode's own read rules name (*.env, *
     for (const path of ['.envrc', 'src/environment.ts', 'docs/env.md', 'env/config.json']) {
         assert.deepEqual([path, evaluate('read', path)], [path, 'allow']);
     }
+    // A line break in a folder's name does not get a secret file past the check, to read or to change.
+    for (const action of ['read', 'edit']) {
+        assert.deepEqual([action, evaluate(action, 'line\nbreak/.env')], [action, 'deny']);
+        assert.deepEqual([action, evaluate(action, 'line\nbreak/prod.env')], [action, 'deny']);
+    }
+    // A template of one (.env.example) may be written, but stays closed to reading.
+    for (const path of ['.env.example', 'web/.env.example', 'web/app.env.example']) {
+        assert.deepEqual([path, evaluate('edit', path), evaluate('read', path)], [path, 'allow', 'deny']);
+    }
+    assert.equal(evaluate('edit', '.env.local'), 'deny');
 });
 
 test('every git folder is closed to the agent: nested repositories and the root Studio retired too, not .gitignore', async () => {

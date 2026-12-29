@@ -37,9 +37,15 @@ const SHELL_META = /[;&|`$<>\n\r\\]/;
 const GIT_FOLDER = /(^|\/)\.git(\/|$)|(^|\/)\.cf-studio\/retired-root\.git(\/|$)/;
 
 const glob = (pattern) => new RegExp("^" + pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+// A glob over paths, whose "*" also stands for a line break: a folder's name may hold one. Commands keep `glob`,
+// where a line break is not "anything" (`git diff*` must not cover a second command on the next line).
+const pathGlob = (pattern) => new RegExp("^" + pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\S]*") + "$");
 // The files OpenCode's own rules refuse to read as secret ("*.env", "*.env.*" in boundaryOpenCodeConfig,
 // kits/ide/theia/studio/src/common/glasshouse-boundary.ts): the guard closes the same ones, so a search shows none.
-const SECRET_FILES = ["*.env", "*.env.*"].map(glob);
+const SECRET_FILES = ["*.env", "*.env.*"].map(pathGlob);
+// A template of a secret file (`.env.example`) holds no secret by convention: the agent may write it, though reading
+// it stays closed, as OpenCode's own rule closes it.
+const SECRET_TEMPLATE = pathGlob("*.env.example");
 
 /** The real location of a path that may not exist yet: resolve its nearest existing parent. */
 function realTarget(path) {
@@ -122,7 +128,7 @@ export default {
         return { rule: "outside_workspace", text: `${path} is outside the workspace. The agent works only inside ${basename(workspace)}.` };
       }
       const name = inside.split(sep).join("/");
-      if (SECRET_FILES.some((pattern) => pattern.test(name))) {
+      if (SECRET_FILES.some((pattern) => pattern.test(name)) && !(writing && SECRET_TEMPLATE.test(name))) {
         return { rule: "secret_file", text: `${name} may hold secrets and is closed to the agent.` };
       }
       if (GIT_FOLDER.test(name)) {
