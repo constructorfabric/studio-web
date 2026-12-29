@@ -104,22 +104,42 @@ export class VendorAnswerIndex {
         }
         const listing = execFileSync('git', ['ls-tree', '-r', '-z', '-l', revision], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
             .toString().split('\0').filter(Boolean);
-        const blobs: Array<{ name: string; sha: string }> = [];
+        const blobs: Array<{ name: string; sha: string; size: number }> = [];
         for (const entry of listing) {
             const match = /^\d+ blob ([0-9a-f]+)\s+(\d+)\t(.+)$/.exec(entry);
             if (match && CODE.test(match[3])) {
                 if (Number(match[2]) > MAX_FILE) {
                     index.problem(`${prefix}${match[3]} is larger than ${MAX_FILE / 1024 / 1024} MiB`);
                 } else {
-                    blobs.push({ sha: match[1], name: match[3] });
+                    blobs.push({ sha: match[1], name: match[3], size: Number(match[2]) });
                 }
             }
         }
-        for (const { name, sha } of blobs) {
-            if (!index.room(prefix + name)) {
-                return;
+        const taken: typeof blobs = [];
+        for (const blob of blobs) {
+            if (!index.room(prefix + blob.name)) {
+                break;
             }
-            index.add(prefix + name, execFileSync('git', ['cat-file', 'blob', sha], { cwd: root, maxBuffer: MAX_FILE * 2 }).toString('utf8'));
+            taken.push(blob);
+        }
+        if (!taken.length) {
+            return;
+        }
+        // One `git cat-file --batch` for all of them, not one process a file: the IDE's backend waits on it.
+        const size = taken.reduce((sum, blob) => sum + blob.size, 0);
+        const out = execFileSync('git', ['cat-file', '--batch'], {
+            cwd: root, input: taken.map(blob => blob.sha).join('\n') + '\n', maxBuffer: size + taken.length * 128 + 1024,
+        });
+        let at = 0;
+        for (const { name, sha } of taken) {
+            const end = out.indexOf(0x0a, at);
+            const header = /^([0-9a-f]+) blob (\d+)$/.exec(out.subarray(at, end < 0 ? out.length : end).toString('latin1'));
+            if (end < 0 || !header || header[1] !== sha) {
+                throw new Error(`git did not give ${prefix}${name} at ${revision}`);
+            }
+            const length = Number(header[2]);
+            index.add(prefix + name, out.subarray(end + 1, end + 1 + length).toString('utf8'));
+            at = end + 1 + length + 1;
         }
     }
 
@@ -133,10 +153,9 @@ export class VendorAnswerIndex {
      * root itself when it is one), and the code files outside any repository.
      * The launch names the vendor's import revisions (STUDIO_VENDOR_REVISION,
      * comma-separated, from the vendor-code kit's record of what it copied:
-     * #1320); a repository is read at them when it holds them all, one that
-     * holds only some is a problem (which of the others is its own cannot be
-     * told), and one that holds none counts every tracked code file as the
-     * vendor's (fail closed). Code
+     * #1320); a repository is read at them when it holds them all; one that
+     * holds only some (which of the others is its own cannot be told) or none
+     * also counts every tracked code file as the vendor's (fail closed). Code
      * outside any repository has no history to tell, so it counts as the
      * vendor's too. What could not be read is in `problems`.
      */
@@ -165,10 +184,11 @@ export class VendorAnswerIndex {
     }
 
     /**
-     * What the index of `root` depends on: for each repository, its
-     * checked-out commit, whether a checkout is under way, which of the
-     * launch's vendor revisions it holds, and, for one that holds none (read
-     * from disk), each tracked code file; each code file outside any
+     * What the index of `root` depends on: for each repository, whether a
+     * checkout is under way, which of the launch's vendor revisions it holds,
+     * and, unless it holds them all (read at them only), its checked-out
+     * commit and each tracked code file; one read at them only gives just
+     * whether it has a commit, so its own commits do not rebuild the index; each code file outside any
      * repository; and whether the walk stopped early. Files are stamped by size, modification and change time, so an
      * edit counts even when git is told to ignore it. A source cloned after
      * the index was built, a fetch, a pull or an edit changes it.
@@ -194,12 +214,15 @@ export class VendorAnswerIndex {
                     return '?';
                 }
             };
-            const held = revisions.filter(revision => VendorAnswerIndex.holds(dir, revision));
-            // Read at the revisions it holds, a repository's files on disk are
-            // not looked at (addRepository): an edit there cannot change the index.
-            const files = held.length ? [] : git('ls-files', '-z').split('\0').filter(name => CODE.test(name))
+            const held = [...new Set(revisions)].filter(revision => VendorAnswerIndex.holds(dir, revision));
+            // Read at every revision the launch names, a repository's files on
+            // disk and its own commits are not looked at (addRepository): an
+            // edit or a commit there cannot change the index.
+            const atRevisions = held.length > 0 && held.length === new Set(revisions).size;
+            const head = git('rev-parse', '-q', '--verify', 'HEAD').trim();
+            const files = atRevisions ? [] : git('ls-files', '-z').split('\0').filter(name => CODE.test(name))
                 .map(name => `${name}=${stamp(path.join(dir, name))}`);
-            parts.push(`${repository}@${git('rev-parse', '-q', '--verify', 'HEAD').trim()} ${VendorAnswerIndex.checkingOut(dir) ? 'lock' : ''} [${held.join(',')}] ${files.join(',')}`);
+            parts.push(`${repository}@${atRevisions ? (head && head !== '?' ? 'commit' : 'none') : head} ${VendorAnswerIndex.checkingOut(dir) ? 'lock' : ''} [${held.join(',')}] ${files.join(',')}`);
         }
         for (const file of found.loose) {
             parts.push(`${file}=${stamp(path.join(root, file))}`);
@@ -345,16 +368,13 @@ export class VendorAnswerIndex {
             // or history its clone left out (a single branch, a shallow
             // clone), whose lines are on disk with nothing to know them by.
             // Which it is cannot be told, so a repository holding only some of
-            // them is not read at those: the index is incomplete.
-            if (held.length && held.length < new Set(revisions).size) {
-                this.problem(`the source ${repository === '.' ? 'at the workspace root' : repository} holds only some of the vendor imports the session names`);
-                return;
+            // them is read at those and, as one holding none, every tracked
+            // code file on disk counts as the vendor's: its own code is
+            // withheld too, but nothing of the vendor's passes.
+            for (const revision of held) {
+                this.addRevision(dir, revision, prefix);
             }
-            if (held.length) {
-                for (const revision of held) {
-                    this.addRevision(dir, revision, prefix);
-                }
-            } else {
+            if (!held.length || held.length < new Set(revisions).size) {
                 this.addTracked(dir, prefix);
             }
         } catch {

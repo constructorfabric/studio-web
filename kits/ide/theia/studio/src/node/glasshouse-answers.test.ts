@@ -329,7 +329,7 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
             }
         });
 
-        it('refuses a source holding only some of the vendor imports, as a single-branch or shallow clone does, and reads one holding them all', () => {
+        it('counts every tracked file of a source holding only some of the vendor imports, as a single-branch or shallow clone does, and reads one holding them all at them', () => {
             const onlySecond = 'export const bankersRounding = (value: number) => Math.round(value * 2) / 2;';
             const origin = path.join(root, '..', `${path.basename(root)}-origin`);
             try {
@@ -343,19 +343,26 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
                 git('checkout', '-q', main);
                 commit(origin, { 'src/price.ts': `${vendor}\n${onlySecond}\n`, 'src/loyalty.ts': company }, 'company code, with the second import picked');
                 const env = { STUDIO_VENDOR_REVISION: `${first},${second}` };
-                const refused = ['the source shop holds only some of the vendor imports the session names'];
+                const explanation = 'The pricing module rounds each total to the nearest half before the loyalty discount.';
 
                 // As the IDE clones (a `file://` address, so git copies only what the branch needs): one
                 // branch, which holds the first import and not the second.
                 execFileSync('git', ['clone', '-q', '--no-tags', '--single-branch', '--branch', main, `file://${origin}`, path.join(root, 'shop')]);
                 const singleBranch = VendorAnswerIndex.forSession(root, env);
-                expect(singleBranch.problems).toEqual(refused);
+                expect(singleBranch.problems).toEqual([]);
+                // The second import's line is on disk with no revision to know it by: tracked, so withheld.
+                expect(singleBranch.filter(onlySecond).withheld).toBe(1);
+                expect(singleBranch.filter(company).withheld).toBeGreaterThan(0);
+                expect(singleBranch.filter(explanation).withheld).toBe(0);
                 const partial = VendorAnswerIndex.fingerprint(root, env);
 
                 // Both branch tips, one commit deep: the second import is held, the first is cut off.
                 fs.rmSync(path.join(root, 'shop'), { recursive: true, force: true });
                 execFileSync('git', ['clone', '-q', '--depth', '1', '--no-single-branch', '--branch', main, `file://${origin}`, path.join(root, 'shop')]);
-                expect(VendorAnswerIndex.forSession(root, env).problems).toEqual(refused);
+                const shallow = VendorAnswerIndex.forSession(root, env);
+                expect(shallow.problems).toEqual([]);
+                expect(shallow.filter(vendor).withheld).toBeGreaterThan(0);
+                expect(shallow.filter(company).withheld).toBeGreaterThan(0);
 
                 fs.rmSync(path.join(root, 'shop'), { recursive: true, force: true });
                 execFileSync('git', ['clone', '-q', '--branch', main, origin, path.join(root, 'shop')]);
@@ -523,6 +530,29 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
                 reading.mockRestore();
                 fs.rmSync(outside, { recursive: true, force: true });
             }
+        });
+
+        it('reads two sources each holding its own import, both named, and still lets an explanation through', () => {
+            const otherVendor = 'export function settleInvoice(total: number, rate: number) { return total * (1 + rate); }';
+            const shop = repository(path.join(root, 'shop'), { 'src/price.ts': vendor });
+            const billing = repository(path.join(root, 'billing'), { 'src/invoice.ts': otherVendor });
+            commit(path.join(root, 'shop'), { 'src/loyalty.ts': company }, 'company code');
+            const index = VendorAnswerIndex.forSession(root, { STUDIO_VENDOR_REVISION: `${shop},${billing}` });
+            expect(index.problems).toEqual([]);
+            expect(index.filter(vendor).withheld).toBeGreaterThan(0);
+            expect(index.filter(otherVendor).withheld).toBe(1);
+            expect(index.filter('The shop rounds totals and billing adds the rate before invoicing.').withheld).toBe(0);
+        });
+
+        it('does not rebuild for a commit of the company in a source read at every vendor revision', () => {
+            const imported = repository(path.join(root, 'shop'), { 'src/price.ts': vendor });
+            const env = { STUDIO_VENDOR_REVISION: imported };
+            const before = VendorAnswerIndex.fingerprint(root, env);
+            const readFromDisk = VendorAnswerIndex.fingerprint(root, {});
+            commit(path.join(root, 'shop'), { 'src/loyalty.ts': company }, 'company code');
+            expect(VendorAnswerIndex.fingerprint(root, env)).toBe(before);
+            // Without the revision the commit counts: the files on disk are the index.
+            expect(VendorAnswerIndex.fingerprint(root, {})).not.toBe(readFromDisk);
         });
 
         it('does not rebuild for an edit in a source read at its vendor revision: the index does not look at its files', () => {
