@@ -67,6 +67,10 @@ interface Reading {
   fresh: ReadonlySet<string>;
 }
 
+/** How many of these findings the rules or a model found; undefined while they are not read. */
+const foundBy = (by: ReturnType<typeof byOf>, docs?: DocumentFindings[] | null) =>
+  docs?.flatMap((d) => d.findings).filter((f) => byOf(f) === by).length;
+
 // The gear's own sentence (a 503 names what to configure), not the transport's status line.
 const message = (e: unknown) => refusalText(e) ?? (e instanceof Error ? e.message : String(e));
 
@@ -382,8 +386,10 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
         modelKey={modelKey}
         keyPicker={keyPicker}
         compact={!findingsView}
-        dismissed={dismissed.flatMap((d) => d.findings).filter((f) => byOf(f) === 'model').length}
-        byRules={docs ? docs.flatMap((d) => d.findings).filter((f) => byOf(f) === 'rules').length : undefined}
+        // as last read, beside the other views too
+        dismissed={foundBy('model', result?.dismissed)}
+        byRules={foundBy('rules', result?.docs)}
+        byModel={foundBy('model', result?.docs)}
         t={t}
       />
       {view === 'pulls' && keyPicker}
@@ -490,7 +496,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
               onClick={() => setFinders((s) => flip(s, by))}
             >
               <span className={finders.has(by) ? styles.chosen : undefined}>{t(`found_by_${by}`)}</span>
-              <span className={styles.muted}>({all.flatMap((d) => d.findings).filter((f) => byOf(f) === by).length})</span>
+              <span className={styles.muted}>({foundBy(by, all)})</span>
             </button>
           ))}
           {ruleCounts(all).map((r) => (

@@ -36,6 +36,18 @@ describe('GraphStatus', () => {
     expect(screen.getByText(/check_judged/)).toBeTruthy();
   });
 
+  it("counts a model's findings as the list has them, whichever judge found them", async () => {
+    const said = ((key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key)) as unknown as typeof t;
+    const done = { id: 'r8', job: 'realization', state: 'succeeded', error: null, revision: 'abcdef1234567890', result: { confirmed: 2 }, progress: null };
+    Object.assign(service, {
+      runs: ({ job }: { job: string }) => ({
+        fetch: () => Promise.resolve({ items: job === 'realization' ? [done] : [], total: 0 }),
+      }),
+    });
+    render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} byModel={63} t={said} />);
+    expect(await screen.findByText('check_findings {"count":63}')).toBeTruthy();
+  });
+
   it('cancels all that is left, the last asked for first', async () => {
     const cancel = vi.fn((..._a: unknown[]) => Promise.resolve({ run: { id: 'r1', state: 'cancelled' } }));
     const running = { id: 'r1', job: 'index', state: 'running', error: null, result: null, progress: { stage: 'facts', done: 3, total: 9 } };

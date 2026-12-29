@@ -73,8 +73,10 @@ export const GraphStatus: React.FC<{
   dismissed?: number;
   /** The rules' findings in force now, once read: the index counted those a judge has settled since. */
   byRules?: number;
+  /** A model's findings in force now, once read: both judges', where a run counts its own. */
+  byModel?: number;
   t: Text;
-}> = ({ projectId, nodes, head, onChanged, modelKey, keyPicker, compact = false, dismissed = 0, byRules, t }) => {
+}> = ({ projectId, nodes, head, onChanged, modelKey, keyPicker, compact = false, dismissed = 0, byRules, byModel, t }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const [runs, setRuns] = useState<Record<Job, Run[]>>({ index: [], prepare: [], contradictions: [], realization: [] });
   const [model, setModel] = useState(false);
@@ -217,13 +219,13 @@ export const GraphStatus: React.FC<{
     ) : (
       <>
         {!facts && !compared && !realized && <span className={styles.muted}>{t('check_never')}</span>}
-        {compared && (
+        {(compared || (realized && byModel !== undefined)) && (
           <span>
-            {t('check_findings', { count: compared.result?.confirmed ?? 0 })}
+            {t('check_findings', { count: byModel ?? compared?.result?.confirmed ?? 0 })}
             {dismissed > 0 && `, ${t(dismissed === 1 ? 'dismissed_one' : 'dismissed_many', { count: dismissed })}`}
-            {at(compared)}
+            {compared && at(compared)}
             {pairs > judged && <span className={styles.muted}> {t('check_judged', { judged, pairs })}</span>}
-            {compared.result?.embeddings === false && <span className={styles.muted}> {t('status_by_names')}</span>}
+            {compared?.result?.embeddings === false && <span className={styles.muted}> {t('status_by_names')}</span>}
           </span>
         )}
         {realized && (
