@@ -455,6 +455,11 @@ pub struct SpecGraphCheckDto {
     /// The dismissed findings, in the same shape: each with its `decision`
     /// `{decision, reason, by, at, from}`.
     pub dismissed_documents: Vec<Value>,
+    /// The judges' stored findings whose passages read differently now, in the
+    /// same shape: not counted.
+    pub outdated_documents: Vec<Value>,
+    /// The ids of the findings the graph does not hold yet: an index adds them.
+    pub not_in_graph: Vec<String>,
     /// The judges' stored findings among them: `{shown, stale, revision}`.
     pub judged: Option<Value>,
 }
@@ -736,6 +741,11 @@ async fn run_check(
         dismissed: count_of(&said, "dismissed"),
         documents: items_of(&said, "documents"),
         dismissed_documents: items_of(&said, "dismissed_documents"),
+        outdated_documents: items_of(&said, "outdated_documents"),
+        not_in_graph: items_of(&said, "not_in_graph")
+            .iter()
+            .filter_map(|id| id.as_str().map(str::to_owned))
+            .collect(),
         judged: Some(field(&mut said, "judged")),
     }))
 }

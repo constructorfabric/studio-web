@@ -265,6 +265,19 @@ pub struct Judged {
     /// The commits they were found at.
     #[serde(rename = "revision")]
     pub revisions: BTreeSet<String>,
+    /// The stale ones, as they were found.
+    #[serde(skip)]
+    pub outdated: Vec<InDocument>,
+}
+
+/// The fingerprints of every finding the graph holds.
+///
+/// # Errors
+/// The storage's.
+pub async fn fingerprints<S: Storage>(storage: &S) -> Answer<HashSet<String>> {
+    let rows = storage.nodes(ontology().node("finding")).await?;
+    let of = |r: &Row| text(&r.payload, "fingerprint").to_owned();
+    Ok(rows.iter().map(of).collect())
 }
 
 /// The models' findings that hold in `repository` still: every passage they
@@ -313,6 +326,7 @@ pub fn still_true(
             kept.push((path, finding));
         } else {
             figures.stale += 1;
+            figures.outdated.push((path, finding));
         }
     }
     Ok((kept, figures))
@@ -332,7 +346,10 @@ fn plain(text: &str) -> String {
 /// Moves a place to where its quote stands in `lines`; false when it is gone.
 fn follow(anchor: &mut Anchor, lines: &[String]) -> bool {
     let quote = plain(anchor.quote.as_deref().unwrap_or(""));
-    if quote.is_empty() || !lines.join(" ").contains(&quote) {
+    // a quote runs over empty lines too, and has no word for them
+    let written = lines.iter().map(String::as_str).filter(|l| !l.is_empty());
+    let written: Vec<&str> = written.collect();
+    if quote.is_empty() || !written.join(" ").contains(&quote) {
         return false;
     }
     let start = first_chars(&quote, 40);

@@ -2,10 +2,9 @@
  * Project › Spec graph, the Spec graph kit's screen: the project's spec
  * findings from the kit's gear (studio-spec-graph), by document.
  *
- * Two readings of one project:
- * - **Now**: the deterministic rules at the project's branch (a check, seconds);
- * - **Stored**: what the project's runs stored in its graph (contradictions the
- *   judges confirmed, with both passages; the other judges' findings).
+ * **Findings** reads the project's branch as it is now (a check, seconds): the deterministic rules,
+ * and what a model found in the last run, while the passages it cites read the same. Those that do
+ * not are out of date: kept aside, a click away.
  * Each finding is confirmed or dismissed: Application model's decision table keeps
  * the decision. A confirmed one stays in the list and says so; a dismissed one leaves checks and
  * reviews, and is kept in a list of its own with its reason, to be restored. A project
@@ -28,7 +27,7 @@ import {
 } from '@constructor-studio/assistant-shared';
 import { STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT, refusalText, useScreenAvailability } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
-import type { DocumentFindings, Finding, Ontology, SpecGraphCheck, SpecGraphProject } from '../../api/types';
+import type { DocumentFindings, Finding, Ontology, SpecGraphProject } from '../../api/types';
 import { counts, decide, documentsInOrder, grouped, onlyRules, ruleCounts } from '../../model/findings';
 import { findingNode } from '../../model/graph';
 import { byOf, findingKey } from '../../model/scene';
@@ -36,7 +35,7 @@ import { familyColour, familyOf } from '../../model/picture';
 import { documentsOf, invalid, scopeOf, TRACE_MODES, type Documents } from '../../model/scope';
 import { useSpecGraphTranslations } from '../../i18n';
 import { BuildChoice, GraphStatus, startBuild } from './GraphStatus';
-import { findingActions, storedFindings } from './decisions';
+import { findingActions } from './decisions';
 import { GraphView } from './GraphView';
 import { OntologyView } from './OntologyView';
 import { QualityView } from './QualityView';
@@ -48,7 +47,7 @@ import styles from './SpecGraphScreen.module.css';
 const DARK_HOST_THEMES = ['dark', 'dracula', 'dracula-large'];
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
-type View = 'now' | 'stored' | 'pulls' | 'graph' | 'ontology' | 'quality';
+type View = 'findings' | 'pulls' | 'graph' | 'ontology' | 'quality';
 
 /**
  * The domain type the Pull requests view shows (`sectionNeeds` in mfe.json):
@@ -56,16 +55,16 @@ type View = 'now' | 'stored' | 'pulls' | 'graph' | 'ontology' | 'quality';
  * offered; the rest of the screen does not need it.
  */
 export const PULL_REQUEST_TYPE = 'gts.cf.studio.domain.pull_request.v1~';
-type FindingsView = Exclude<View, 'pulls' | 'graph' | 'ontology' | 'quality'>;
 
-/** One reading of the project, for one view and one ask. */
+/** One reading of the project, for one ask. */
 interface Reading {
-  view: FindingsView;
   asked: number;
   docs: DocumentFindings[] | null;
   revision?: string;
   dismissed: DocumentFindings[];
-  judged?: SpecGraphCheck['judged'];
+  outdated: DocumentFindings[];
+  /** The findings the graph does not hold yet, by id. */
+  fresh: ReadonlySet<string>;
 }
 
 // The gear's own sentence (a 503 names what to configure), not the transport's status line.
@@ -117,7 +116,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
   );
   const api = apiRegistry.getService(SpecGraphApiService);
   const [setup, setSetup] = useState<SpecGraphProject | null>(null);
-  const [chosen, choose] = useState<View>('now');
+  const [chosen, choose] = useState<View>('findings');
   // Settings: the set-up form over a registered project (documents, trace mode)
   const [editing, setEditing] = useState(false);
   // the findings views' filter: chosen rules and gates (none chosen: every finding); a new view starts unfiltered
@@ -130,10 +129,11 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
   };
   // Unknown counts as installed, as on Tests.
   const pullsShown = useScreenAvailability().type(PULL_REQUEST_TYPE);
-  const view: View = chosen === 'pulls' && !pullsShown ? 'now' : chosen;
+  const view: View = chosen === 'pulls' && !pullsShown ? 'findings' : chosen;
   // What Graph opens on: a finding, when it was opened from one, and the place it is in.
   const [graphStart, setGraphStart] = useState<{ key: string; at: string | null } | null>(null);
   const [showDismissed, setShowDismissed] = useState(false);
+  const [showOutdated, setShowOutdated] = useState(false);
   // Each read is numbered: "Read again" asks for the next one.
   const [asked, setAsked] = useState(0);
   const [result, setResult] = useState<Reading | null>(null);
@@ -146,7 +146,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
   // a build asked with the setup that did not start (the setup itself was saved)
   const [buildError, setBuildError] = useState<string | null>(null);
   const [graphRead, setGraphRead] = useState(0);
-  // a finished run changes the graph and the findings both: Now and Stored read again too
+  // a finished run changes the graph and the findings both: these are read again too
   const graphChanged = useCallback(() => {
     setGraphRead((n) => n + 1);
     setAsked((n) => n + 1);
@@ -187,23 +187,19 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
   }, [api, projectId]);
 
   useEffect(() => {
-    if (!setup?.registered || view === 'pulls' || view === 'graph' || view === 'ontology' || view === 'quality')
-      return undefined;
+    if (!setup?.registered || view !== 'findings') return undefined;
     let live = true;
-    const reading: Promise<Reading> =
-      view === 'now'
-        ? api
-            .check(projectId)
-            .fetch({})
-            .then((c) => ({
-              view,
-              asked,
-              docs: c.documents,
-              revision: c.revision,
-              dismissed: c.dismissed_documents ?? [],
-              judged: c.judged,
-            }))
-        : storedFindings(api, projectId).then((r) => ({ view, asked, docs: r.open, dismissed: r.dismissed }));
+    const reading: Promise<Reading> = api
+      .check(projectId)
+      .fetch({})
+      .then((c) => ({
+        asked,
+        docs: c.documents,
+        revision: c.revision,
+        dismissed: c.dismissed_documents ?? [],
+        outdated: c.outdated_documents ?? [],
+        fresh: new Set(c.not_in_graph),
+      }));
     reading
       .then((r) => {
         if (!live) return;
@@ -212,7 +208,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
       })
       .catch((e: unknown) => {
         if (!live) return;
-        setResult({ view, asked, docs: null, dismissed: [] });
+        setResult({ asked, docs: null, dismissed: [], outdated: [], fresh: new Set() });
         setError(message(e));
       });
     return () => {
@@ -220,9 +216,9 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
     };
   }, [api, projectId, setup?.registered, view, asked]);
 
-  const findingsView = view === 'now' || view === 'stored';
-  const busy = !!setup?.registered && findingsView && (result?.view !== view || result.asked !== asked);
-  const current = result && result.view === view ? result : null;
+  const findingsView = view === 'findings';
+  const busy = !!setup?.registered && findingsView && result?.asked !== asked;
+  const current = findingsView ? result : null;
   const docs = current?.docs ?? null;
 
   // a failed decision is the row's to say (it keeps its buttons): it is not caught here
@@ -288,6 +284,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
   const n = counts(shown);
   const dismissed = documentsInOrder(current?.dismissed ?? []);
   const gone = counts(dismissed).total;
+  const outdated = documentsInOrder(current?.outdated ?? []);
+  const stale = counts(outdated).total;
   // on the graph only once it is built: before, there is nothing to open on
   const show = nodes
     ? (f: Finding, path: string | null) => {
@@ -319,10 +317,16 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
               })}
             </Badge>
           )}
-          {view === 'now' && (current?.judged?.stale ?? 0) > 0 && (
-            <Badge variant="outline" title={t('judged_stale_hint')}>
-              {t('judged_stale', { count: current?.judged?.stale ?? 0 })}
-            </Badge>
+          {stale > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-expanded={showOutdated}
+              title={t('judged_stale_hint')}
+              onClick={() => setShowOutdated((v) => !v)}
+            >
+              {t('judged_stale', { count: stale })} {showOutdated ? '▾' : '▸'}
+            </Button>
           )}
           {gone > 0 && (
             <Button
@@ -337,11 +341,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
           )}
         </div>
         <div className={styles.actions}>
-          <Button variant={view === 'now' ? undefined : 'outline'} onClick={() => setView('now')}>
-            {t('view_now')}
-          </Button>
-          <Button variant={view === 'stored' ? undefined : 'outline'} onClick={() => setView('stored')}>
-            {t('view_stored')}
+          <Button variant={findingsView ? undefined : 'outline'} onClick={() => setView('findings')}>
+            {t('view_findings')}
           </Button>
           {pullsShown && (
             <Button variant={view === 'pulls' ? undefined : 'outline'} onClick={() => setView('pulls')}>
@@ -374,6 +375,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
       <GraphStatus
         projectId={projectId}
         nodes={nodes}
+        head={result?.revision}
         onChanged={graphChanged}
         modelKey={modelKey}
         keyPicker={keyPicker}
@@ -386,10 +388,8 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
       {/* the graph view has its own hint */}
       {view !== 'graph' && (
         <p className={styles.muted}>
-          {view === 'now'
-          ? t('now_hint')
-          : view === 'stored'
-            ? t('stored_hint')
+          {findingsView
+            ? t('findings_hint')
             : view === 'pulls'
               ? t('pulls_hint')
               : view === 'ontology'
@@ -446,6 +446,21 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
             {dismissed.flatMap((d) =>
               d.findings.map((f) => (
                 <FindingRow key={f.id} path={d.path} finding={f} t={t} {...actions} />
+              )),
+            )}
+          </CardContent>
+        </Card>
+      )}
+      {showOutdated && stale > 0 && (
+        <Card className={styles.document}>
+          <CardHeader>
+            <CardTitle>{t('outdated_title')}</CardTitle>
+          </CardHeader>
+          <CardContent className={styles.list}>
+            <p className={styles.muted}>{t('judged_stale_hint')}</p>
+            {outdated.flatMap((d) =>
+              d.findings.map((f) => (
+                <FindingRow key={f.id} path={d.path} finding={f} t={t} onShow={show} />
               )),
             )}
           </CardContent>
@@ -516,6 +531,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
                   t={t}
                   {...actions}
                   onShow={show}
+                  fresh={current?.fresh}
                 />
               ) : (
                 <FindingGroup
@@ -525,6 +541,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
                   t={t}
                   {...actions}
                   onShow={show}
+                  fresh={current?.fresh}
                 />
               ),
             )}

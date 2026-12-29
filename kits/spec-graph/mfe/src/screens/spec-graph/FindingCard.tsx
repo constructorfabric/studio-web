@@ -1,5 +1,5 @@
 /**
- * One finding, as Now, Stored and the findings graph's panel show it: its rule and gate, the
+ * One finding, as Findings and the findings graph's panel show it: its rule and gate, the
  * message (a judge's explanation for a model's finding), every place it cites with the quote, a
  * suggested replacement, and what a person does with it: Real or Dismiss with a reason (a decision
  * Application model keeps; a dismissal also leaves checks and reviews), taking that back, or a label
@@ -20,7 +20,7 @@ type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
 
 const message = (e: unknown) => refusalText(e) ?? (e instanceof Error ? e.message : String(e));
 
-/** What a person does with a finding; each answers once the gear kept it, or says why not. */
+/** What a person does with a finding; each answers once the gear kept it, or says why not. A row given none is only read. */
 export interface FindingActions {
   /** The decision, with the reason given for it (a dismissal's); null takes the decision back. */
   onDecide: (f: Finding, d: Decision | null, reason: string) => Promise<void>;
@@ -28,6 +28,8 @@ export interface FindingActions {
   onLabel: (f: Finding, verdict: Verdict, note: string) => Promise<unknown>;
   /** Show it on the graph; absent before the graph is built, and on the graph itself. */
   onShow?: (f: Finding, path: string | null) => void;
+  /** The findings the graph does not hold yet, by id: there is nothing to show of them. */
+  fresh?: ReadonlySet<string>;
 }
 
 /** What a finding is, as the graph's filters name and colour it: `Contradictions`. */
@@ -62,8 +64,8 @@ export const Suggestion: React.FC<{ path: string | null; finding: Finding; t: Te
 };
 
 export const FindingRow: React.FC<
-  { path: string | null; finding: Finding; t: Text } & FindingActions
-> = ({ path, finding: f, t, onDecide, onLabel, onShow }) => {
+  { path: string | null; finding: Finding; t: Text } & Partial<FindingActions>
+> = ({ path, finding: f, t, onDecide, onLabel, onShow, fresh }) => {
   const done = f.decision ?? null;
   const [deciding, setDeciding] = useState(false);
   // the dismissal's form: its reason, which may stay empty
@@ -79,7 +81,7 @@ export const FindingRow: React.FC<
     setDeciding(true);
     setFailed(null);
     try {
-      await onLabel(f, verdict, note.trim());
+      await onLabel?.(f, verdict, note.trim());
       setLabelled(verdict);
       setLabelling(false);
     } catch (e) {
@@ -92,7 +94,7 @@ export const FindingRow: React.FC<
     setDeciding(true);
     setFailed(null);
     try {
-      await onDecide(f, d, why);
+      await onDecide?.(f, d, why);
       setDismissing(false);
     } catch (e) {
       setFailed(message(e));
@@ -143,7 +145,7 @@ export const FindingRow: React.FC<
       )}
       <div className={styles.rowActions}>
         {done?.from === 'repository' && <span className={styles.muted}>{t('decided_in_repository')}</span>}
-        {done && done.from !== 'repository' && (
+        {onDecide && done && done.from !== 'repository' && (
           <Button
             size="sm"
             variant={done.decision === 'dismissed' ? 'outline' : 'link'}
@@ -154,7 +156,7 @@ export const FindingRow: React.FC<
             {t(done.decision === 'dismissed' ? 'restore' : 'undecide')}
           </Button>
         )}
-        {!done && !dismissing && (
+        {onDecide && !done && !dismissing && (
           <>
             <Button size="sm" variant="outline" disabled={deciding} onClick={() => void act('confirmed')}>
               {t('confirm')}
@@ -164,12 +166,17 @@ export const FindingRow: React.FC<
             </Button>
           </>
         )}
-        {onShow && (
+        {onShow && fresh?.has(f.id) && (
+          <span className={styles.muted} title={t('not_in_graph_hint')}>
+            {t('not_in_graph')}
+          </span>
+        )}
+        {onShow && !fresh?.has(f.id) && (
           <Button size="sm" variant="link" onClick={() => onShow(f, path)}>
             {t('show_in_graph')}
           </Button>
         )}
-        {!done && !dismissing && !labelling && !labelled && (
+        {onLabel && !done && !dismissing && !labelling && !labelled && (
           <Button size="sm" variant="link" onClick={() => setLabelling(true)} title={t('label_hint')}>
             {t('label')}
           </Button>

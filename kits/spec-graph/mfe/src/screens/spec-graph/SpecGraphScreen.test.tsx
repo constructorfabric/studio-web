@@ -65,7 +65,7 @@ describe('SpecGraphScreen', () => {
     });
   });
 
-  it('shows a judge finding from the last run among the findings now, and counts the stale ones', async () => {
+  it('shows a judge finding from the last run among the findings now, and opens those out of date', async () => {
     const judged = { ...finding('fp-j', 'advise', 'contradiction.value'), judged_at: '34ef07bfbc5d' };
     Object.assign(service, {
       project: query({
@@ -81,13 +81,17 @@ describe('SpecGraphScreen', () => {
             blocking: 1,
             dismissed: 0,
             documents: [{ path: 'a.md', detector: 'spec_graph', findings: [finding('fp-d', 'block', 'link.resolves'), judged] }],
-            judged: { shown: 1, stale: 3, revision: ['34ef07bfbc5d'] },
+            judged: { shown: 1, stale: 1, revision: ['34ef07bfbc5d'] },
+            outdated_documents: [{ path: 'b.md', detector: 'spec_graph', findings: [finding('fp-o', 'advise', 'stale.superseded')] }],
           }),
       }),
     });
     render(<SpecGraphScreen bridge={bridge()} />);
     expect(await screen.findByText('judged_at {"revision":"34ef07b"}')).toBeTruthy();
-    expect(screen.getByText('judged_stale {"count":3}')).toBeTruthy();
+    expect(screen.queryByText('stale.superseded title')).toBeNull();
+    fireEvent.click(screen.getByText(/^judged_stale {"count":1}/));
+    expect(screen.getByText('stale.superseded title')).toBeTruthy();
+    expect(screen.getAllByText('dismiss')).toHaveLength(2); // an outdated one is only read
     // the deterministic finding carries no judge's mark
     expect(screen.getAllByText(/^judged_at /)).toHaveLength(1);
   });
@@ -354,24 +358,32 @@ describe('SpecGraphScreen', () => {
     expect(screen.getByText('findings_many {"count":2}')).toBeTruthy();
   });
 
-  it('reads the stored findings on the second view', async () => {
-    const findings = vi.fn(() =>
-      Promise.resolve({
-        items: [{ path: 'd.md', detector: 'spec_graph', findings: [finding('g1', 'advise', 'contradiction.value')] }],
-        total: 1,
-        dismissed: 0,
-      })
-    );
+  it('says when the graph is behind the branch, and which findings it does not hold', async () => {
     Object.assign(service, {
       project: query({ project_id: 'p1', registered: true, project: null }),
-      check: () => ({ fetch: () => Promise.resolve({ revision: 'r', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
-      findings: () => ({ fetch: findings }),
+      ontology: query({ answer: { nodes: {}, edges: {}, counts: { document: 1 } } }),
+      runs: ({ job }: { job: string }) => ({
+        fetch: () =>
+          Promise.resolve({ items: job === 'index' ? [{ id: 'r', job, state: 'succeeded', revision: 'aaaaaaaaaaaa1' }] : [], total: 0 }),
+      }),
+      check: () => ({
+        fetch: () =>
+          Promise.resolve({
+            revision: 'bbbbbbbbbbbb1',
+            count: 2,
+            blocking: 2,
+            dismissed: 0,
+            documents: [
+              { path: 'a.md', detector: 'spec_graph', findings: [finding('old', 'block', 'link.resolves'), finding('new', 'block', 'anchor.resolves')] },
+            ],
+            not_in_graph: ['new'],
+          }),
+      }),
     });
     render(<SpecGraphScreen bridge={bridge()} />);
-    await screen.findByText('nothing');
-    fireEvent.click(screen.getByText('view_stored'));
-    expect(await screen.findByText('contradiction.value title')).toBeTruthy();
-    expect(findings).toHaveBeenCalled();
+    expect(await screen.findByText('status_behind {"revision":"bbbbbbbbbbbb"}')).toBeTruthy();
+    expect(await screen.findAllByText('show_in_graph')).toHaveLength(1);
+    expect(screen.getAllByText('not_in_graph')).toHaveLength(1);
   });
 
   it("offers Pull requests only where project-git's pull-request is installed", async () => {

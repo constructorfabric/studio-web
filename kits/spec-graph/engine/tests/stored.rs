@@ -30,7 +30,9 @@ use spec_graph_engine::rules::{
     Decided, Dismissal, Origin, Outcome, Scope, Settings, check, graphs,
 };
 use spec_graph_engine::storage::{Batch, Direction, NewEdge, Row, Storage, StorageError};
-use spec_graph_engine::stored::{judgments, metrics, model_findings, still_true, stored_findings};
+use spec_graph_engine::stored::{
+    fingerprints, judgments, metrics, model_findings, still_true, stored_findings,
+};
 
 fn decided(ask: &Json) -> Decided {
     let mut out = Decided::default();
@@ -593,16 +595,23 @@ fn a_models_finding_holds_while_its_passages_do() {
         payload: payload(json!({"role": "at", "path": "a.md", "lines": lines, "quote": quote})),
     };
     now(storage.write(Batch {
-        nodes: ["moved", "gone", "seen", "bare"].map(finding).into(),
+        nodes: ["moved", "gone", "seen", "bare", "apart"]
+            .map(finding)
+            .into(),
         edges: vec![
             cite("moved", "1-2", "The limit is **10 MB**, no more"),
             cite("gone", "1", "The limit is 20 MB"),
             cite("seen", "1", "The limit"),
+            // over an empty line
+            cite("apart", "3-6", "no more.\n\n1. Per file\n2. Per day"),
         ],
         replace: None,
     }))
     .unwrap();
-    let repository = files(&[("a.md", "# Limits\n\n> The limit is `10 MB`,\n> no more.\n")]);
+    let repository = files(&[(
+        "a.md",
+        "# Limits\n\n> The limit is `10 MB`,\n> no more.\n\n1. Per file\n2. Per day\n",
+    )]);
     let found = now(model_findings(&storage)).unwrap();
     let (kept, figures) = still_true(
         found,
@@ -612,10 +621,14 @@ fn a_models_finding_holds_while_its_passages_do() {
     .unwrap();
     assert_eq!(
         json!(figures),
-        json!({"shown": 1, "stale": 1, "revision": ["0123456789ab"]})
+        json!({"shown": 2, "stale": 1, "revision": ["0123456789ab"]})
     );
-    assert_eq!(kept[0].0.as_deref(), Some("a.md"));
-    let shown = json!(kept[0].1);
+    assert_eq!(figures.outdated[0].1.id, "gone");
+    let stored = now(fingerprints(&storage)).unwrap();
+    assert_eq!((stored.len(), stored.contains("gone")), (5, true));
+    let moved = kept.iter().find(|(_, f)| f.id == "moved").unwrap();
+    assert_eq!(moved.0.as_deref(), Some("a.md"));
+    let shown = json!(moved.1);
     assert_eq!(
         (&shown["id"], &shown["gate"], &shown["judged_at"]),
         (&json!("moved"), &json!("advise"), &json!("0123456789ab"))

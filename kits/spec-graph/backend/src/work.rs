@@ -17,7 +17,7 @@ use spec_graph_engine::rules::{
 };
 use spec_graph_engine::storage::{Storage, StorageError};
 use spec_graph_engine::stored::{
-    InDocument, Judged, ModelFinding, judgments, model_findings, still_true,
+    InDocument, Judged, ModelFinding, fingerprints, judgments, model_findings, still_true,
 };
 use studio_kit_ports::project::SourceSnapshot;
 use tokio::sync::{Semaphore, SemaphorePermit};
@@ -81,6 +81,8 @@ impl Project {
 pub struct FromModels {
     judgments: Vec<Judgment>,
     findings: Vec<ModelFinding>,
+    /// The fingerprints of all the graph holds, the rules' too.
+    stored: HashSet<String>,
 }
 
 impl FromModels {
@@ -90,6 +92,7 @@ impl FromModels {
             Ok(Self {
                 judgments: judgments(graph).await?,
                 findings: model_findings(graph).await?,
+                stored: fingerprints(graph).await?,
             })
         };
         read.await.or_else(|e| match e {
@@ -141,13 +144,19 @@ pub async fn checked(
         let settings = project.in_force(&from_models.judgments);
         let found = check(&commit, &project.reading.scope, settings)?;
         let seen: HashSet<&str> = found.findings.iter().map(|f| &*f.fingerprint).collect();
-        let (mut kept, judged): (Vec<InDocument>, Judged) =
+        let (mut kept, mut judged): (Vec<InDocument>, Judged) =
             still_true(from_models.findings, &commit, &seen)?;
         let all = found.findings.len() + kept.len();
         let decided = &found.decided;
         let mut left_out: Vec<InDocument> = kept
             .extract_if(.., |(_, f)| decided.dismissed.contains_key(&f.id))
             .collect();
+        let mut outdated = std::mem::take(&mut judged.outdated);
+        outdated.retain(|(_, f)| !decided.dismissed.contains_key(&f.id));
+        judged.stale = outdated.len();
+        let new = seen.iter().filter(|id| !from_models.stored.contains(**id));
+        let mut new: Vec<&str> = new.copied().collect();
+        new.sort_unstable();
         let open = found.decided.open(&found.findings);
         let count = open.len() + kept.len();
         let shown = |f: &Finding| {
@@ -165,6 +174,8 @@ pub async fn checked(
             "blocking": count_blocking(open.iter().copied()),
             "documents": DocumentFindings::group(of_rules.chain(kept).map(marked)),
             "dismissed_documents": DocumentFindings::group(left_out.into_iter().map(marked)),
+            "outdated_documents": DocumentFindings::group(outdated.into_iter().map(marked)),
+            "not_in_graph": new,
             "config_errors": found.problems,
             "trace": found.trace,
             "judged": judged,

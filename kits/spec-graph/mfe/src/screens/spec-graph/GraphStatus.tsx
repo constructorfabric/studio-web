@@ -59,6 +59,8 @@ export const GraphStatus: React.FC<{
   projectId: string;
   /** The node count of the project's graph; null while unknown. */
   nodes: number | null;
+  /** The branch's commit, once the findings were read at it. */
+  head?: string;
   /** A run of this bar ended: read the graph again. */
   onChanged: () => void;
   /** The key the runs with a model ask on; the person's first when absent. */
@@ -72,7 +74,7 @@ export const GraphStatus: React.FC<{
   /** The rules' findings in force now, once read: the index counted those a judge has settled since. */
   byRules?: number;
   t: Text;
-}> = ({ projectId, nodes, onChanged, modelKey, keyPicker, compact = false, dismissed = 0, byRules, t }) => {
+}> = ({ projectId, nodes, head, onChanged, modelKey, keyPicker, compact = false, dismissed = 0, byRules, t }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const [runs, setRuns] = useState<Record<Job, Run[]>>({ index: [], prepare: [], contradictions: [], realization: [] });
   const [model, setModel] = useState(false);
@@ -260,6 +262,11 @@ export const GraphStatus: React.FC<{
         )}
         {built?.revision && (
           <span className={styles.muted}>{t('status_built', { revision: built.revision.slice(0, 12) })}</span>
+        )}
+        {built?.revision && head && head.slice(0, 12) !== built.revision.slice(0, 12) && (
+          <Badge variant="outline" title={t('status_behind_hint')}>
+            {t('status_behind', { revision: head.slice(0, 12) })}
+          </Badge>
         )}
         {!open && going && <span className={styles.going}>{runLine(going, t)}</span>}
         <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpened(!open)}>

@@ -11159,6 +11159,8 @@ response	POST /studio-spec-graph/v1/checks	dismissed	u32	always
 response	POST /studio-spec-graph/v1/checks	dismissed_documents	Vec<Value>	always
 response	POST /studio-spec-graph/v1/checks	documents	Vec<Value>	always
 response	POST /studio-spec-graph/v1/checks	judged	Value	optional
+response	POST /studio-spec-graph/v1/checks	not_in_graph	Vec<String>	always
+response	POST /studio-spec-graph/v1/checks	outdated_documents	Vec<Value>	always
 response	POST /studio-spec-graph/v1/checks	revision	String	always
 response	POST /studio-spec-graph/v1/findings/{}/decision	decision	Value	always
 response	POST /studio-spec-graph/v1/findings/{}/decision	label	Value	always

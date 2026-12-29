@@ -1,12 +1,10 @@
 {
   "title": "Spec graph",
   "no_project": "Open a project to see its spec findings.",
-  "view_now": "Now",
-  "view_stored": "Stored",
+  "view_findings": "Findings",
   "refresh": "Read again",
   "reading": "Reading…",
-  "now_hint": "Every deterministic finding at the project's branch: traceability, links and anchors, superseded decisions, the repository's own rules. These may gate a pull request. The judges' findings from the last run come too, as advice, while their passages are unchanged.",
-  "stored_hint": "What the project's runs stored in its graph: every deterministic finding at the indexed revision (an index replaces them, so a fixed one leaves), the contradictions the judge confirmed, with both passages, and the other judges' findings. A model's judgment is advisory until its rule is calibrated.",
+  "findings_hint": "What is wrong in the documents on the project's branch now. The rules read it anew: they may block a pull request. What a model found comes from its last run, as advice, while the passages it cites read the same.",
   "blocking_one": "{count} blocking",
   "blocking_many": "{count} blocking",
   "findings_one": "{count} finding",
@@ -257,8 +255,8 @@
   "quality_reset": "As built",
   "judged_at": "Judged at {revision}",
   "judged_at_hint": "A judge's finding from the project's last run, at that revision. Its passages are still in the documents word for word, so it is shown with the findings now; a model's judgment is advice.",
-  "judged_stale": "{count} judge findings out of date",
-  "judged_stale_hint": "Findings of the last judge run whose passages have changed since. Build the graph again with contradictions to judge them anew.",
+  "judged_stale": "{count} out of date",
+  "judged_stale_hint": "A model found these in the last run, and the passages have changed since. Run the checks with the model to have them judged anew.",
   "decided_in_repository": "Decided in the repository (.spec-quality): a commit takes it back.",
   "restore": "Restore",
   "undecide": "Take back",
@@ -365,5 +363,10 @@
   "filter_concepts": "concepts in several documents",
   "filter_concepts_hint": "Things two documents or more say something of, each linked to those documents",
   "filter_facts": "facts",
-  "filter_facts_hint": "What the documents state, each linked to where it is stated and, when drawn, to the concept it is about"
+  "filter_facts_hint": "What the documents state, each linked to where it is stated and, when drawn, to the concept it is about",
+  "outdated_title": "A model's findings out of date",
+  "not_in_graph": "Not in the graph yet",
+  "not_in_graph_hint": "The graph was built before this finding appeared. Run the checks to add it.",
+  "status_behind": "the branch is at {revision}: run the checks",
+  "status_behind_hint": "The graph was built on another commit of the branch. The findings of the rules below are of the branch as it is now; the graph shows them after the checks run."
 }

@@ -110,6 +110,10 @@ export interface SpecGraphCheck {
   documents: DocumentFindings[];
   /** The dismissed findings, each with its `decision`. */
   dismissed_documents?: DocumentFindings[];
+  /** The judges' stored findings whose passages have changed since: not among `documents`. */
+  outdated_documents?: DocumentFindings[];
+  /** The findings an index has not put in the graph yet, by id. */
+  not_in_graph?: string[];
   /** The judges' stored findings: how many still hold and are shown, how many are stale. */
   judged?: { shown: number; stale: number; revision?: string[] } | null;
 }
