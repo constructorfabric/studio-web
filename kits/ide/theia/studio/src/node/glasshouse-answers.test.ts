@@ -4,7 +4,8 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { VendorAnswerIndex, WITHHELD } from './glasshouse-answers';
+import { VendorAnswerIndex, WITHHELD, WITHHELD_TEXT } from './glasshouse-answers';
+import vectors = require('./safe-answers-vectors.json');
 
 const vendor = [
     'export function priceWithTax(amount: number, rate: number): number {',
@@ -204,7 +205,7 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
         it('says so when there is more code than it may hold, rather than checking part of it', () => {
             repository(path.join(root, 'shop'), { 'src/price.ts': vendor, 'src/loyalty.ts': company });
             expect(VendorAnswerIndex.forSession(root, { STUDIO_ANSWERS_MAX_FILES: '1' }).problems)
-                .toEqual([expect.stringContaining('more than 1 code files')]);
+                .toEqual([expect.stringContaining('more than 1 files')]);
             expect(VendorAnswerIndex.forSession(root, { STUDIO_ANSWERS_MAX_FILES: '2' }).problems).toEqual([]);
         });
 
@@ -589,6 +590,126 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
             expect(one).not.toBe(empty);
             commit(path.join(root, 'shop'), { 'src/loyalty.ts': company }, 'company code');
             expect(VendorAnswerIndex.fingerprint(root)).not.toBe(one);
+        });
+
+        const vendorDoc = vectors.vendor['docs/billing.md'];
+        const vendorSentence = 'A late payment is retried three times, two days apart, before the account is suspended and the account manager is told.';
+        const companySentence = 'The loyalty module gives returning customers a discount that grows by two percent for every year they have stayed.';
+
+        it("reads the vendor's documents at the import revision; a document the company added later is the company's", () => {
+            const imported = repository(path.join(root, 'shop'), { 'docs/billing.md': vendorDoc, 'src/price.ts': vendor });
+            commit(path.join(root, 'shop'), { 'docs/loyalty.md': `# Loyalty\n\n${companySentence}\n` }, 'company design');
+            const byRevision = VendorAnswerIndex.forSession(root, { STUDIO_VENDOR_REVISION: imported });
+            expect(byRevision.problems).toEqual([]);
+            expect(byRevision.filter(vendorSentence)).toMatchObject({ text: WITHHELD_TEXT, withheld: 1, files: ['shop/docs/billing.md'] });
+            expect(byRevision.filter(companySentence).withheld).toBe(0);
+            // No revision known: every tracked document counts as the vendor's, the company's too.
+            expect(VendorAnswerIndex.forSession(root, {}).filter(companySentence).withheld).toBe(1);
+        });
+
+        it('counts a document outside any repository as the vendor\'s', () => {
+            fs.writeFileSync(path.join(root, 'NOTES.md'), vendorDoc);
+            expect(VendorAnswerIndex.forSession(root, {}).filter(vendorSentence).withheld).toBe(1);
+        });
+
+        it('says so when there is more documentation than it may hold, on disk or at a revision', () => {
+            const imported = repository(path.join(root, 'shop'), { 'docs/billing.md': vendorDoc, 'docs/more.md': vendorDoc });
+            const limit = String(vendorDoc.length + 10);
+            for (const env of [{}, { STUDIO_VENDOR_REVISION: imported }]) {
+                expect(VendorAnswerIndex.forSession(root, { ...env, STUDIO_ANSWERS_MAX_DOC_BYTES: limit }).problems)
+                    .toEqual([expect.stringContaining('bytes of documentation')]);
+                expect(VendorAnswerIndex.forSession(root, { ...env, STUDIO_ANSWERS_MAX_DOC_BYTES: String(vendorDoc.length * 2) }).problems).toEqual([]);
+            }
+        });
+
+        it('still withholds a vendor sentence the agent copied into files of its own at the workspace root', () => {
+            const imported = repository(path.join(root, 'shop'), { 'docs/billing.md': vendorDoc });
+            for (const copy of ['a.md', 'b.md', 'c.md']) {
+                fs.writeFileSync(path.join(root, copy), `${vendorSentence}\n`);
+            }
+            for (const env of [{}, { STUDIO_VENDOR_REVISION: imported }]) {
+                expect(VendorAnswerIndex.forSession(root, env).filter(vendorSentence).withheld).toBe(1);
+            }
+        });
+
+        it('changes its fingerprint when a tracked document changes without a commit', () => {
+            repository(path.join(root, 'shop'), { 'docs/billing.md': vendorDoc });
+            const before = VendorAnswerIndex.fingerprint(root);
+            fs.appendFileSync(path.join(root, 'shop/docs/billing.md'), '\nA new paragraph of the vendor design.\n');
+            expect(VendorAnswerIndex.fingerprint(root)).not.toBe(before);
+        });
+    });
+
+    describe("the vendor's documents: no quote of a PRD, a design or a README leaves either", () => {
+        function documents(): VendorAnswerIndex {
+            const built = new VendorAnswerIndex();
+            for (const [name, text] of Object.entries(vectors.vendor)) {
+                built.add(name, text);
+            }
+            return built;
+        }
+
+        it('uses the markers the shared test vectors name', () => {
+            expect(vectors.markers).toEqual({ code: WITHHELD, text: WITHHELD_TEXT });
+        });
+
+        for (const case_ of vectors.cases as Array<{ name: string; answer: string; withheld: number; contains?: string[]; absent?: string[] }>) {
+            it(`shared vector: ${case_.name}`, () => {
+                const result = documents().filter(case_.answer);
+                expect(result.withheld).toBe(case_.withheld);
+                for (const text of case_.contains ?? []) {
+                    expect(result.text).toContain(text);
+                }
+                for (const text of case_.absent ?? []) {
+                    expect(result.text).not.toContain(text);
+                }
+                if (!case_.withheld) {
+                    expect(result.text).toBe(case_.answer);
+                }
+            });
+        }
+
+        it('keeps what an earlier index knew of a document, after the document is gone', () => {
+            const later = new VendorAnswerIndex();
+            later.add('src/price.ts', vendor);
+            later.keep(documents());
+            const quote = 'A late payment is retried three times, two days apart, before the account is suspended and the account manager is told.';
+            expect(later.filter(quote)).toMatchObject({ withheld: 1, files: ['docs/billing.md'] });
+            expect(later.filter('| Setting | Default | Meaning |').withheld).toBe(1);
+        });
+
+        it("lets through the vendor's template, a sentence in three or more of its documents, but not one in two", () => {
+            const template = 'This decision directly addresses the following requirements and design elements of the product.';
+            const shared = 'Payments that fail are retried on the second and the fourth day before the account is suspended.';
+            const built = new VendorAnswerIndex();
+            built.add('docs/adr/0001.md', `# One\n\n${template}\n\n${shared}\n`, true);
+            built.add('docs/adr/0002.md', `# Two\n\n${template}\n\n${shared}\n`, true);
+            // The same document at another snapshot is not a third document.
+            built.add('docs/adr/0002.md', `# Two\n\n${template}\n`, true);
+            expect(built.filter(template).withheld).toBe(1);
+            built.add('docs/adr/0003.md', `# Three\n\n${template}\n`, true);
+            expect(built.filter(template).withheld).toBe(0);
+            expect(built.filter(shared).withheld).toBe(1);
+            // A later index that keeps this one knows the template as such too.
+            const later = new VendorAnswerIndex();
+            later.keep(built);
+            expect(later.filter(template).withheld).toBe(0);
+            expect(later.filter(shared).withheld).toBe(1);
+        });
+
+        it('never takes copies on disk for a template: the agent could make them to let a vendor sentence out', () => {
+            const sentence = 'A late payment is retried three times, two days apart, before the account is suspended and the account manager is told.';
+            const onDisk = new VendorAnswerIndex();
+            onDisk.add('docs/billing.md', vectors.vendor['docs/billing.md'], true);
+            onDisk.add('copy-1.md', sentence);
+            onDisk.add('copy-2.md', sentence);
+            onDisk.add('copy-3.md', sentence);
+            expect(onDisk.filter(sentence).withheld).toBe(1);
+        });
+
+        it('leaves an answer as it was, line for line, when nothing in it is the vendor\'s', () => {
+            const answer = 'The billing flow, step by step:\n\n1. collect the invoices\n2. settle them\n\n> a note\n> on two lines';
+            expect(documents().filter(answer)).toMatchObject({ text: answer, withheld: 0 });
         });
     });
 });

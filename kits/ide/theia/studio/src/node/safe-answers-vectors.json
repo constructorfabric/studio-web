@@ -1,0 +1,95 @@
+{
+  "about": "Shared test vectors of the safe-answers rules: the vendor's files, answers, and what may leave of each. Every implementation of the rules runs them, so a rule changed in one fails the others' tests until it changes there too.",
+  "markers": {
+    "code": "[vendor code withheld: ask for a description instead]",
+    "text": "[vendor text withheld: ask for a summary instead]"
+  },
+  "vendor": {
+    "docs/billing.md": "# Billing service design\n\n## Getting started\n\nThe billing service settles every open invoice at the end of the month and\nsends the customer a single statement with the taxes broken down by region.\nA late payment is retried three times, two days apart, before the account is\nsuspended and the account manager is told.\n\n- Refunds are booked against the original invoice so that the statement of\n  the following month shows the correction next to the charge it reverses.\n\n| Setting | Default | Meaning |\n|---|---|---|\n| retry.count | 3 | how many times a failed payment is tried again |\n\n```ts\nexport const RETRY_DELAY_DAYS = settlementCalendar.daysBetween(attempts);\n```\n",
+    "src/price.ts": "export function priceWithTax(amount: number, rate: number): number {\n    const tax = Math.round(amount * rate * 100) / 100;\n    if (tax < 0) {\n        throw new Error(\"negative tax\");\n    }\n    return amount + tax;\n}"
+  },
+  "cases": [
+    {
+      "name": "a sentence quoted from a vendor document is withheld, the explanation around it kept",
+      "answer": "The design says: The billing service settles every open invoice at the end of the month and sends the customer a single statement with the taxes broken down by region. In short, one statement a month.",
+      "withheld": 1,
+      "contains": [
+        "[vendor text withheld: ask for a summary instead]",
+        "In short, one statement a month."
+      ],
+      "absent": [
+        "settles every open invoice"
+      ]
+    },
+    {
+      "name": "a quote wrapped differently from the document is still known",
+      "answer": "A late payment is retried three times,\ntwo days apart, before the account is suspended\nand the account manager is told.",
+      "withheld": 1,
+      "contains": [
+        "[vendor text withheld: ask for a summary instead]"
+      ],
+      "absent": [
+        "two days apart"
+      ]
+    },
+    {
+      "name": "a summary in the agent's own words passes",
+      "answer": "Invoices are settled monthly into one statement per customer, with tax split by region; failed payments are retried a few times before suspension.",
+      "withheld": 0
+    },
+    {
+      "name": "one run of eight words in common is not a quote",
+      "answer": "Our module also sends the customer a single statement with the company logo on top.",
+      "withheld": 0
+    },
+    {
+      "name": "a list item quoted from a vendor document is withheld and keeps its marker",
+      "answer": "* Refunds are booked against the original invoice so that the statement of the following month shows the correction next to the charge it reverses.",
+      "withheld": 1,
+      "contains": [
+        "* [vendor text withheld: ask for a summary instead]"
+      ]
+    },
+    {
+      "name": "a vendor heading is withheld; a common short one passes",
+      "answer": "# Billing service design\n\n## Getting started\n\nIt is about billing.",
+      "withheld": 1,
+      "contains": [
+        "# [vendor text withheld: ask for a summary instead]",
+        "## Getting started",
+        "It is about billing."
+      ]
+    },
+    {
+      "name": "a vendor table row is withheld, case and spacing aside",
+      "answer": "| Setting | Default | Meaning |\n|---|---|---|\n|  RETRY.COUNT | 3 | How many times a failed payment is tried again |",
+      "withheld": 2,
+      "absent": [
+        "tried again",
+        "Setting"
+      ]
+    },
+    {
+      "name": "a code line from a vendor document's code block is code",
+      "answer": "It is set by `export const RETRY_DELAY_DAYS = settlementCalendar.daysBetween(attempts);` at start.",
+      "withheld": 1,
+      "contains": [
+        "`[vendor code withheld: ask for a description instead]`"
+      ]
+    },
+    {
+      "name": "a vendor code line passes neither as a list item, nor in a quote, nor with a line number",
+      "answer": "- const tax = Math.round(amount * rate * 100) / 100;\n> throw new Error(\"negative tax\");\nL12: return amount + tax;\n`if (tax < 0) {` and more",
+      "withheld": 4,
+      "absent": [
+        "Math.round",
+        "negative tax"
+      ]
+    },
+    {
+      "name": "the company's own text passes",
+      "answer": "The loyalty module gives returning customers a discount that grows by two percent for every year they have stayed with the shop.",
+      "withheld": 0
+    }
+  ]
+}
