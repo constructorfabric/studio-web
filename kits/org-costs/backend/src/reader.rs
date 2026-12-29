@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 pub use super::costs::{Fact, FactKind, GroupBy, Report};
 use super::prices::PriceList;
-use super::service::{Refusal, SESSIONS_PRICED, UsageService, VIEW_PRIVILEGE, facts_of};
+use super::service::{Refusal, SESSIONS_PRICED, UsageService, VIEW_PRIVILEGE, facts_over};
 
 /// How many tenants are asked at once, as the Costs report does.
 const PARALLEL_TENANTS: usize = 8;
@@ -172,16 +172,13 @@ impl OrganizationUsage for UsageReader {
                 // The place as the caller acting there: the core's proof,
                 // once for every period.
                 let reached = studio_kit_ports::reach::reach(&hub, ctx, place.id).await?;
-                futures_util::future::try_join_all(periods.iter().map(|&(from, to)| {
-                    facts_of(
-                        collector.as_ref(),
-                        reached.acting(),
-                        place.id,
-                        from,
-                        to,
-                        &SESSIONS_PRICED,
-                    )
-                }))
+                facts_over(
+                    collector.as_ref(),
+                    reached.acting(),
+                    place.id,
+                    periods,
+                    &SESSIONS_PRICED,
+                )
                 .await
                 .map_err(|e| anyhow::anyhow!("usage of {} cannot be read: {e}", place.label))
             }
