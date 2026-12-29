@@ -527,12 +527,23 @@ words passes it. The session's own answers filter, which knows the vendor's
 lines, is what holds for `ide_agent_ask` (ADR-0094 D6); there the IDE also
 refuses `sandbox: workspace-write` from an outside caller.
 
+Each answer the check sees is recorded in the organization's audit before it
+leaves (`mcp.answer_checked`, ADR-0092): the tool, the project or workspace the
+call named, the mode, whether the answer was `sent` as it was, `cut`, or
+`counted` (under `count`), how many lines of code, secrets and trace lines were
+taken out or would have been, and the answer's length. Never the answer. An
+answer with nothing taken out is recorded too. Where the edition guarantees the
+audit and the event cannot be kept, the answer is not given: the tool answers
+`AUDIT_UNAVAILABLE` as an error. The tool has run by then, so a change it made
+stands, and calling it again could make the change twice.
+
 ## 4. When something is wrong
 
 | What you see | Why |
 | --- | --- |
 | `401` when connecting | the token expired or is not sent; check the variable the config reads |
 | a tool answers `Studio answered 403: …` | you may not do that in the portal either |
+| a tool answers `AUDIT_UNAVAILABLE: …` (glasshouse) | the audit could not record the answer, so it was not given; the tool did run, so a change it made (a build started, a file written) stands: check with a read tool whether it took effect before calling a tool that changes something again, and tell an administrator if it goes on |
 | `Studio answered 503: … is not part of this deployment` | the gear the tool needs is not running here |
 | a tool answers `KIT_NOT_INSTALLED (kit …)` | the tool comes with that kit, which does not apply to the project or organization the call names; install the kit, or ask an administrator to |
 | `spec_check` fails with `upstream not configured` | the spec-quality service has no key on this deployment |
