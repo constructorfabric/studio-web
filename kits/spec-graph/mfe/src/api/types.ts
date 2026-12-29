@@ -284,7 +284,6 @@ export interface JudgedEdge {
   lines?: string;
   quote?: string;
   realized?: string;
-  built?: string;
   by?: { method?: string; model?: string; at?: string };
 }
 

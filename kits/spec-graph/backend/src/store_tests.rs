@@ -127,8 +127,14 @@ async fn runs_wait_in_line_and_end_once() {
         .await
         .unwrap();
     assert_eq!((same.id, new), (first.id, false));
-    let (second, _) = store.add_run(project, job("status", None)).await.unwrap();
-    let (_, new) = store.add_run(project, job("status", None)).await.unwrap();
+    let (second, _) = store
+        .add_run(project, job("realization", None))
+        .await
+        .unwrap();
+    let (_, new) = store
+        .add_run(project, job("realization", None))
+        .await
+        .unwrap();
     assert!(new, "without a key each is a run of its own");
     let going = store.going(project).await.unwrap();
     assert_eq!((going[0].id, going[1].id), (first.id, second.id));

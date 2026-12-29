@@ -66,7 +66,6 @@ export function findingsOn(key: string, neighbors: Neighbors | null, stored: Doc
 /** The edges that say what a node means, drawn first and stronger; the rest are structure. */
 export const MEANING = [
   'judged_realizes',
-  'judged_built',
   'defines',
   'realizes',
   'addresses',

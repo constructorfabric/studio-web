@@ -199,7 +199,7 @@ fn in_design(
 }
 
 /// The designs that name a requirement, with the lines.
-pub(super) fn named_in_designs(g: &Ground<'_>, requirement: &str) -> Vec<Source> {
+fn named_in_designs(g: &Ground<'_>, requirement: &str) -> Vec<Source> {
     let named = g.into(requirement, "references").iter();
     let named = named.filter(|e| g.field(&e.src, "doc_kind") == "DESIGN");
     named

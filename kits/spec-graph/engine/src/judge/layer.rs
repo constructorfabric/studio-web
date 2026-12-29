@@ -8,7 +8,6 @@ use sha1::{Digest, Sha1};
 use super::facts::{self, EXTRACTION, Fact};
 use super::pairs::folded;
 use super::realization::{self, Realized};
-use super::status::{self, Statuses};
 use super::{JobError, Model, Texts, step};
 use crate::graph::{Edge, GraphView, Node, number, text};
 use crate::index::{Sections, provenance, replace, run_of};
@@ -246,34 +245,6 @@ pub async fn keep_realization<S: Storage>(
     }
     let left = found.unanswered().into_iter().collect();
     conclude(storage, "judged_realizes", edges, graph, &left).await
-}
-
-/// The same for what is built ([`super::status`]).
-///
-/// # Errors
-/// The storage's.
-pub async fn keep_status<S: Storage>(
-    storage: &S,
-    found: &Statuses,
-    graph: &GraphView,
-    revision: &str,
-    at: &str,
-) -> Result<(), StorageError> {
-    let edges = found.found.iter().map(|s| {
-        let says = json!({
-            "built": s.built.word(), "done": s.done, "quote": s.quote, "tier": s.model,
-            "prompt": status::VERSION, "revision": revision, "path": s.path,
-            "lines": s.lines.join(","),
-            "provenance": provenance(at, "llm-judge:status", Some(&s.model)),
-        });
-        let design = format!("doc:{}", s.path);
-        conclusion("judged_built", &s.requirement, &design, &says, at)
-    });
-    let edges: Vec<NewEdge> = edges.collect();
-    let answered: HashSet<&str> = found.found.iter().map(|s| s.requirement.as_str()).collect();
-    let asked = found.asked.iter().map(String::as_str);
-    let left = asked.filter(|r| !answered.contains(r)).collect();
-    conclude(storage, "judged_built", edges, graph, &left).await
 }
 
 fn conclusion(kind: &str, src: &str, dst: &str, says: &Value, at: &str) -> NewEdge {

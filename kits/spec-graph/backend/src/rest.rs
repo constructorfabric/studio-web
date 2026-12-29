@@ -475,7 +475,7 @@ pub struct SpecGraphReviewDto {
 #[toolkit_macros::api_dto(request)]
 pub struct SpecGraphRunRequest {
     /// `index`, `prepare` (the facts and embeddings a model review reads, made ahead),
-    /// `contradictions`, `realization` or `status`.
+    /// `contradictions` or `realization`.
     pub job: String,
     /// The job's options: `facts` (index; `false` asks no model), `cap`
     /// (contradictions; the pairs judged at most: 150 when absent, up to 2000).
@@ -842,9 +842,6 @@ async fn ask(
     project: &Project,
     (job, params, key): (Job, Value, Option<&str>),
 ) -> ApiResult<Value> {
-    if let Some(why) = job.refused(&project.reading.scope) {
-        return Err(invalid("job", why));
-    }
     let providers = st.hub.get::<dyn ModelProviders>();
     let providers =
         providers.map_err(|_| unavailable("no model provider is part of this deployment"))?;
@@ -882,7 +879,7 @@ async fn start_run(
 ) -> ApiResult<JsonBody<SpecGraphRunDto>> {
     let project_id = reach(&st, &ctx, &q.project_id).await?;
     let job = Job::named(&req.job).ok_or_else(|| {
-        let known = "index, prepare, contradictions, realization or status";
+        let known = "index, prepare, contradictions or realization";
         invalid("job", known)
     })?;
     let project = st.project(project_id).await?;
@@ -1542,7 +1539,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
          project's graph (`params.facts: false` for the structure only, without a model), `prepare` makes the \
          facts and embeddings a review with the model reads, ahead of the first one (minutes and \
          model cost once; the reviews after it take a minute), `contradictions` judges \
-         the corpus (`params.cap`), `realization` and `status` run those judges. Minutes, and \
+         the corpus (`params.cap`), `realization` asks which requirements the design answers in prose. Minutes, and \
          model cost for all but a structure index: those ask as the caller, on the key `key` names \
          (an id of GET /studio-llm/v1/keys), else the first of theirs, and go one after another. The same Idempotency-Key header answers the \
          same run. Follow it with GET /studio-spec-graph/v1/runs/{run_id}.",
@@ -1991,7 +1988,7 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
     .summary("A project's spec quality in numbers")
     .description(
         "Findings per rule and gate, p1 requirements realized in the markup and with the judges' \
-         verdicts, the build-status verdicts, and the share of conflicting pairs whose sections do \
+         verdicts, and the share of conflicting pairs whose sections do \
          not link to each other, from the project's graph.",
     )
     .tag("StudioSpecGraph")

@@ -11,10 +11,9 @@ use common::{Files, files};
 use serde_json::{Value, json};
 use spec_graph_engine::index::index;
 use spec_graph_engine::judge::contradictions::contradictions;
-use spec_graph_engine::judge::layer::{index_facts, keep_realization, keep_status};
+use spec_graph_engine::judge::layer::{index_facts, keep_realization};
 use spec_graph_engine::judge::realization::realization;
 use spec_graph_engine::judge::review::{Change, changed_lines, review};
-use spec_graph_engine::judge::status::{Built, status};
 use spec_graph_engine::judge::{JobError, Model, NoReply, Question, Reply, Stop, Vectors};
 use spec_graph_engine::rules::{Check, Gate, Scope, Settings, check, compare, graphs};
 use spec_graph_engine::storage::Storage;
@@ -76,7 +75,6 @@ enum Job {
     Judge,
     Refute,
     Realize,
-    Status,
     Ask,
     Suggest,
 }
@@ -89,8 +87,6 @@ fn job(q: &Question) -> Job {
         Job::Judge
     } else if starts("An automatic judge decided") {
         Job::Refute
-    } else if starts("You read build-status notes") {
-        Job::Status
     } else if starts("You review a software specification for one kind") {
         Job::Ask
     } else if starts("Two passages of a software specification contradict") {
@@ -390,47 +386,6 @@ fn what_the_design_answers_in_words_is_settled_and_kept() {
     let unknown = json!({"realized": "yes", "design_elements": ["made-up"], "quote": quote});
     let (_, judgments, _) = run(unknown, "2026-12-23T11:00:00Z");
     assert_eq!((judgments.len(), judgments[0].realized), (1, false));
-}
-
-#[test]
-fn what_is_built_is_told_by_a_note_of_the_design() {
-    let docs = files(&[
-        (
-            "gears/g/docs/PRD.md",
-            "# PRD\n#### Labels\n- [x] `p1` - **ID**: `cpt-cf-g-fr-labels`\n\nNodes MUST have labels.\n",
-        ),
-        (
-            "gears/g/docs/DESIGN.md",
-            "# DESIGN\n## Labels\n- [x] `cpt-cf-g-fr-labels`: a label table.\n\n**Status: specified, not \
-             built.** No tables exist.\n",
-        ),
-    ]);
-    let scope = Scope::Gears(vec!["gears/g".to_owned()]);
-    let check = check(&docs, &scope, Settings::default()).unwrap();
-    let told = |quote: &'static str| {
-        let m = Scripted::new(move |_| Some(json!({"built": "no", "quote": quote})));
-        now(status(&m, &docs, &scope, &check)).unwrap()
-    };
-    let found = told("**Status: specified, not built.**");
-    assert_eq!(found.found.len(), 1);
-    assert_eq!(
-        (found.found[0].built, found.found[0].done),
-        (Built::No, true)
-    );
-    let storage = Memory::default();
-    now(keep_status(
-        &storage,
-        &found,
-        &check.graph,
-        "abc",
-        "2026-12-23T09:00:00Z",
-    ))
-    .unwrap();
-    let kept: BTreeMap<_, _> = storage.tables().links.clone();
-    assert_eq!(kept.len(), 1);
-    // words that say nothing of what is built prove nothing
-    let found = told("a label table for nodes");
-    assert_eq!((found.found.len(), found.asked.len()), (0, 1));
 }
 
 #[test]

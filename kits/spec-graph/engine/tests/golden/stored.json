@@ -700,7 +700,7 @@
       "truncated": false
      },
      "doc:gears/pay/docs/DESIGN.md": {
-      "in": {"finding_cites": ["finding:linked:1"], "judged_built": ["cpt-cf-pay-fr-refund", "cpt-cf-pay-fr-take"]},
+      "in": {"finding_cites": ["finding:linked:1"]},
       "judged": [
        {
         "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:contradiction.value", "model": "some-model"},
@@ -710,28 +710,6 @@
         "path": "gears/pay/docs/DESIGN.md",
         "quote": "so it says",
         "role": "side_a",
-        "to": "doc:gears/pay/docs/DESIGN.md"
-       },
-       {
-        "built": "no",
-        "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_built", "model": "some-model"},
-        "done": false,
-        "edge": "judged_built",
-        "from": "cpt-cf-pay-fr-refund",
-        "lines": "10",
-        "path": "gears/pay/docs/DESIGN.md",
-        "quote": "",
-        "to": "doc:gears/pay/docs/DESIGN.md"
-       },
-       {
-        "built": "partial",
-        "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_built", "model": "some-model"},
-        "done": true,
-        "edge": "judged_built",
-        "from": "cpt-cf-pay-fr-take",
-        "lines": "9",
-        "path": "gears/pay/docs/DESIGN.md",
-        "quote": "half of it",
         "to": "doc:gears/pay/docs/DESIGN.md"
        }
       ],
@@ -842,7 +820,7 @@
      },
      "gears": ["p/rules", "pay"],
      "repo": "p",
-     "requirements_p1": {"build_status_by_judge": {"no": 1, "partial": 1}, "count": 7, "realized_in_markup": 3, "realized_with_judge": 3, "share_in_markup": 0.43, "share_with_judge": 0.43}
+     "requirements_p1": {"count": 7, "realized_in_markup": 3, "realized_with_judge": 3, "share_in_markup": 0.43, "share_with_judge": 0.43}
     },
     "neighbors": {
      "code:gears/pay/src/lib.rs": {
@@ -943,17 +921,6 @@
       },
       "judged": [
        {
-        "built": "no",
-        "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_built", "model": "some-model"},
-        "done": false,
-        "edge": "judged_built",
-        "from": "cpt-cf-pay-fr-refund",
-        "lines": "10",
-        "path": "gears/pay/docs/DESIGN.md",
-        "quote": "",
-        "to": "doc:gears/pay/docs/DESIGN.md"
-       },
-       {
         "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_realizes", "model": "some-model"},
         "edge": "judged_realizes",
         "from": "cpt-cf-pay-component-till",
@@ -965,7 +932,7 @@
        }
       ],
       "key": "cpt-cf-pay-fr-refund",
-      "out": {"defined_in": ["sec:gears/pay/docs/PRD.md#refund-a-payment"], "judged_built": ["doc:gears/pay/docs/DESIGN.md"]},
+      "out": {"defined_in": ["sec:gears/pay/docs/PRD.md#refund-a-payment"]},
       "truncated": false
      },
      "cpt-cf-pay-fr-take": {
@@ -975,25 +942,13 @@
        "realizes": ["cpt-cf-pay-component-till"],
        "references": ["doc:gears/pay/docs/ADR/0004-gone.md", "doc:gears/pay/docs/DESIGN.md"]
       },
-      "judged": [
-       {
-        "built": "partial",
-        "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_built", "model": "some-model"},
-        "done": true,
-        "edge": "judged_built",
-        "from": "cpt-cf-pay-fr-take",
-        "lines": "9",
-        "path": "gears/pay/docs/DESIGN.md",
-        "quote": "half of it",
-        "to": "doc:gears/pay/docs/DESIGN.md"
-       }
-      ],
+      "judged": [],
       "key": "cpt-cf-pay-fr-take",
-      "out": {"defined_in": ["sec:gears/pay/docs/PRD.md#take-a-payment"], "judged_built": ["doc:gears/pay/docs/DESIGN.md"]},
+      "out": {"defined_in": ["sec:gears/pay/docs/PRD.md#take-a-payment"]},
       "truncated": false
      },
      "doc:gears/pay/docs/DESIGN.md": {
-      "in": {"finding_cites": ["finding:linked:1"], "judged_built": ["cpt-cf-pay-fr-refund", "cpt-cf-pay-fr-take"]},
+      "in": {"finding_cites": ["finding:linked:1"]},
       "judged": [
        {
         "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:contradiction.value", "model": "some-model"},
@@ -1003,28 +958,6 @@
         "path": "gears/pay/docs/DESIGN.md",
         "quote": "so it says",
         "role": "side_a",
-        "to": "doc:gears/pay/docs/DESIGN.md"
-       },
-       {
-        "built": "no",
-        "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_built", "model": "some-model"},
-        "done": false,
-        "edge": "judged_built",
-        "from": "cpt-cf-pay-fr-refund",
-        "lines": "10",
-        "path": "gears/pay/docs/DESIGN.md",
-        "quote": "",
-        "to": "doc:gears/pay/docs/DESIGN.md"
-       },
-       {
-        "built": "partial",
-        "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_built", "model": "some-model"},
-        "done": true,
-        "edge": "judged_built",
-        "from": "cpt-cf-pay-fr-take",
-        "lines": "9",
-        "path": "gears/pay/docs/DESIGN.md",
-        "quote": "half of it",
         "to": "doc:gears/pay/docs/DESIGN.md"
        },
        {
@@ -1267,12 +1200,6 @@
        "to": ["code_file"]
       },
       "involves": {"description": "The requirement names the actor.", "from": ["requirement"], "kind": "static (from the documents)", "to": ["actor"]},
-      "judged_built": {
-       "description": "The build-status judge read DESIGN's status notes for the requirement: its design response is built, partly built or only specified.",
-       "from": ["requirement"],
-       "kind": "analysis (a judge's conclusion, with provenance)",
-       "to": ["document"]
-      },
       "judged_realizes": {
        "description": "An LLM judge (verified quote, consensus) found that the design element realizes the requirement, where no deterministic `realizes` edge says so.",
        "from": ["design_element", "section", "document"],
@@ -1354,8 +1281,6 @@
       {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-print", "type": "has_step"},
       {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-read", "type": "has_step"},
       {"from": "cpt-cf-pay-flow-take#inst-read", "kind": "static", "to": "code:gears/pay/src/lib.rs", "type": "implemented_by"},
-      {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-      {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
       {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-adr-price", "type": "defines"},
       {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
       {"from": "doc:gears/pay/docs/ADR/0002-price-again.md", "kind": "static", "to": "cpt-cf-pay-adr-price-again", "type": "defines"},
@@ -1568,8 +1493,6 @@
       "edges": [
        {"from": "finding:ea1cf2d52c1a8f8a:20261223T100000Z", "kind": "analysis", "to": "sec:gears/pay/docs/DESIGN.md#snake_case-names", "type": "finding_cites"},
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "finding_cites"},
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
        {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "addresses"},
@@ -1640,8 +1563,6 @@
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "finding_cites"},
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
        {"from": "finding:same:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
        {"from": "cpt-cf-pay-adr-price", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "addresses"},
@@ -1690,29 +1611,27 @@
       "key": "cpt-cf-pay-fr-refund",
       "nodes": [
        {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "cpt-cf-pay-component-till", "line": 17, "name": "snake_case names", "path": "gears/pay/docs/DESIGN.md", "type": "design_element"},
        {"key": "cpt-cf-pay-adr-price", "line": 9, "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "decision"},
        {"key": "sec:gears/pay/docs/PRD.md#refund-a-payment", "line": 9, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "doc:gears/pay/docs/PRD.md", "name": "Pay", "path": "gears/pay/docs/PRD.md", "type": "document"},
        {"key": "doc:gears/pay/docs/ADR/0001-price.md", "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "document"},
-       {"key": "finding:linked:1", "name": "contradiction.value: linked", "type": "finding"},
-       {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "sec:gears/pay/docs/DESIGN.md#design-of-gear-name", "line": 1, "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
-       {"key": "sec:gears/pay/docs/DESIGN.md#drivers", "line": 6, "name": "Drivers", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
+       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "sec:gears/pay/docs/DESIGN.md#snake_case-names", "line": 15, "name": "snake_case names", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
-       {"key": "cpt-cf-elsewhere-fr-thing", "name": null, "type": "phantom_node"},
-       {"key": "cpt-cf-pay-fr-notify", "line": 45, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-nowhere", "name": null, "type": "phantom_node"},
        {"key": "cpt-cf-pay-adr-gone", "line": 7, "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "decision"},
+       {"key": "cpt-cf-elsewhere-fr-thing", "name": null, "type": "phantom_node"},
+       {"key": "cpt-cf-pay-fr-nowhere", "name": null, "type": "phantom_node"},
+       {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "doc:gears/pay/docs/ADR/0004-gone.md", "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "document"},
        {"key": "sec:gears/pay/docs/ADR/0001-price.md#adr-0001-price", "line": 5, "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "section"},
        {"key": "finding:1665b42a8002565b:20261223T100000Z", "name": "shop.done-unrealized: cpt-cf-pay-fr-refund", "type": "finding"},
        {"key": "finding:both:1", "name": "contradiction.value: both", "type": "finding"},
+       {"key": "finding:linked:1", "name": "contradiction.value: linked", "type": "finding"},
        {"key": "finding:same:1", "name": "contradiction.decision: same", "type": "finding"},
        {"key": "cpt-cf-pay-fr-export", "line": 23, "name": "Export (deferred)", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-fr-import", "line": 29, "name": "Import (superseded)", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-notify", "line": 45, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-nfr-audit", "line": 35, "name": "Audit", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "sec:gears/pay/docs/PRD.md#audit-again", "line": 39, "name": "Audit again", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#audit", "line": 33, "name": "Audit", "path": "gears/pay/docs/PRD.md", "type": "section"},
@@ -1722,11 +1641,13 @@
        {"key": "sec:gears/pay/docs/PRD.md#pay", "line": 1, "name": "Pay", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#report", "line": 15, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#take-a-payment", "line": 3, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
+       {"key": "sec:gears/pay/docs/DESIGN.md#design-of-gear-name", "line": 1, "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
        {"key": "finding:both:2", "name": "contradiction.value: both", "type": "finding"},
        {"key": "finding:dd6bc9f44de99b05:20261223T100000Z", "name": "status.frontmatter-vs-text: gears/pay/docs/ADR/0001-price.md", "type": "finding"},
        {"key": "finding:de0c78cb70b2661e:20261223T100000Z", "name": "decision.status-superseded: gears/pay/docs/ADR/0001-price.md", "type": "finding"},
        {"key": "sec:gears/pay/docs/ADR/0002-price-again.md#adr-0002-price-again", "line": 5, "name": "ADR-0002: Price again", "path": "gears/pay/docs/ADR/0002-price-again.md", "type": "section"},
-       {"key": "doc:gears/pay/docs/ADR/0002-price-again.md", "name": "ADR-0002: Price again", "path": "gears/pay/docs/ADR/0002-price-again.md", "type": "document"}
+       {"key": "doc:gears/pay/docs/ADR/0002-price-again.md", "name": "ADR-0002: Price again", "path": "gears/pay/docs/ADR/0002-price-again.md", "type": "document"},
+       {"key": "sec:gears/pay/docs/DESIGN.md#drivers", "line": 6, "name": "Drivers", "path": "gears/pay/docs/DESIGN.md", "type": "section"}
       ],
       "truncated": false
      },
@@ -1738,8 +1659,6 @@
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "finding_cites"},
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
        {"from": "finding:same:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
        {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "addresses"},
@@ -1787,28 +1706,23 @@
       "key": "cpt-cf-pay-fr-take",
       "nodes": [
        {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "cpt-cf-pay-adr-gone", "line": 7, "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "decision"},
        {"key": "sec:gears/pay/docs/PRD.md#take-a-payment", "line": 3, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "doc:gears/pay/docs/PRD.md", "name": "Pay", "path": "gears/pay/docs/PRD.md", "type": "document"},
        {"key": "cpt-cf-pay-component-till", "line": 17, "name": "snake_case names", "path": "gears/pay/docs/DESIGN.md", "type": "design_element"},
        {"key": "doc:gears/pay/docs/ADR/0004-gone.md", "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "document"},
-       {"key": "finding:linked:1", "name": "contradiction.value: linked", "type": "finding"},
-       {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "sec:gears/pay/docs/DESIGN.md#design-of-gear-name", "line": 1, "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
-       {"key": "sec:gears/pay/docs/DESIGN.md#drivers", "line": 6, "name": "Drivers", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
-       {"key": "sec:gears/pay/docs/DESIGN.md#snake_case-names", "line": 15, "name": "snake_case names", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
-       {"key": "cpt-cf-elsewhere-fr-thing", "name": null, "type": "phantom_node"},
-       {"key": "cpt-cf-pay-fr-notify", "line": 45, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-nowhere", "name": null, "type": "phantom_node"},
+       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "cpt-cf-pay-nfr-audit", "line": 35, "name": "Audit", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "sec:gears/pay/docs/ADR/0004-gone.md#adr-0004-gone", "line": 5, "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "section"},
        {"key": "finding:713f2d23390ed39d:20261223T100000Z", "name": "status.done-consistency: gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-take", "type": "finding"},
        {"key": "finding:both:1", "name": "contradiction.value: both", "type": "finding"},
+       {"key": "finding:linked:1", "name": "contradiction.value: linked", "type": "finding"},
        {"key": "finding:same:1", "name": "contradiction.decision: same", "type": "finding"},
        {"key": "cpt-cf-pay-fr-export", "line": 23, "name": "Export (deferred)", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-fr-import", "line": 29, "name": "Import (superseded)", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-notify", "line": 45, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "sec:gears/pay/docs/PRD.md#audit-again", "line": 39, "name": "Audit again", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#audit", "line": 33, "name": "Audit", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#export-deferred", "line": 21, "name": "Export (deferred)", "path": "gears/pay/docs/PRD.md", "type": "section"},
@@ -1816,7 +1730,12 @@
        {"key": "sec:gears/pay/docs/PRD.md#notify", "line": 43, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#pay", "line": 1, "name": "Pay", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#refund-a-payment", "line": 9, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
-       {"key": "sec:gears/pay/docs/PRD.md#report", "line": 15, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "section"}
+       {"key": "sec:gears/pay/docs/PRD.md#report", "line": 15, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "section"},
+       {"key": "sec:gears/pay/docs/DESIGN.md#design-of-gear-name", "line": 1, "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
+       {"key": "sec:gears/pay/docs/DESIGN.md#snake_case-names", "line": 15, "name": "snake_case names", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
+       {"key": "cpt-cf-elsewhere-fr-thing", "name": null, "type": "phantom_node"},
+       {"key": "cpt-cf-pay-fr-nowhere", "name": null, "type": "phantom_node"},
+       {"key": "sec:gears/pay/docs/DESIGN.md#drivers", "line": 6, "name": "Drivers", "path": "gears/pay/docs/DESIGN.md", "type": "section"}
       ],
       "truncated": false
      },
@@ -1831,8 +1750,6 @@
        {"from": "finding:ea1cf2d52c1a8f8a:20261223T100000Z", "kind": "analysis", "to": "sec:gears/pay/docs/DESIGN.md#snake_case-names", "type": "finding_cites"},
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "finding_cites"},
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
        {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "addresses"},
@@ -1873,8 +1790,6 @@
       "nodes": [
        {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "finding:linked:1", "name": "contradiction.value: linked", "type": "finding"},
-       {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-component-till", "line": 17, "name": "snake_case names", "path": "gears/pay/docs/DESIGN.md", "type": "design_element"},
        {"key": "sec:gears/pay/docs/DESIGN.md#design-of-gear-name", "line": 1, "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
@@ -1883,25 +1798,27 @@
        {"key": "cpt-cf-elsewhere-fr-thing", "name": null, "type": "phantom_node"},
        {"key": "cpt-cf-pay-fr-notify", "line": 45, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-fr-nowhere", "name": null, "type": "phantom_node"},
+       {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "doc:gears/pay/docs/PRD.md", "name": "Pay", "path": "gears/pay/docs/PRD.md", "type": "document"},
-       {"key": "cpt-cf-pay-adr-price", "line": 9, "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "decision"},
-       {"key": "sec:gears/pay/docs/PRD.md#refund-a-payment", "line": 9, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
-       {"key": "doc:gears/pay/docs/ADR/0001-price.md", "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "document"},
-       {"key": "cpt-cf-pay-adr-gone", "line": 7, "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "decision"},
-       {"key": "sec:gears/pay/docs/PRD.md#take-a-payment", "line": 3, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
-       {"key": "doc:gears/pay/docs/ADR/0004-gone.md", "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "document"},
        {"key": "sec:gears/pay/docs/PRD.md#report", "line": 15, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "section"},
+       {"key": "cpt-cf-pay-adr-gone", "line": 7, "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "decision"},
+       {"key": "doc:gears/pay/docs/ADR/0004-gone.md", "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "document"},
        {"key": "finding:1e24bcd28a9a1094:20261223T100000Z", "name": "anchor.resolves: gears/pay/docs/DESIGN.md:4 -> #snakecase-names", "type": "finding"},
        {"key": "finding:753023dcd259c21e:20261223T100000Z", "name": "anchor.resolves: gears/pay/docs/DESIGN.md:3 -> ./PRD.md#audit_trail", "type": "finding"},
        {"key": "finding:7e68fc2a68de8f5f:20261223T100000Z", "name": "anchor.resolves: gears/pay/docs/DESIGN.md:4 -> ./PRD.md#refunding", "type": "finding"},
        {"key": "finding:b6e8c5a043428696:20261223T100000Z", "name": "link.resolves: gears/pay/docs/DESIGN.md:3 -> ./LOST.md", "type": "finding"},
+       {"key": "doc:gears/pay/docs/ADR/0001-price.md", "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "document"},
        {"key": "doc:gears/pay/docs/LOST.md", "name": null, "path": "gears/pay/docs/LOST.md", "type": "phantom_node"},
        {"key": "sec:gears/pay/docs/DESIGN.md#snakecase-names", "name": null, "path": "gears/pay/docs/DESIGN.md", "type": "phantom_node"},
        {"key": "sec:gears/pay/docs/PRD.md#audit_trail", "name": null, "path": "gears/pay/docs/PRD.md", "type": "phantom_node"},
        {"key": "sec:gears/pay/docs/PRD.md#refunding", "name": null, "path": "gears/pay/docs/PRD.md", "type": "phantom_node"},
        {"key": "finding:713f2d23390ed39d:20261223T100000Z", "name": "status.done-consistency: gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-take", "type": "finding"},
        {"key": "finding:ea1cf2d52c1a8f8a:20261223T100000Z", "name": "reference.defined: gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-nowhere", "type": "finding"},
-       {"key": "sec:gears/pay/docs/PRD.md#notify", "line": 43, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "section"}
+       {"key": "sec:gears/pay/docs/PRD.md#notify", "line": 43, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "section"},
+       {"key": "cpt-cf-pay-adr-price", "line": 9, "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "decision"},
+       {"key": "sec:gears/pay/docs/PRD.md#refund-a-payment", "line": 9, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
+       {"key": "sec:gears/pay/docs/PRD.md#take-a-payment", "line": 3, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "section"}
       ],
       "truncated": false
      },
@@ -1925,8 +1842,6 @@
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
        {"from": "finding:same:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
        {"from": "finding:same:1", "kind": "analysis", "to": "sec:gears/pay/docs/PRD.md#refunding", "type": "finding_cites"},
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
        {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "addresses"},
@@ -2102,8 +2017,6 @@
      "cpt-cf-pay-component-till": {
       "depth": 3,
       "edges": [
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "defines"},
        {"from": "cpt-cf-pay-component-till", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "realizes"},
@@ -2125,66 +2038,50 @@
      "cpt-cf-pay-fr-refund": {
       "depth": 3,
       "edges": [
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "defines"},
-       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-report", "type": "defines"},
-       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "defines"},
        {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"}
+       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"}
       ],
       "key": "cpt-cf-pay-fr-refund",
       "nodes": [
        {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "doc:gears/pay/docs/PRD.md", "name": "Pay", "path": "gears/pay/docs/PRD.md", "type": "document"},
        {"key": "doc:gears/pay/docs/ADR/0001-price.md", "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "document"},
-       {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"}
+       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"}
       ],
       "truncated": true
      },
      "cpt-cf-pay-fr-take": {
       "depth": 3,
       "edges": [
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
-       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "defines"},
-       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-report", "type": "defines"},
        {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "defines"},
+       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "defines"},
+       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "defines"},
        {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
+       {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "references"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"}
       ],
       "key": "cpt-cf-pay-fr-take",
       "nodes": [
        {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "doc:gears/pay/docs/PRD.md", "name": "Pay", "path": "gears/pay/docs/PRD.md", "type": "document"},
        {"key": "doc:gears/pay/docs/ADR/0004-gone.md", "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "document"},
-       {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"}
+       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
+       {"key": "cpt-cf-pay-nfr-audit", "line": 35, "name": "Audit", "path": "gears/pay/docs/PRD.md", "type": "requirement"}
       ],
       "truncated": true
      },
      "doc:gears/pay/docs/DESIGN.md": {
       "depth": 3,
       "edges": [
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"}
+       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-notify", "type": "references"}
       ],
       "key": "doc:gears/pay/docs/DESIGN.md",
       "nodes": [
        {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
-       {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"}
+       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-notify", "line": 45, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "requirement"}
       ],
       "truncated": true
      },
@@ -2310,8 +2207,6 @@
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:linked:1|doc:gears/pay/docs/PRD.md|run:side_b": {"lines": "1-2", "path": "gears/pay/docs/PRD.md", "quote": "so it says", "revision": "abc", "role": "side_b"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:same:1|doc:gears/pay/docs/PRD.md|run:side_b": {"lines": "", "path": "gears/pay/docs/PRD.md", "quote": "so it says", "revision": "abc", "role": "side_b"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:same:1|sec:gears/pay/docs/PRD.md#refunding|run:side_a": {"lines": "9", "path": "gears/pay/docs/PRD.md", "quote": "so it says", "revision": "abc", "role": "side_a"},
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.judged_built.v3~|cpt-cf-pay-fr-refund|doc:gears/pay/docs/DESIGN.md|run": {"built": "no", "done": false, "lines": "10", "path": "gears/pay/docs/DESIGN.md", "prompt": "1", "quote": "", "revision": "abc", "tier": "some-model"},
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.judged_built.v3~|cpt-cf-pay-fr-take|doc:gears/pay/docs/DESIGN.md|run": {"built": "partial", "done": true, "lines": "9", "path": "gears/pay/docs/DESIGN.md", "prompt": "1", "quote": "half of it", "revision": "abc", "tier": "some-model"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.judged_realizes.v3~|cpt-cf-pay-component-till|cpt-cf-pay-fr-refund|run": {"context": "graph", "lines": "17", "path": "gears/pay/docs/DESIGN.md", "prompt": "1", "quote": "the till pays it back", "realized": "yes", "revision": "abc", "tier": "some-model"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.judged_realizes.v3~|doc:gears/pay/docs/DESIGN.md|cpt-cf-pay-fr-report|run": {"lines": "1", "path": "gears/pay/docs/DESIGN.md", "prompt": "1", "quote": "", "realized": "no", "revision": "abc", "tier": "some-model"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.addresses.v2~|cpt-cf-pay-adr-gone|cpt-cf-pay-fr-take|": {"lines": [9], "path": "gears/pay/docs/ADR/0004-gone.md"},
@@ -4552,7 +4447,7 @@
       "truncated": false
      },
      "doc:gears/pay/docs/DESIGN.md": {
-      "in": {"finding_cites": ["finding:linked:1"], "judged_built": ["cpt-cf-pay-fr-refund", "cpt-cf-pay-fr-take"]},
+      "in": {"finding_cites": ["finding:linked:1"]},
       "judged": [
        {
         "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:contradiction.value", "model": "some-model"},
@@ -4562,28 +4457,6 @@
         "path": "gears/pay/docs/DESIGN.md",
         "quote": "so it says",
         "role": "side_a",
-        "to": "doc:gears/pay/docs/DESIGN.md"
-       },
-       {
-        "built": "no",
-        "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_built", "model": "some-model"},
-        "done": false,
-        "edge": "judged_built",
-        "from": "cpt-cf-pay-fr-refund",
-        "lines": "10",
-        "path": "gears/pay/docs/DESIGN.md",
-        "quote": "",
-        "to": "doc:gears/pay/docs/DESIGN.md"
-       },
-       {
-        "built": "partial",
-        "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_built", "model": "some-model"},
-        "done": true,
-        "edge": "judged_built",
-        "from": "cpt-cf-pay-fr-take",
-        "lines": "9",
-        "path": "gears/pay/docs/DESIGN.md",
-        "quote": "half of it",
         "to": "doc:gears/pay/docs/DESIGN.md"
        }
       ],
@@ -4693,7 +4566,7 @@
      },
      "gears": ["p/rules", "pay"],
      "repo": "p",
-     "requirements_p1": {"build_status_by_judge": {"no": 1, "partial": 1}, "count": 8, "realized_in_markup": 3, "realized_with_judge": 3, "share_in_markup": 0.38, "share_with_judge": 0.38}
+     "requirements_p1": {"count": 8, "realized_in_markup": 3, "realized_with_judge": 3, "share_in_markup": 0.38, "share_with_judge": 0.38}
     },
     "neighbors": {
      "code:gears/pay/src/lib.rs": {
@@ -4778,17 +4651,6 @@
       },
       "judged": [
        {
-        "built": "no",
-        "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_built", "model": "some-model"},
-        "done": false,
-        "edge": "judged_built",
-        "from": "cpt-cf-pay-fr-refund",
-        "lines": "10",
-        "path": "gears/pay/docs/DESIGN.md",
-        "quote": "",
-        "to": "doc:gears/pay/docs/DESIGN.md"
-       },
-       {
         "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_realizes", "model": "some-model"},
         "edge": "judged_realizes",
         "from": "cpt-cf-pay-component-till",
@@ -4800,7 +4662,7 @@
        }
       ],
       "key": "cpt-cf-pay-fr-refund",
-      "out": {"defined_in": ["sec:gears/pay/docs/PRD.md#refund-a-payment"], "judged_built": ["doc:gears/pay/docs/DESIGN.md"]},
+      "out": {"defined_in": ["sec:gears/pay/docs/PRD.md#refund-a-payment"]},
       "truncated": false
      },
      "cpt-cf-pay-fr-take": {
@@ -4810,25 +4672,13 @@
        "realizes": ["cpt-cf-pay-component-till"],
        "references": ["doc:gears/pay/docs/ADR/0004-gone.md", "doc:gears/pay/docs/DESIGN.md"]
       },
-      "judged": [
-       {
-        "built": "partial",
-        "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_built", "model": "some-model"},
-        "done": true,
-        "edge": "judged_built",
-        "from": "cpt-cf-pay-fr-take",
-        "lines": "9",
-        "path": "gears/pay/docs/DESIGN.md",
-        "quote": "half of it",
-        "to": "doc:gears/pay/docs/DESIGN.md"
-       }
-      ],
+      "judged": [],
       "key": "cpt-cf-pay-fr-take",
-      "out": {"defined_in": ["sec:gears/pay/docs/PRD.md#take-a-payment"], "judged_built": ["doc:gears/pay/docs/DESIGN.md"]},
+      "out": {"defined_in": ["sec:gears/pay/docs/PRD.md#take-a-payment"]},
       "truncated": false
      },
      "doc:gears/pay/docs/DESIGN.md": {
-      "in": {"finding_cites": ["finding:linked:1"], "judged_built": ["cpt-cf-pay-fr-refund", "cpt-cf-pay-fr-take"]},
+      "in": {"finding_cites": ["finding:linked:1"]},
       "judged": [
        {
         "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:contradiction.value", "model": "some-model"},
@@ -4838,28 +4688,6 @@
         "path": "gears/pay/docs/DESIGN.md",
         "quote": "so it says",
         "role": "side_a",
-        "to": "doc:gears/pay/docs/DESIGN.md"
-       },
-       {
-        "built": "no",
-        "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_built", "model": "some-model"},
-        "done": false,
-        "edge": "judged_built",
-        "from": "cpt-cf-pay-fr-refund",
-        "lines": "10",
-        "path": "gears/pay/docs/DESIGN.md",
-        "quote": "",
-        "to": "doc:gears/pay/docs/DESIGN.md"
-       },
-       {
-        "built": "partial",
-        "by": {"at": "2026-12-23T10:30:00Z", "method": "llm-judge:judged_built", "model": "some-model"},
-        "done": true,
-        "edge": "judged_built",
-        "from": "cpt-cf-pay-fr-take",
-        "lines": "9",
-        "path": "gears/pay/docs/DESIGN.md",
-        "quote": "half of it",
         "to": "doc:gears/pay/docs/DESIGN.md"
        },
        {
@@ -5114,12 +4942,6 @@
        "to": ["code_file"]
       },
       "involves": {"description": "The requirement names the actor.", "from": ["requirement"], "kind": "static (from the documents)", "to": ["actor"]},
-      "judged_built": {
-       "description": "The build-status judge read DESIGN's status notes for the requirement: its design response is built, partly built or only specified.",
-       "from": ["requirement"],
-       "kind": "analysis (a judge's conclusion, with provenance)",
-       "to": ["document"]
-      },
       "judged_realizes": {
        "description": "An LLM judge (verified quote, consensus) found that the design element realizes the requirement, where no deterministic `realizes` edge says so.",
        "from": ["design_element", "section", "document"],
@@ -5201,8 +5023,6 @@
       {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-print", "type": "has_step"},
       {"from": "cpt-cf-pay-flow-take", "kind": "static", "to": "cpt-cf-pay-flow-take#inst-read", "type": "has_step"},
       {"from": "cpt-cf-pay-flow-take#inst-read", "kind": "static", "to": "code:gears/pay/src/lib.rs", "type": "implemented_by"},
-      {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-      {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
       {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-adr-price", "type": "defines"},
       {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
       {"from": "doc:gears/pay/docs/ADR/0002-price-again.md", "kind": "static", "to": "cpt-cf-pay-adr-price-again", "type": "defines"},
@@ -5415,8 +5235,6 @@
       "edges": [
        {"from": "finding:ea1cf2d52c1a8f8a:20261223T110000Z", "kind": "analysis", "to": "sec:gears/pay/docs/DESIGN.md#snake_case-names", "type": "finding_cites"},
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "finding_cites"},
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
        {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "addresses"},
@@ -5487,8 +5305,6 @@
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "finding_cites"},
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
        {"from": "finding:same:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
        {"from": "cpt-cf-pay-adr-price", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "addresses"},
@@ -5540,30 +5356,28 @@
       "key": "cpt-cf-pay-fr-refund",
       "nodes": [
        {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "cpt-cf-pay-component-till", "line": 20, "name": "snake_case names", "path": "gears/pay/docs/DESIGN.md", "type": "design_element"},
        {"key": "cpt-cf-pay-adr-price", "line": 9, "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "decision"},
        {"key": "sec:gears/pay/docs/PRD.md#refund-a-payment", "line": 9, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "doc:gears/pay/docs/PRD.md", "name": "Pay", "path": "gears/pay/docs/PRD.md", "type": "document"},
        {"key": "doc:gears/pay/docs/ADR/0001-price.md", "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "document"},
-       {"key": "finding:linked:1", "name": "contradiction.value: linked", "type": "finding"},
-       {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "sec:gears/pay/docs/DESIGN.md#design-of-gear-name", "line": 1, "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
-       {"key": "sec:gears/pay/docs/DESIGN.md#drivers", "line": 9, "name": "Drivers", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
+       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "sec:gears/pay/docs/DESIGN.md#snake_case-names", "line": 18, "name": "snake_case names", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
-       {"key": "cpt-cf-elsewhere-fr-thing", "name": null, "type": "phantom_node"},
-       {"key": "cpt-cf-pay-fr-notify", "line": 45, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-nowhere", "name": null, "type": "phantom_node"},
        {"key": "cpt-cf-pay-adr-gone", "line": 7, "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "decision"},
+       {"key": "cpt-cf-elsewhere-fr-thing", "name": null, "type": "phantom_node"},
+       {"key": "cpt-cf-pay-fr-nowhere", "name": null, "type": "phantom_node"},
+       {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "doc:gears/pay/docs/ADR/0004-gone.md", "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "document"},
        {"key": "sec:gears/pay/docs/ADR/0001-price.md#adr-0001-price", "line": 5, "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "section"},
        {"key": "finding:1665b42a8002565b:20261223T110000Z", "name": "shop.done-unrealized: cpt-cf-pay-fr-refund", "type": "finding"},
        {"key": "finding:both:1", "name": "contradiction.value: both", "type": "finding"},
+       {"key": "finding:linked:1", "name": "contradiction.value: linked", "type": "finding"},
        {"key": "finding:same:1", "name": "contradiction.decision: same", "type": "finding"},
        {"key": "cpt-cf-pay-fr-export", "line": 23, "name": "Export (deferred)", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-fr-import", "line": 29, "name": "Import (superseded)", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-notify", "line": 45, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-fr-report-again", "line": 51, "name": "Report again", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-nfr-audit", "line": 35, "name": "Audit", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "sec:gears/pay/docs/PRD.md#audit-again", "line": 39, "name": "Audit again", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#audit", "line": 33, "name": "Audit", "path": "gears/pay/docs/PRD.md", "type": "section"},
@@ -5574,12 +5388,14 @@
        {"key": "sec:gears/pay/docs/PRD.md#report-again", "line": 49, "name": "Report again", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#report", "line": 15, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#take-a-payment", "line": 3, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
+       {"key": "sec:gears/pay/docs/DESIGN.md#design-of-gear-name", "line": 1, "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
        {"key": "cpt-cf-pay-fr-ghost", "name": null, "type": "phantom_node"},
        {"key": "finding:both:2", "name": "contradiction.value: both", "type": "finding"},
        {"key": "finding:dd6bc9f44de99b05:20261223T110000Z", "name": "status.frontmatter-vs-text: gears/pay/docs/ADR/0001-price.md", "type": "finding"},
        {"key": "finding:de0c78cb70b2661e:20261223T110000Z", "name": "decision.status-superseded: gears/pay/docs/ADR/0001-price.md", "type": "finding"},
        {"key": "sec:gears/pay/docs/ADR/0002-price-again.md#adr-0002-price-again", "line": 5, "name": "ADR-0002: Price again", "path": "gears/pay/docs/ADR/0002-price-again.md", "type": "section"},
-       {"key": "doc:gears/pay/docs/ADR/0002-price-again.md", "name": "ADR-0002: Price again", "path": "gears/pay/docs/ADR/0002-price-again.md", "type": "document"}
+       {"key": "doc:gears/pay/docs/ADR/0002-price-again.md", "name": "ADR-0002: Price again", "path": "gears/pay/docs/ADR/0002-price-again.md", "type": "document"},
+       {"key": "sec:gears/pay/docs/DESIGN.md#drivers", "line": 9, "name": "Drivers", "path": "gears/pay/docs/DESIGN.md", "type": "section"}
       ],
       "truncated": false
      },
@@ -5591,8 +5407,6 @@
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "finding_cites"},
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
        {"from": "finding:same:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
        {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "addresses"},
@@ -5643,29 +5457,24 @@
       "key": "cpt-cf-pay-fr-take",
       "nodes": [
        {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "cpt-cf-pay-adr-gone", "line": 7, "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "decision"},
        {"key": "sec:gears/pay/docs/PRD.md#take-a-payment", "line": 3, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "doc:gears/pay/docs/PRD.md", "name": "Pay", "path": "gears/pay/docs/PRD.md", "type": "document"},
        {"key": "cpt-cf-pay-component-till", "line": 20, "name": "snake_case names", "path": "gears/pay/docs/DESIGN.md", "type": "design_element"},
        {"key": "doc:gears/pay/docs/ADR/0004-gone.md", "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "document"},
-       {"key": "finding:linked:1", "name": "contradiction.value: linked", "type": "finding"},
-       {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "sec:gears/pay/docs/DESIGN.md#design-of-gear-name", "line": 1, "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
-       {"key": "sec:gears/pay/docs/DESIGN.md#drivers", "line": 9, "name": "Drivers", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
-       {"key": "sec:gears/pay/docs/DESIGN.md#snake_case-names", "line": 18, "name": "snake_case names", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
-       {"key": "cpt-cf-elsewhere-fr-thing", "name": null, "type": "phantom_node"},
-       {"key": "cpt-cf-pay-fr-notify", "line": 45, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-nowhere", "name": null, "type": "phantom_node"},
+       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "cpt-cf-pay-nfr-audit", "line": 35, "name": "Audit", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "sec:gears/pay/docs/ADR/0004-gone.md#adr-0004-gone", "line": 5, "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "section"},
        {"key": "finding:713f2d23390ed39d:20261223T110000Z", "name": "status.done-consistency: gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-take", "type": "finding"},
        {"key": "finding:both:1", "name": "contradiction.value: both", "type": "finding"},
+       {"key": "finding:linked:1", "name": "contradiction.value: linked", "type": "finding"},
        {"key": "finding:same:1", "name": "contradiction.decision: same", "type": "finding"},
        {"key": "cpt-cf-pay-fr-export", "line": 23, "name": "Export (deferred)", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-fr-import", "line": 29, "name": "Import (superseded)", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-notify", "line": 45, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-fr-report-again", "line": 51, "name": "Report again", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "sec:gears/pay/docs/PRD.md#audit-again", "line": 39, "name": "Audit again", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#audit", "line": 33, "name": "Audit", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#export-deferred", "line": 21, "name": "Export (deferred)", "path": "gears/pay/docs/PRD.md", "type": "section"},
@@ -5675,7 +5484,12 @@
        {"key": "sec:gears/pay/docs/PRD.md#refund-a-payment", "line": 9, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#report-again", "line": 49, "name": "Report again", "path": "gears/pay/docs/PRD.md", "type": "section"},
        {"key": "sec:gears/pay/docs/PRD.md#report", "line": 15, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "section"},
-       {"key": "cpt-cf-pay-fr-ghost", "name": null, "type": "phantom_node"}
+       {"key": "sec:gears/pay/docs/DESIGN.md#design-of-gear-name", "line": 1, "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
+       {"key": "cpt-cf-pay-fr-ghost", "name": null, "type": "phantom_node"},
+       {"key": "sec:gears/pay/docs/DESIGN.md#snake_case-names", "line": 18, "name": "snake_case names", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
+       {"key": "cpt-cf-elsewhere-fr-thing", "name": null, "type": "phantom_node"},
+       {"key": "cpt-cf-pay-fr-nowhere", "name": null, "type": "phantom_node"},
+       {"key": "sec:gears/pay/docs/DESIGN.md#drivers", "line": 9, "name": "Drivers", "path": "gears/pay/docs/DESIGN.md", "type": "section"}
       ],
       "truncated": false
      },
@@ -5690,8 +5504,6 @@
        {"from": "finding:f395bf7f66265016:20261223T110000Z", "kind": "analysis", "to": "sec:gears/pay/docs/DESIGN.md#design-of-gear-name", "type": "finding_cites"},
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "finding_cites"},
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
        {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "addresses"},
@@ -5732,8 +5544,6 @@
       "nodes": [
        {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "finding:linked:1", "name": "contradiction.value: linked", "type": "finding"},
-       {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-component-till", "line": 20, "name": "snake_case names", "path": "gears/pay/docs/DESIGN.md", "type": "design_element"},
        {"key": "sec:gears/pay/docs/DESIGN.md#design-of-gear-name", "line": 1, "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "section"},
@@ -5742,25 +5552,27 @@
        {"key": "cpt-cf-elsewhere-fr-thing", "name": null, "type": "phantom_node"},
        {"key": "cpt-cf-pay-fr-notify", "line": 45, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "cpt-cf-pay-fr-nowhere", "name": null, "type": "phantom_node"},
+       {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
        {"key": "doc:gears/pay/docs/PRD.md", "name": "Pay", "path": "gears/pay/docs/PRD.md", "type": "document"},
-       {"key": "cpt-cf-pay-adr-price", "line": 9, "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "decision"},
-       {"key": "sec:gears/pay/docs/PRD.md#refund-a-payment", "line": 9, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
-       {"key": "doc:gears/pay/docs/ADR/0001-price.md", "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "document"},
-       {"key": "cpt-cf-pay-adr-gone", "line": 7, "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "decision"},
-       {"key": "sec:gears/pay/docs/PRD.md#take-a-payment", "line": 3, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
-       {"key": "doc:gears/pay/docs/ADR/0004-gone.md", "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "document"},
        {"key": "sec:gears/pay/docs/PRD.md#report", "line": 15, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "section"},
+       {"key": "cpt-cf-pay-adr-gone", "line": 7, "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "decision"},
+       {"key": "doc:gears/pay/docs/ADR/0004-gone.md", "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "document"},
        {"key": "finding:1e24bcd28a9a1094:20261223T110000Z", "name": "anchor.resolves: gears/pay/docs/DESIGN.md:4 -> #snakecase-names", "type": "finding"},
        {"key": "finding:753023dcd259c21e:20261223T110000Z", "name": "anchor.resolves: gears/pay/docs/DESIGN.md:3 -> ./PRD.md#audit_trail", "type": "finding"},
        {"key": "finding:7e68fc2a68de8f5f:20261223T110000Z", "name": "anchor.resolves: gears/pay/docs/DESIGN.md:4 -> ./PRD.md#refunding", "type": "finding"},
        {"key": "finding:f395bf7f66265016:20261223T110000Z", "name": "link.resolves: gears/pay/docs/DESIGN.md:6 -> ./NONE.md", "type": "finding"},
+       {"key": "doc:gears/pay/docs/ADR/0001-price.md", "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "document"},
        {"key": "doc:gears/pay/docs/NONE.md", "name": null, "path": "gears/pay/docs/NONE.md", "type": "phantom_node"},
        {"key": "sec:gears/pay/docs/DESIGN.md#snakecase-names", "name": null, "path": "gears/pay/docs/DESIGN.md", "type": "phantom_node"},
        {"key": "sec:gears/pay/docs/PRD.md#audit_trail", "name": null, "path": "gears/pay/docs/PRD.md", "type": "phantom_node"},
        {"key": "sec:gears/pay/docs/PRD.md#refunding", "name": null, "path": "gears/pay/docs/PRD.md", "type": "phantom_node"},
        {"key": "finding:713f2d23390ed39d:20261223T110000Z", "name": "status.done-consistency: gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-take", "type": "finding"},
        {"key": "finding:ea1cf2d52c1a8f8a:20261223T110000Z", "name": "reference.defined: gears/pay/docs/DESIGN.md->cpt-cf-pay-fr-nowhere", "type": "finding"},
-       {"key": "sec:gears/pay/docs/PRD.md#notify", "line": 43, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "section"}
+       {"key": "sec:gears/pay/docs/PRD.md#notify", "line": 43, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "section"},
+       {"key": "cpt-cf-pay-adr-price", "line": 9, "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "decision"},
+       {"key": "sec:gears/pay/docs/PRD.md#refund-a-payment", "line": 9, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "section"},
+       {"key": "sec:gears/pay/docs/PRD.md#take-a-payment", "line": 3, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "section"}
       ],
       "truncated": false
      },
@@ -5787,8 +5599,6 @@
        {"from": "finding:linked:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
        {"from": "finding:same:1", "kind": "analysis", "to": "doc:gears/pay/docs/PRD.md", "type": "finding_cites"},
        {"from": "finding:same:1", "kind": "analysis", "to": "sec:gears/pay/docs/PRD.md#refunding", "type": "finding_cites"},
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
        {"from": "cpt-cf-pay-adr-gone", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "addresses"},
@@ -5980,8 +5790,6 @@
      "cpt-cf-pay-component-till": {
       "depth": 3,
       "edges": [
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "cpt-cf-pay-component-till", "kind": "analysis", "to": "cpt-cf-pay-fr-refund", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-component-till", "type": "defines"},
        {"from": "cpt-cf-pay-component-till", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "realizes"},
@@ -6003,66 +5811,50 @@
      "cpt-cf-pay-fr-refund": {
       "depth": 3,
       "edges": [
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
        {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "defines"},
-       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-report", "type": "defines"},
-       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "defines"},
        {"from": "doc:gears/pay/docs/ADR/0001-price.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"}
+       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"}
       ],
       "key": "cpt-cf-pay-fr-refund",
       "nodes": [
        {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "doc:gears/pay/docs/PRD.md", "name": "Pay", "path": "gears/pay/docs/PRD.md", "type": "document"},
        {"key": "doc:gears/pay/docs/ADR/0001-price.md", "name": "ADR-0001: Price", "path": "gears/pay/docs/ADR/0001-price.md", "type": "document"},
-       {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"}
+       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"}
       ],
       "truncated": true
      },
      "cpt-cf-pay-fr-take": {
       "depth": 3,
       "edges": [
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
-       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "defines"},
-       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-report", "type": "defines"},
        {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "defines"},
+       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "defines"},
+       {"from": "doc:gears/pay/docs/PRD.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "defines"},
        {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
+       {"from": "doc:gears/pay/docs/ADR/0004-gone.md", "kind": "static", "to": "cpt-cf-pay-nfr-audit", "type": "references"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"}
       ],
       "key": "cpt-cf-pay-fr-take",
       "nodes": [
        {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
        {"key": "doc:gears/pay/docs/PRD.md", "name": "Pay", "path": "gears/pay/docs/PRD.md", "type": "document"},
        {"key": "doc:gears/pay/docs/ADR/0004-gone.md", "name": "ADR-0004: Gone", "path": "gears/pay/docs/ADR/0004-gone.md", "type": "document"},
-       {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"}
+       {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
+       {"key": "cpt-cf-pay-nfr-audit", "line": 35, "name": "Audit", "path": "gears/pay/docs/PRD.md", "type": "requirement"}
       ],
       "truncated": true
      },
      "doc:gears/pay/docs/DESIGN.md": {
       "depth": 3,
       "edges": [
-       {"from": "cpt-cf-pay-fr-refund", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
-       {"from": "cpt-cf-pay-fr-take", "kind": "analysis", "to": "doc:gears/pay/docs/DESIGN.md", "type": "judged_built"},
        {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "analysis", "to": "cpt-cf-pay-fr-report", "type": "judged_realizes"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-refund", "type": "references"},
-       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-take", "type": "references"}
+       {"from": "doc:gears/pay/docs/DESIGN.md", "kind": "static", "to": "cpt-cf-pay-fr-notify", "type": "references"}
       ],
       "key": "doc:gears/pay/docs/DESIGN.md",
       "nodes": [
        {"key": "doc:gears/pay/docs/DESIGN.md", "name": "Design of {Gear Name}", "path": "gears/pay/docs/DESIGN.md", "type": "document"},
-       {"key": "cpt-cf-pay-fr-refund", "line": 11, "name": "Refund a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-take", "line": 5, "name": "Take a payment", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
-       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"}
+       {"key": "cpt-cf-pay-fr-report", "line": 17, "name": "Report", "path": "gears/pay/docs/PRD.md", "type": "requirement"},
+       {"key": "cpt-cf-pay-fr-notify", "line": 45, "name": "Notify", "path": "gears/pay/docs/PRD.md", "type": "requirement"}
       ],
       "truncated": true
      },
@@ -6191,8 +5983,6 @@
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:linked:1|doc:gears/pay/docs/PRD.md|run:side_b": {"lines": "1-2", "path": "gears/pay/docs/PRD.md", "quote": "so it says", "revision": "abc", "role": "side_b"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:same:1|doc:gears/pay/docs/PRD.md|run:side_b": {"lines": "", "path": "gears/pay/docs/PRD.md", "quote": "so it says", "revision": "abc", "role": "side_b"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.finding_cites.v4~|finding:same:1|sec:gears/pay/docs/PRD.md#refunding|run:side_a": {"lines": "9", "path": "gears/pay/docs/PRD.md", "quote": "so it says", "revision": "abc", "role": "side_a"},
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.judged_built.v3~|cpt-cf-pay-fr-refund|doc:gears/pay/docs/DESIGN.md|run": {"built": "no", "done": false, "lines": "10", "path": "gears/pay/docs/DESIGN.md", "prompt": "1", "quote": "", "revision": "abc", "tier": "some-model"},
-    "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.judged_built.v3~|cpt-cf-pay-fr-take|doc:gears/pay/docs/DESIGN.md|run": {"built": "partial", "done": true, "lines": "9", "path": "gears/pay/docs/DESIGN.md", "prompt": "1", "quote": "half of it", "revision": "abc", "tier": "some-model"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.judged_realizes.v3~|cpt-cf-pay-component-till|cpt-cf-pay-fr-refund|run": {"context": "graph", "lines": "17", "path": "gears/pay/docs/DESIGN.md", "prompt": "1", "quote": "the till pays it back", "realized": "yes", "revision": "abc", "tier": "some-model"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.analysis_edge.v1~cf.ns.spec.judged_realizes.v3~|doc:gears/pay/docs/DESIGN.md|cpt-cf-pay-fr-report|run": {"lines": "1", "path": "gears/pay/docs/DESIGN.md", "prompt": "1", "quote": "", "realized": "no", "revision": "abc", "tier": "some-model"},
     "gts.cf.core.graph.edge.v1~cf.core.graph.static_edge.v1~cf.ns.spec.addresses.v2~|cpt-cf-pay-adr-gone|cpt-cf-pay-fr-take|": {"lines": [9], "path": "gears/pay/docs/ADR/0004-gone.md"},

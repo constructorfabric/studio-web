@@ -49,9 +49,7 @@ const SHOWN: [&str; 22] = [
     "kind_name",
 ];
 /// What an edge tells of a model's conclusion.
-const JUDGED: [&str; 7] = [
-    "realized", "built", "done", "role", "quote", "path", "lines",
-];
+const JUDGED: [&str; 5] = ["realized", "role", "quote", "path", "lines"];
 
 type Answer<T> = Result<T, StorageError>;
 

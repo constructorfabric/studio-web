@@ -64,7 +64,7 @@ fn run_start() -> Value {
     object(
         json!({
             "project_id": { "type": "string", "description": PROJECT },
-            "job": { "type": "string", "enum": ["index", "prepare", "contradictions", "realization", "status"] },
+            "job": { "type": "string", "enum": ["index", "prepare", "contradictions", "realization"] },
             "params": { "type": "object", "description": "index: {facts}, false to ask no model; contradictions: {cap}, the pairs judged at most." },
             "key": { "type": "string", "description": "The model key to ask on, an id of GET /studio-llm/v1/keys; the caller's first when absent." }
         }),
@@ -246,7 +246,7 @@ pub fn tools() -> Vec<Tool> {
             description: "Start a long spec-graph job on a project: index (build its graph; \
                 params.facts false for the structure only, no model), prepare (the facts and \
                 embeddings a review with the model reads, made ahead of the first one), \
-                contradictions (judge the corpus; params.cap), realization or status (those judges). All but an index without facts \
+                contradictions (judge the corpus; params.cap), realization (which requirements the design answers in prose). All but an index without facts \
                 take minutes and model cost, on the caller's model key; \
                 follow it with spec_graph_run.",
             input_schema: run_start,
@@ -368,7 +368,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "spec_graph_metrics",
             description: "A project's spec quality in numbers: findings per rule and gate, p1 \
-                requirements realized, build-status verdicts, and how many conflicting passages \
+                requirements realized, and how many conflicting passages \
                 do not link to each other.",
             input_schema: project_only,
             effect: Effect::Read,

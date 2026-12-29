@@ -388,7 +388,6 @@ pub struct RequirementFigures {
     pub realized_with_judge: usize,
     pub share_in_markup: Option<f64>,
     pub share_with_judge: Option<f64>,
-    pub build_status_by_judge: BTreeMap<String, usize>,
 }
 
 /// Findings of two passages that say different things.
@@ -460,9 +459,8 @@ async fn requirements<S: Storage>(
     });
     let keys: Vec<String> = rows.into_iter().map(|r| r.key).collect();
     let asked: HashSet<&str> = keys.iter().map(String::as_str).collect();
-    let types = ["realizes", "addresses", "judged_realizes", "judged_built"];
+    let types = ["realizes", "addresses", "judged_realizes"];
     let (mut markup, mut judged) = (HashSet::new(), HashSet::new());
-    let mut built: BTreeMap<String, usize> = BTreeMap::new();
     let mut seen = HashSet::new();
     for link in links(storage, &keys, &types, Direction::Either).await? {
         if !seen.insert(link.key.clone()) {
@@ -474,10 +472,6 @@ async fn requirements<S: Storage>(
                 if text(&storage.edge(&link.key).await?, "realized") == "yes" {
                     judged.insert(link.dst);
                 }
-            }
-            "judged_built" if asked.contains(link.src.as_str()) => {
-                let says = storage.edge(&link.key).await?;
-                *built.entry(text(&says, "built").to_owned()).or_default() += 1;
             }
             "realizes" | "addresses" if requirement => {
                 markup.insert(link.dst);
@@ -493,7 +487,6 @@ async fn requirements<S: Storage>(
         realized_with_judge: either,
         share_in_markup: share(markup.len(), count),
         share_with_judge: share(either, count),
-        build_status_by_judge: built,
     })
 }
 

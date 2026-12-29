@@ -631,7 +631,7 @@
   "a wrong direction": ["require: `realizes` edges do not start at ['requirement'] (they go ['design_element'] -> ['requirement']); try dir in or another edge"],
   "a wrong direction in": ["require.path[1]: `realizes` edges do not end at ['design_element'] (they go ['design_element'] -> ['requirement']); try dir out or another edge"],
   "an unknown edge": [
-   "require: `realises` is not an edge type; known: about, addresses, covers, defined_in, defines, depends_on, finding_cites, has_section, has_step, implemented_by, involves, judged_built, judged_realizes, links_to, materialized_by, mentions, names, names_document, realizes, references, relates_to, specifies, stated_in, supersedes"
+   "require: `realises` is not an edge type; known: about, addresses, covers, defined_in, defines, depends_on, finding_cites, has_section, has_step, implemented_by, involves, judged_realizes, links_to, materialized_by, mentions, names, names_document, realizes, references, relates_to, specifies, stated_in, supersedes"
   ],
   "an unknown node": ["node `requirment` is not a node type; known: actor, behavior, code_file, concept, decision, design_element, document, fact, finding, repo_path, requirement, section, step, work_item"],
   "bad fields": [
@@ -648,7 +648,7 @@
    "when[0]: a condition is an object",
    "when[1]: needs `edge`, `path`, or one of any/all/none",
    "require.any must be a non-empty list of conditions",
-   "forbid.all[0].none[0]: `x` is not an edge type; known: about, addresses, covers, defined_in, defines, depends_on, finding_cites, has_section, has_step, implemented_by, involves, judged_built, judged_realizes, links_to, materialized_by, mentions, names, names_document, realizes, references, relates_to, specifies, stated_in, supersedes"
+   "forbid.all[0].none[0]: `x` is not an edge type; known: about, addresses, covers, defined_in, defines, depends_on, finding_cites, has_section, has_step, implemented_by, involves, judged_realizes, links_to, materialized_by, mentions, names, names_document, realizes, references, relates_to, specifies, stated_in, supersedes"
   ],
   "no program": ["a datalog rule needs `program`"],
   "no selector": ["a coverage selector needs `node` (a node type)", "a coverage selector needs `require` (a relation every selected node must have) or `forbid` (one it must not have)"],

@@ -164,7 +164,7 @@ export const NodePanel: React.FC<{
             {judged.map((j, i) => (
               <li key={`${j.edge}|${j.from ?? ''}|${j.to ?? ''}|${i}`}>
                 <code>{j.edge}</code> {nameOf(j.from ?? nodeKey)} → {nameOf(j.to ?? nodeKey)}{' '}
-                {(j.realized || j.built) && <Badge variant="info">{j.realized ?? j.built}</Badge>}
+                {j.realized && <Badge variant="info">{j.realized}</Badge>}
                 {j.quote && (
                   <span className={styles.quote}>
                     {' '}

@@ -6,13 +6,12 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use spec_graph_engine::index::{Found, keep_findings};
 use spec_graph_engine::judge::contradictions::contradictions;
-use spec_graph_engine::judge::layer::{index_facts, keep_realization, keep_status, prepare};
+use spec_graph_engine::judge::layer::{index_facts, keep_realization, prepare};
 use spec_graph_engine::judge::realization::{Realized, realization};
 use spec_graph_engine::judge::review::{Change, changed_lines, review};
-use spec_graph_engine::judge::status::{Built, status};
 use spec_graph_engine::judge::{JobError, Stop};
 use spec_graph_engine::project::Repository;
-use spec_graph_engine::rules::{Check, Finding, Scope, check, compare};
+use spec_graph_engine::rules::{Check, Finding, check, compare};
 use spec_graph_engine::stored::judgments;
 
 use crate::asking::Asking;
@@ -36,7 +35,6 @@ pub enum Job {
     Prepare,
     Contradictions,
     Realization,
-    Status,
     Review,
 }
 
@@ -48,7 +46,6 @@ impl Job {
             "prepare" => Self::Prepare,
             "contradictions" => Self::Contradictions,
             "realization" => Self::Realization,
-            "status" => Self::Status,
             _ => return None,
         })
     }
@@ -59,7 +56,6 @@ impl Job {
             Self::Prepare => "prepare",
             Self::Contradictions => "contradictions",
             Self::Realization => "realization",
-            Self::Status => "status",
             Self::Review => "review",
         }
     }
@@ -67,15 +63,6 @@ impl Job {
     /// It pairs facts by the closeness of their names.
     pub fn needs_vectors(self) -> bool {
         matches!(self, Self::Prepare | Self::Contradictions | Self::Review)
-    }
-
-    /// Why the project cannot have it.
-    pub fn refused(self, scope: &Scope) -> Option<&'static str> {
-        let documents = matches!(scope, Scope::Documents { .. });
-        (self == Self::Status && documents).then_some(
-            "whether requirements are built is judged for gears' documents only \
-             (a scope like `gears/a gears/b`)",
-        )
     }
 }
 
@@ -113,7 +100,6 @@ impl Work {
             }
             Job::Contradictions => self.contradictions(m).await?,
             Job::Realization => self.realization(m).await?,
-            Job::Status => self.status(m).await?,
             Job::Review => self.review(m).await?,
         };
         if let Some(why) = m.luck.none() {
@@ -204,19 +190,6 @@ impl Work {
         Ok(json!({
             "asked": found.asked.len(), "judged": found.judgments.len(), "confirmed": yes,
             "answers": answers(&found, &open, &before),
-        }))
-    }
-
-    async fn status(&self, m: &Asking) -> Result<Value, Stopped> {
-        let check = self.indexed(m).await?.check;
-        let scope = &self.project.reading.scope;
-        let found = status(m, &self.commit, scope, &check).await?;
-        let (revision, at) = (self.commit.revision(), now().1);
-        keep_status(&self.graph, &found, &check.graph, revision, &at).await?;
-        let of = |built: Built| found.found.iter().filter(|s| s.built == built).count();
-        Ok(json!({
-            "asked": found.asked.len(), "judged": found.found.len(),
-            "built": of(Built::Yes), "partial": of(Built::Partial), "not_built": of(Built::No),
         }))
     }
 

@@ -526,8 +526,6 @@ async fn a_model_finds_contradictions_as_the_person_who_asked() {
     let wrong = start(&st, "contradictions", json!({}), Some("three")).await;
     let wrong = format!("{:?}", wrong.unwrap_err());
     assert!(wrong.contains("not one you can use"), "{wrong}");
-    let gears = start(&st, "status", json!({}), Some("two")).await;
-    assert!(format!("{:?}", gears.unwrap_err()).contains("gears"));
 
     // two at once: the second waits for its turn
     let facts = start(&st, "index", json!({}), Some("two")).await.unwrap();

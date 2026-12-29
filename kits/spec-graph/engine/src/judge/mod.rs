@@ -9,7 +9,7 @@
 //! - [`facts`]: the values the documents give to things;
 //! - [`pairs`]: pairs of passages that may disagree;
 //! - [`contradictions`]: which of them do;
-//! - [`realization`], [`status`]: what the design says in prose of a
+//! - [`realization`]: what the design says in prose of a
 //!   requirement: whether it answers it, and whether that is built;
 //! - [`review`]: the same for what a change brings, with the repository's own
 //!   questions.
@@ -25,7 +25,6 @@ mod rank;
 pub mod realization;
 mod refute;
 pub mod review;
-pub mod status;
 mod suggest;
 
 use std::collections::HashMap;

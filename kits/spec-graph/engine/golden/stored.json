@@ -415,56 +415,6 @@
      "model": "some-model"
     }
    }
-  },
-  {
-   "type": "judged_built",
-   "src_node_key": "cpt-cf-pay-fr-take",
-   "dst_node_key": "doc:gears/pay/docs/DESIGN.md",
-   "discriminator": "run",
-   "payload": {
-    "built": "partial",
-    "done": true,
-    "quote": "half of it",
-    "path": "gears/pay/docs/DESIGN.md",
-    "lines": "9",
-    "tier": "some-model",
-    "prompt": "1",
-    "revision": "abc",
-    "provenance": {
-     "produced_by": {
-      "subject_id": "judge",
-      "subject_type": "automation"
-     },
-     "produced_at": "2026-12-23T10:30:00Z",
-     "method": "llm-judge:judged_built",
-     "model": "some-model"
-    }
-   }
-  },
-  {
-   "type": "judged_built",
-   "src_node_key": "cpt-cf-pay-fr-refund",
-   "dst_node_key": "doc:gears/pay/docs/DESIGN.md",
-   "discriminator": "run",
-   "payload": {
-    "built": "no",
-    "done": false,
-    "quote": "",
-    "path": "gears/pay/docs/DESIGN.md",
-    "lines": "10",
-    "tier": "some-model",
-    "prompt": "1",
-    "revision": "abc",
-    "provenance": {
-     "produced_by": {
-      "subject_id": "judge",
-      "subject_type": "automation"
-     },
-     "produced_at": "2026-12-23T10:30:00Z",
-     "method": "llm-judge:judged_built",
-     "model": "some-model"
-    }
-   }
   }
  ],
  "ask": {
