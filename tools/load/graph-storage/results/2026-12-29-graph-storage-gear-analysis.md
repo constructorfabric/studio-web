@@ -78,7 +78,7 @@ Every call passes the platform PDP and runs through toolkit-db's secure ORM, whi
 
 **Top 5 actions**
 1. **Gear, P0.** Land gr#6696 (`= ANY($1)` arrays). It removes the bind overflow for the id lists and collapses statement shapes from 89 to 13. Then send the "log the internal cause" commit from `fix/graph-storage-hop-bind-chunks` as its own small PR. Keep the chunking only if review wants a per-statement size bound.
-2. **Gear, P0.** Propose `feat/graph-storage-operation-metrics` together with `feat/toolkit-db-pool-stats` and `feat/graph-storage-pool-metrics` (gr#5960), then `feat/graph-storage-write-deadlines`. All are rebased on main, currently 22 commits behind with only `Cargo.lock` conflicts expected.
+2. **Gear, P0.** Propose `feat/graph-storage-operation-metrics` together with `feat/toolkit-db-pool-stats` and `feat/graph-storage-pool-metrics` (gr#5960), then `feat/graph-storage-write-deadlines`. All need a rebase first: they are 22 commits behind main, with only `Cargo.lock` conflicts expected.
 3. **Studio, P0.**
    - Stop the `/query` graph fallback on a pool-acquire error: keep the tenant on the read model and single-flight the filled check (sw#1350).
    - Run the per-project access checks once per distinct owner, with bounded concurrency and a single-flight chain cache (sw#1351).
