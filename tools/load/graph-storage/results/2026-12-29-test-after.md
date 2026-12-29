@@ -24,3 +24,17 @@ Earlier on the same stand (baseline, `9dbe350c`): studio-browse, glasshouse-sess
 - **Attribution** — neither the gear nor Studio reports pool waits or which source answered (#1079, gears-rust#5960).
 
 Pinning cf-gears-graph-storage 0.4.5 instead of 0.4.2 does not touch any slow route.
+
+## org.metrics after #1357 (TEST, 9907073e)
+
+The board asks the cost meter once for every window, single-flight per board and caller, 15 s deadline per half.
+Ladder 1 → 2 → 5 → 10 rps, same seed:
+
+| Step (rps) | n | p50 | p95 | p99 | max | errors |
+|---|---|---|---|---|---|---|
+| 1 | 129 | 48 ms | 62 ms | 551 ms | 980 ms | 0% |
+| 2 | 270 | 47 ms | 53 ms | 227 ms | 792 ms | 0% |
+| 5 | 670 | 47 ms | 54 ms | 413 ms | 812 ms | 0% |
+| 10 | 1349 | 47 ms | 53 ms | 423 ms | 1015 ms | 0% |
+
+Before: under 1 rps, 30 s timeouts, 5.8% errors. Not run past 10 rps.
