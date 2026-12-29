@@ -177,6 +177,7 @@
   "family_stale": "stale and superseded",
   "family_status": "status and decisions",
   "family_reference": "references",
+  "family_marker": "code markers",
   "family_other": "other rules",
   "quality_graph": "Findings on the graph",
   "quality_graph_rule": "Findings of {rule} on the graph",

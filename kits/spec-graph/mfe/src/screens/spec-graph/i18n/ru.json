@@ -177,6 +177,7 @@
   "family_stale": "устаревшее и замещённое",
   "family_status": "статусы и решения",
   "family_reference": "ссылки на источники",
+  "family_marker": "метки в коде",
   "family_other": "другие правила",
   "quality_graph": "Находки на графе",
   "quality_graph_rule": "Находки {rule} на графе",

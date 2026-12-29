@@ -198,6 +198,7 @@
   "family_stale": "قديمة ومُستبدَلة",
   "family_status": "الحالة والقرارات",
   "family_reference": "المراجع",
+  "family_marker": "علامات في الشيفرة",
   "family_other": "قواعد أخرى",
   "quality_graph": "النتائج على الرسم",
   "quality_graph_rule": "نتائج {rule} على الرسم",

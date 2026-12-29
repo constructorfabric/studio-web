@@ -61,7 +61,7 @@ export interface Cluster {
  * chroma), in this fixed order; smaller communities share one grey, never a
  * generated ninth hue.
  */
-export const CLUSTER_COLOURS = ['#2563eb', '#d97706', '#db2777', '#7c3aed', '#0891b2', '#a16207', '#be185d', '#4f46e5'];
+export const CLUSTER_COLOURS = ['#2563eb', '#d97706', '#db2777', '#7c3aed', '#0891b2', '#a16207', '#be185d', '#4f46e5', '#16a34a'];
 export const SMALL = '#94a3b8';
 
 const sizeFor = (degree: number) => Math.min(16, 3 + Math.sqrt(degree) * 1.5);
@@ -212,6 +212,7 @@ export const FAMILIES: { key: string; match: RegExp | null }[] = [
   { key: 'stale', match: /^stale\./ },
   { key: 'status', match: /^(status|decision)\./ },
   { key: 'reference', match: /^reference\./ },
+  { key: 'marker', match: /^(marker|orphan)\./ },
   { key: 'other', match: null },
 ];
 

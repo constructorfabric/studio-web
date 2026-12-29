@@ -186,13 +186,15 @@ describe('graph pictures for sigma', () => {
         'decision.status-superseded',
         'reference.misattributed',
         'bloat.near-duplicate',
+        'orphan.code-marker',
+        'marker.malformed',
       ].map(familyOf),
-    ).toEqual(['contradiction', 'coverage', 'links', 'reach', 'stale', 'status', 'reference', 'other']);
+    ).toEqual(['contradiction', 'coverage', 'links', 'reach', 'stale', 'status', 'reference', 'other', 'marker', 'marker']);
     expect(
       new Set(
-        ['contradiction', 'coverage', 'links', 'reach', 'stale', 'status', 'reference', 'other'].map(familyColour),
+        ['contradiction', 'coverage', 'links', 'reach', 'stale', 'status', 'reference', 'marker', 'other'].map(familyColour),
       ).size,
-    ).toBe(8);
+    ).toBe(9);
     expect(ruleOf('link.resolves: docs/a.md -> docs/b.md')).toBe('link.resolves');
   });
 
