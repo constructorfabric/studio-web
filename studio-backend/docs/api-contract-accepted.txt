@@ -1001,6 +1001,9 @@ request	POST /studio-kits/v1/projects/{}/installations/{}/materializations	repos
 request	POST /studio-kits/v1/projects/{}/installations/{}/materializations	repository_label	String	optional
 request	POST /studio-kits/v1/projects/{}/installations/{}/materializations	status	String	required
 request	POST /studio-kits/v1/projects/{}/installations/{}/materialize	repository_id	String	optional
+request	POST /studio-kits/v1/session-settings/connect	application_credential_id	String	optional
+request	POST /studio-kits/v1/session-settings/connect	application_credential_secret	String	optional
+request	POST /studio-kits/v1/session-settings/connect	auth_url	String	required
 request	POST /studio-notify/v1/messages	connection_id	Uuid	optional
 request	POST /studio-notify/v1/messages	level	String	optional
 request	POST /studio-notify/v1/messages	link	String	optional
@@ -1594,6 +1597,7 @@ request	PUT /studio-kits/v1/project-phase	owner	String	optional
 request	PUT /studio-kits/v1/project-phase	phase	String	required
 request	PUT /studio-kits/v1/session-settings	application_credential_id	String	optional
 request	PUT /studio-kits/v1/session-settings	application_credential_secret	String	optional
+request	PUT /studio-kits/v1/session-settings	confirm_vms_only	bool	optional
 request	PUT /studio-kits/v1/session-settings	settings	Value	required
 request	PUT /studio-organizations/v1/access-config	document	Value	required
 request	PUT /studio-organizations/v1/access-config	expected_version	i64	required
@@ -1816,6 +1820,8 @@ response	DELETE /studio-environments/v1/registries/{}/repositories/{}/versions/{
 response	DELETE /studio-gitea/v1/runners	namespace	String	always
 response	DELETE /studio-gitea/v1/runners	ready	bool	always
 response	DELETE /studio-gitea/v1/runners	registered	u64	always
+response	DELETE /studio-kits/v1/session-image-sync	pinned	Value	optional
+response	DELETE /studio-kits/v1/session-image-sync	sync	Value	always
 response	DELETE /studio-user/v1/me/avatar	avatar_url	String	optional
 response	DELETE /studio-user/v1/me/avatar	created_at_epoch_ms	i64	always
 response	DELETE /studio-user/v1/me/avatar	display_name	String	optional
@@ -6386,8 +6392,52 @@ response	GET /studio-kits/v1/projects/{}/repositories	items.kind	String	always
 response	GET /studio-kits/v1/projects/{}/repositories	items.label	String	always
 response	GET /studio-kits/v1/projects/{}/repositories	items.repository_id	String	always
 response	GET /studio-kits/v1/projects/{}/repositories	total	u32	always
+response	GET /studio-kits/v1/session-image-sync	pinned	Value	optional
+response	GET /studio-kits/v1/session-image-sync	sync	Value	always
 response	GET /studio-kits/v1/session-settings	credential_set	bool	always
 response	GET /studio-kits/v1/session-settings	settings	Value	optional
+response	GET /studio-kits/v1/session-settings/discovery	flavors	Vec<{}>	always
+response	GET /studio-kits/v1/session-settings/discovery	flavors.boot_from_volume	bool	always
+response	GET /studio-kits/v1/session-settings/discovery	flavors.disk_gib	u32	always
+response	GET /studio-kits/v1/session-settings/discovery	flavors.id	String	always
+response	GET /studio-kits/v1/session-settings/discovery	flavors.memory_gib	u32	always
+response	GET /studio-kits/v1/session-settings/discovery	flavors.name	String	always
+response	GET /studio-kits/v1/session-settings/discovery	flavors.vcpus	u16	always
+response	GET /studio-kits/v1/session-settings/discovery	networks	Vec<{}>	always
+response	GET /studio-kits/v1/session-settings/discovery	networks.id	String	always
+response	GET /studio-kits/v1/session-settings/discovery	networks.name	String	always
+response	GET /studio-kits/v1/session-settings/discovery	networks.shared	bool	always
+response	GET /studio-kits/v1/session-settings/discovery	networks.subnets	Vec<{}>	always
+response	GET /studio-kits/v1/session-settings/discovery	networks.subnets.cidr	String	always
+response	GET /studio-kits/v1/session-settings/discovery	networks.subnets.id	String	always
+response	GET /studio-kits/v1/session-settings/discovery	networks.subnets.ip_version	u8	always
+response	GET /studio-kits/v1/session-settings/discovery	networks.subnets.name	String	always
+response	GET /studio-kits/v1/session-settings/discovery	project	{}	always
+response	GET /studio-kits/v1/session-settings/discovery	project.id	String	always
+response	GET /studio-kits/v1/session-settings/discovery	project.name	String	always
+response	GET /studio-kits/v1/session-settings/discovery	quotas	{}	always
+response	GET /studio-kits/v1/session-settings/discovery	quotas.cores_left	i64	optional
+response	GET /studio-kits/v1/session-settings/discovery	quotas.instances_left	i64	optional
+response	GET /studio-kits/v1/session-settings/discovery	quotas.memory_gib_left	i64	optional
+response	GET /studio-kits/v1/session-settings/discovery	quotas.volume_gib_left	i64	optional
+response	GET /studio-kits/v1/session-settings/discovery	quotas.volumes_left	i64	optional
+response	GET /studio-kits/v1/session-settings/discovery	volume_types	Vec<{}>	always
+response	GET /studio-kits/v1/session-settings/discovery	volume_types.gib_left	i64	optional
+response	GET /studio-kits/v1/session-settings/discovery	volume_types.id	String	always
+response	GET /studio-kits/v1/session-settings/discovery	volume_types.name	String	always
+response	GET /studio-kits/v1/session-settings/readiness	error	String	optional
+response	GET /studio-kits/v1/session-settings/readiness	report	{}	optional
+response	GET /studio-kits/v1/session-settings/readiness	report.checked_at	u64	optional
+response	GET /studio-kits/v1/session-settings/readiness	report.checks	Vec<{}>	optional
+response	GET /studio-kits/v1/session-settings/readiness	report.checks.detail	String	optional
+response	GET /studio-kits/v1/session-settings/readiness	report.checks.fix	String	optional
+response	GET /studio-kits/v1/session-settings/readiness	report.checks.id	String	optional
+response	GET /studio-kits/v1/session-settings/readiness	report.checks.ok	bool	optional
+response	GET /studio-kits/v1/session-settings/readiness	report.fingerprint	String	optional
+response	GET /studio-kits/v1/session-settings/readiness	report.ok	bool	optional
+response	GET /studio-kits/v1/session-settings/readiness	report.request	String	optional
+response	GET /studio-kits/v1/session-settings/readiness	running	bool	always
+response	GET /studio-kits/v1/session-settings/readiness	started_at	u64	optional
 response	GET /studio-llm/v1/client-config	developer_message_settings	String	always
 response	GET /studio-llm/v1/client-config	model	String	optional
 response	GET /studio-llm/v1/client-config	provider	String	optional
@@ -10822,6 +10872,53 @@ response	POST /studio-kits/v1/projects/{}/installations/{}/reconcile	scope	Strin
 response	POST /studio-kits/v1/projects/{}/installations/{}/reconcile	source	String	always
 response	POST /studio-kits/v1/projects/{}/installations/{}/reconcile	status	String	always
 response	POST /studio-kits/v1/projects/{}/installations/{}/reconcile	version	String	always
+response	POST /studio-kits/v1/session-image-sync	pinned	Value	optional
+response	POST /studio-kits/v1/session-image-sync	sync	Value	always
+response	POST /studio-kits/v1/session-settings/connect	credential_set	bool	always
+response	POST /studio-kits/v1/session-settings/connect	discovery	{}	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.flavors	Vec<{}>	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.flavors.boot_from_volume	bool	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.flavors.disk_gib	u32	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.flavors.id	String	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.flavors.memory_gib	u32	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.flavors.name	String	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.flavors.vcpus	u16	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.networks	Vec<{}>	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.networks.id	String	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.networks.name	String	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.networks.shared	bool	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.networks.subnets	Vec<{}>	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.networks.subnets.cidr	String	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.networks.subnets.id	String	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.networks.subnets.ip_version	u8	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.networks.subnets.name	String	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.project	{}	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.project.id	String	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.project.name	String	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.quotas	{}	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.quotas.cores_left	i64	optional
+response	POST /studio-kits/v1/session-settings/connect	discovery.quotas.instances_left	i64	optional
+response	POST /studio-kits/v1/session-settings/connect	discovery.quotas.memory_gib_left	i64	optional
+response	POST /studio-kits/v1/session-settings/connect	discovery.quotas.volume_gib_left	i64	optional
+response	POST /studio-kits/v1/session-settings/connect	discovery.quotas.volumes_left	i64	optional
+response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types	Vec<{}>	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.gib_left	i64	optional
+response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.id	String	always
+response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.name	String	always
+response	POST /studio-kits/v1/session-settings/connect	settings	Value	always
+response	POST /studio-kits/v1/session-settings/readiness	error	String	optional
+response	POST /studio-kits/v1/session-settings/readiness	report	{}	optional
+response	POST /studio-kits/v1/session-settings/readiness	report.checked_at	u64	optional
+response	POST /studio-kits/v1/session-settings/readiness	report.checks	Vec<{}>	optional
+response	POST /studio-kits/v1/session-settings/readiness	report.checks.detail	String	optional
+response	POST /studio-kits/v1/session-settings/readiness	report.checks.fix	String	optional
+response	POST /studio-kits/v1/session-settings/readiness	report.checks.id	String	optional
+response	POST /studio-kits/v1/session-settings/readiness	report.checks.ok	bool	optional
+response	POST /studio-kits/v1/session-settings/readiness	report.fingerprint	String	optional
+response	POST /studio-kits/v1/session-settings/readiness	report.ok	bool	optional
+response	POST /studio-kits/v1/session-settings/readiness	report.request	String	optional
+response	POST /studio-kits/v1/session-settings/readiness	running	bool	always
+response	POST /studio-kits/v1/session-settings/readiness	started_at	u64	optional
 response	POST /studio-mcp/v1/messages	error	Value	optional
 response	POST /studio-mcp/v1/messages	id	Value	always
 response	POST /studio-mcp/v1/messages	jsonrpc	String	always
@@ -13109,6 +13206,7 @@ route	DELETE /studio-kits/v1/organization-shelf/{}
 route	DELETE /studio-kits/v1/platform-shelf/{}
 route	DELETE /studio-kits/v1/project-kits/{}
 route	DELETE /studio-kits/v1/projects/{}/installations/{}
+route	DELETE /studio-kits/v1/session-image-sync
 route	DELETE /studio-organizations/v1/access-grants
 route	DELETE /studio-organizations/v1/logo
 route	DELETE /studio-organizations/v1/organizations/{}
@@ -13335,7 +13433,10 @@ route	GET /studio-kits/v1/project-phase
 route	GET /studio-kits/v1/project-phases
 route	GET /studio-kits/v1/projects/{}/installations
 route	GET /studio-kits/v1/projects/{}/repositories
+route	GET /studio-kits/v1/session-image-sync
 route	GET /studio-kits/v1/session-settings
+route	GET /studio-kits/v1/session-settings/discovery
+route	GET /studio-kits/v1/session-settings/readiness
 route	GET /studio-llm/v1/client-config
 route	GET /studio-llm/v1/keys
 route	GET /studio-llm/v1/models
@@ -13622,6 +13723,9 @@ route	POST /studio-kits/v1/projects/{}/installations
 route	POST /studio-kits/v1/projects/{}/installations/{}/materializations
 route	POST /studio-kits/v1/projects/{}/installations/{}/materialize
 route	POST /studio-kits/v1/projects/{}/installations/{}/reconcile
+route	POST /studio-kits/v1/session-image-sync
+route	POST /studio-kits/v1/session-settings/connect
+route	POST /studio-kits/v1/session-settings/readiness
 route	POST /studio-llm/v1/chat/completions
 route	POST /studio-llm/v1/providers/{}/{}
 route	POST /studio-llm/v1/workspaces/{}/chat/completions

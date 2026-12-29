@@ -264,7 +264,7 @@ spec:
             # `grpc`: the directory kit gears register with (backend.kitGears).
             - { name: grpc, containerPort: {{ .Values.backend.kitGears.grpcPort }} }
             {{- end }}
-            {{- if include "studio-web.sessionApiOn" . }}
+            {{- if include "studio-web.sessionApiListen" . }}
             # `session-api`: what a session's /studio-api bridge reaches (#1330).
             - { name: session-api, containerPort: {{ .Values.backend.sessions.apiPort | default 8091 }} }
             {{- end }}
@@ -411,12 +411,19 @@ spec:
               value: {{ (first (default (list) .Values.imagePullSecrets) | default dict).name | default "" | quote }}
             - name: STUDIO_SESSION_IMAGE
               value: "{{ .Values.backend.sessions.image.repository }}:{{ default .Values.backend.image.tag .Values.backend.sessions.image.tag }}"
+            # The VM session guest image the backend publishes into the
+            # installation's Glance (kits/vm-sessions, image_sync.rs). Empty:
+            # named after the session image above and the edition.
+            - name: STUDIO_VM_GUEST_IMAGE
+              value: {{ ((.Values.backend.vmSessions).guestImage) | default "" | quote }}
+            - name: STUDIO_VM_GUEST_REGISTRY_AUTH
+              valueFrom: { secretKeyRef: { name: {{ .Values.backend.appSecrets.existingSecret }}, key: vm_guest_registry_auth, optional: true } }
             - name: STUDIO_SESSION_GATEWAY_URL
               # Address a Service port, not a container port: 80 maps to
               # targetPort http; where the session policy is closed, the
               # session API listener's port instead (#1330).
               value: {{ include "studio-web.sessionGatewayUrl" . | quote }}
-            {{- if include "studio-web.sessionApiOn" . }}
+            {{- if include "studio-web.sessionApiListen" . }}
             # The session API listener (#1330): the only backend port a closed
             # session network reaches; it lets a call on to the API (this
             # container's port http) only on the session allow-list.
@@ -424,6 +431,25 @@ spec:
               value: "0.0.0.0:{{ .Values.backend.sessions.apiPort | default 8091 }}"
             - name: STUDIO_SESSION_API_UPSTREAM
               value: "127.0.0.1:{{ .Values.backend.port }}"
+            {{- end }}
+            # The installation, as the vm-sessions kit names what it owns in a
+            # cloud project shared with other installations (#1341).
+            - name: STUDIO_INSTALLATION_ID
+              value: "{{ .Release.Namespace }}/{{ include "studio-web.fullname" . }}"
+            {{- with .Values.backend.sessionApi.vmService }}
+            {{- if .enabled }}
+            # The session API for VMs (backend.sessionApi.vmService): the
+            # default gateway URL of VM sessions, fixed or read from the
+            # Service's load balancer address.
+            - name: STUDIO_VM_GATEWAY_SERVICE
+              value: "{{ include "studio-web.fullname" $ }}-backend-vm"
+            - name: STUDIO_VM_GATEWAY_PORT
+              value: {{ $.Values.backend.sessions.apiPort | default 8091 | quote }}
+            {{- if .gatewayUrl }}
+            - name: STUDIO_VM_GATEWAY_URL
+              value: {{ .gatewayUrl | quote }}
+            {{- end }}
+            {{- end }}
             {{- end }}
             {{- /* Session size, workspace claim and extra environment: each
                    rendered only when set, so an installation that sets none

@@ -72,6 +72,13 @@ pub trait Cloud: Send + Sync {
     async fn egress_closed(&self) -> Result<bool> {
         Ok(false)
     }
+    /// Bring what the runtime keeps for sessions in line with the settings
+    /// the driver was just built from (the Studio-managed security group,
+    /// [`crate::security_group`]); `port` is the IDE runtime's. Launches do
+    /// it again, so a failure here only waits for the next one.
+    async fn prepare(&self, _port: u16) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// How long a runtime's answer on closed egress is kept before it is read
@@ -145,7 +152,7 @@ pub fn user_data(
         .and_then(|s| settings.sizes.get(&s.id))
         .is_some_and(|s| s.windows_image.is_some())
     {
-        let config = json!({"env":env,"serial":serial,"new":new,"port":spec.runtime.container_port,"backend":settings.backend_ip});
+        let config = json!({"env":env,"serial":serial,"new":new,"port":spec.runtime.container_port,"backend":settings.backend()?});
         return Ok(include_str!("../../image/windows.ps1")
             .replace("__CONFIG__", &STANDARD.encode(config.to_string())));
     }
@@ -163,7 +170,7 @@ pub fn user_data(
         file("session.env", env.join("\n"));
     }
     file("port", spec.runtime.container_port.to_string());
-    file("backend-ip", settings.backend_ip.to_string());
+    file("backend-ip", settings.backend()?.to_string());
     if let Some(allow) = &settings.egress_allow {
         file("egress", crate::egress::guest_lines(allow));
     }
@@ -214,8 +221,20 @@ impl DriverFactory for Factory {
         let Some((raw, credential)) = config else {
             return Ok(None);
         };
-        let settings: Settings = serde_json::from_value(raw)?;
+        let mut settings: Settings = serde_json::from_value(raw)?;
         settings.validate()?;
+        // The guest image of this release, synced into the cloud where the
+        // settings leave it to Studio (crate::image_sync); before the launch
+        // check, so a cloud still waiting for its image gets it.
+        crate::image_sync::installation().configure(&settings, credential.as_ref());
+        // Every value Studio derives must be resolved before the driver is
+        // built; until then only VM launches are refused, with what is missing.
+        settings.launchable()?;
+        // Unset, the gateway URL defaults to the chart's session API Service
+        // for VMs (backend.sessionApi.vmService), where it has an address.
+        if settings.gateway_url.is_none() {
+            settings.gateway_url = crate::gateway::default_url().await;
+        }
         let (name, cloud): (_, Box<dyn Cloud>) = match &settings.provider {
             Provider::KubeVirt { .. } => (
                 "kubevirt",
@@ -238,6 +257,11 @@ impl DriverFactory for Factory {
             egress: Default::default(),
         });
         pool::start(&driver, runtime);
+        let prepared = driver.clone();
+        let port = runtime.container_port;
+        tokio::spawn(async move {
+            let _ = prepared.cloud.prepare(port).await;
+        });
         Ok(Some((name, driver)))
     }
 }

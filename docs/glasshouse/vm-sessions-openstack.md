@@ -66,8 +66,37 @@ to update from, so a security fix means a rebuild and a new publish.
 
 ## 3. Publish it into Glance
 
-From a machine that reaches the project's identity endpoint and the
-registry, with Docker logged in to the registry:
+**The backend does this itself.** With the cloud connected and no `image`
+set in the kit's settings, the backend publishes the guest image of its own
+release into the project's Glance, verifies Glance's SHA-512 against the
+build's, pins it for launches and prunes releases older than the previous
+two that no server boots from (`docs/design/vm-sessions.md` §9.3). It needs:
+
+- the containerDisk of this release in the registry: the delivery
+  workflow's `session_vm_images` for the edition, tagged like the session
+  image. Another reference goes into the chart value
+  `backend.vmSessions.guestImage`;
+- the registry reachable from the backend, anonymously or with a pull
+  credential in the appSecrets key `vm_guest_registry_auth`
+  (`<user>:<token>`);
+- the cloud's image API reachable from the backend (the same identity
+  endpoint and application credential as the sessions).
+
+The readiness check (**Check** on the Virtual machines screen, `vm_check`)
+starts it when this release's image is missing and records the image and
+its checksum once it is in place; its `image` line shows the progress
+meanwhile. The MCP tool `vm_image_sync` (`action`: `status`, `start`,
+`cancel`) and REST `/studio-kits/v1/session-image-sync` follow or drive the
+sync directly. After an upgrade the backend syncs the new release's image by
+itself and launches move to it once it is in place.
+
+### Fallback: the script
+
+Where the backend cannot reach the registry or Glance, publish by hand (or
+with the `vm-image-glance` workflow), from a machine that reaches the
+project's identity endpoint and the registry, with Docker logged in to the
+registry, and set the printed id and SHA-512 as the kit's `image` and
+`sha512`:
 
 ```bash
 export OS_AUTH_URL=<identity-endpoint>/v3
@@ -104,10 +133,51 @@ so it does not keep an image alive.
 
 ## 4. The kit's settings
 
-A platform administrator sets them in **Platform → VM sessions** (or through
-the MCP tool `ide_session_settings_set`), together with the application
-credential's id and secret. Omitted on a later change, the credential is
-kept.
+### From Studio (ADR-0096 amendment 2026-12-29)
+
+A platform administrator can do all of this on **Platform → Virtual
+machines**, or through MCP:
+
+1. **Cloud.** Enter the identity URL and the application credential from
+   step 1, then press **Connect** (`vm_connect`). Studio signs in, reads the
+   project, and picks the network and the volume type if the project has
+   only one of each. It also proposes sizes from the flavors. The screen
+   then shows *connected · project &lt;name&gt;*. `vm_discover` lists what
+   the project offers.
+2. **Readiness.** Press **Check** (`vm_check`). In order: the cloud
+   sign-in, this release's guest image in Glance (synced when missing), the
+   Studio-managed security group, and the network paths a short-lived probe
+   VM tests (backend → VM on 3003, VM → Studio's gateway, each egress
+   entry), then whether every value a launch needs is set. The probe takes
+   a few minutes; the screen follows it (`vm_check` waits 90 seconds, then
+   call it again with `result_only`). Each check comes back with a fix when
+   it fails. **Copy request** puts the network check's request and the
+   other failing checks into a text you can send to the infrastructure
+   team. The guest image (with its checksum), the security group and the
+   backend address are values Studio manages, and passed checks fill them
+   in; the gateway URL comes from the chart (§13.6 of the design). Until
+   they are known, only VM launches are refused, and the refusal names what
+   is missing.
+3. **Sizes.** Edit the sizes as rows: a name, and a flavor picked from the
+   list, which fills in vCPUs and memory.
+4. **Where sessions run.** Containers, Both, or VMs only. Both and VMs only
+   unlock once the check is green. VMs only also needs a check that is less
+   than 30 minutes old, and an explicit confirmation, because containers no
+   longer start after that (`confirm_vms_only: true` on
+   `ide_session_runtime_set`).
+
+The network, the volume type, the disks, GPU organizations and the egress
+allow-list are under **Advanced**. The table below lists every setting for
+an installation that sets them by hand (`ide_session_settings_set`). It
+also covers what a save keeps: a value Studio derives that the request
+leaves out keeps its stored value.
+
+### By hand
+
+A platform administrator can also set the values on the same screen or with
+the MCP tool `ide_session_settings_set`, together with the application
+credential's id and secret. If a later change omits the credential, the
+stored one is kept.
 
 | Setting | Value |
 |---|---|
@@ -115,11 +185,11 @@ kept.
 | `provider.auth_url` | `<identity-endpoint>/v3` |
 | `provider.project` | the project's id from step 1 |
 | `provider.network` | the id of the network the sessions get their address on (`<session-network>`); it must route to and from the backend |
-| `provider.security_group` | a group that lets in the backend's address (`backend_ip`/32) on the session's port; the driver checks it before each launch |
-| `provider.image`, `provider.sha512` | the id and the SHA-512 the publish script printed |
+| `provider.security_group` | unset: Studio creates and keeps its own group (the check records its id); set only to use a group of your own that lets in the backend's address (`backend_ip`/32) on the session's port, which the driver checks before each launch and never changes |
+| `provider.image`, `provider.sha512` | unset: Studio publishes and pins this release's image (step 3); set only to pin an image by hand, the id and the SHA-512 the publish script printed |
 | `provider.boot_gib` | the root volume's size, 10–2048 GiB (default 40) |
 | `provider.volume_type` | a Cinder type the project **has quota for** |
-| `backend_ip` | the backend's private address, as the sessions reach it; the backend's traffic to the session network must leave from it (a fixed source address) |
+| `backend_ip` | unset: the check detects it; else the backend's private address, as the sessions reach it; the backend's traffic to the session network must leave from it (a fixed source address). A check that detects another address records that one |
 | `gateway_url` | the backend's session API (port 8091) as a VM reaches it, on a stable address an internal load balancer or a NodePort gives it: `http://<session-api-address>:8091/cf`. Every Studio URL of the session's environment moves onto it. Required where session egress is closed; there an IPv4 address that is `backend_ip` or in a TCP entry of `egress_allow` ([vm-sessions §13.6](../design/vm-sessions.md#136-how-a-vm-session-reaches-studio)) |
 | `sizes.<id>.flavor` | a flavor per size |
 | `workspace_gib` | each session's workspace volume |

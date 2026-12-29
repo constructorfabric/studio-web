@@ -192,6 +192,13 @@ impl SettingsStore for Store {
         self.write(&key, &stored, replace).await?;
         Ok(stored.public())
     }
+    async fn credential(&self, caller: &SecurityContext) -> Result<Option<(String, String)>> {
+        self.authorize(caller).await?;
+        Ok(self
+            .read::<Stored>(&self.config_key())
+            .await?
+            .and_then(|s| s.credential))
+    }
 }
 #[async_trait]
 impl DriverStorage for Store {

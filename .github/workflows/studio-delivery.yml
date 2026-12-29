@@ -728,6 +728,11 @@ jobs:
           refuses --set "$np.mode=shut"
           echo ok
 
+      # The session API Service for VM sessions (#1341): off by default; on,
+      # the session API port alone on a LoadBalancer, the listener started.
+      - name: Chart renders the session API Service for VMs
+        run: bash scripts/check-chart-vm-service.sh
+
       # The session registry is process-local, so IDE sessions and a second
       # backend replica cannot both be asked for. The chart refuses to render
       # that combination; this asserts the refusal still happens, because a

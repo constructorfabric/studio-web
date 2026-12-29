@@ -12,7 +12,7 @@ spec:
     # The directory kit gears register with (backend.kitGears).
     - { name: grpc, port: {{ .Values.backend.kitGears.grpcPort }}, targetPort: grpc }
     {{- end }}
-    {{- if include "studio-web.sessionApiOn" . }}
+    {{- if include "studio-web.sessionApiListen" . }}
     # What a session's /studio-api bridge reaches (#1330).
     - { name: session-api, port: {{ .Values.backend.sessions.apiPort | default 8091 }}, targetPort: session-api }
     {{- end }}

@@ -32,7 +32,7 @@ pub struct EgressRule {
     pub ports: Vec<u16>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Protocol {
     #[default]
@@ -124,10 +124,10 @@ pub fn guest_lines(allow: &[EgressRule]) -> String {
 /// backend's own address (any port, as the guest's firewall and
 /// [`rule_allowed`] both let it), or an entry's network with that port. What
 /// a guest's way to Studio (the settings' `gateway_url`) must pass where
-/// egress is closed.
-pub fn reaches(addr: Ipv4Addr, port: u16, backend: Ipv4Addr, allow: &[EgressRule]) -> bool {
+/// egress is closed. A backend address not known yet reaches nothing.
+pub fn reaches(addr: Ipv4Addr, port: u16, backend: Option<Ipv4Addr>, allow: &[EgressRule]) -> bool {
     let host = (u32::from(addr), 32);
-    within(host, (u32::from(backend), 32))
+    backend.is_some_and(|backend| within(host, (u32::from(backend), 32)))
         || allow.iter().any(|entry| {
             entry.protocol == Protocol::Tcp
                 && entry.ports.contains(&port)
@@ -260,14 +260,14 @@ mod tests {
     fn the_guest_gateway_reaches_the_backend_or_an_entry_with_its_port() {
         let ip = |s: &str| s.parse::<Ipv4Addr>().unwrap();
         // The backend's address on any port.
-        assert!(reaches(BACKEND, 8091, BACKEND, &[]));
+        assert!(reaches(BACKEND, 8091, Some(BACKEND), &[]));
         // Inside a TCP entry, on its port only.
-        assert!(reaches(ip("192.0.2.10"), 443, BACKEND, &allow()));
-        assert!(!reaches(ip("192.0.2.10"), 8091, BACKEND, &allow()));
+        assert!(reaches(ip("192.0.2.10"), 443, Some(BACKEND), &allow()));
+        assert!(!reaches(ip("192.0.2.10"), 8091, Some(BACKEND), &allow()));
         // A UDP entry does not carry an HTTP connection.
-        assert!(!reaches(ip("198.51.100.53"), 53, BACKEND, &allow()));
+        assert!(!reaches(ip("198.51.100.53"), 53, Some(BACKEND), &allow()));
         // Outside every entry.
-        assert!(!reaches(ip("203.0.113.5"), 443, BACKEND, &allow()));
+        assert!(!reaches(ip("203.0.113.5"), 443, Some(BACKEND), &allow()));
     }
 
     #[test]

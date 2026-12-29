@@ -257,11 +257,11 @@ mod settings_tests {
         let mut settings = crate::fake::settings();
         settings.provider = Provider::OpenStack {
             auth_url: "https://keystone.example.com".into(),
-            project: uuid::Uuid::from_u128(1),
-            network: uuid::Uuid::from_u128(2),
-            security_group: uuid::Uuid::from_u128(3),
-            image: uuid::Uuid::from_u128(4),
-            sha512: "a".repeat(128),
+            project: Some(uuid::Uuid::from_u128(1)),
+            network: Some(uuid::Uuid::from_u128(2)),
+            security_group: Some(uuid::Uuid::from_u128(3)),
+            image: Some(uuid::Uuid::from_u128(4)),
+            sha512: Some("a".repeat(128)),
             boot_gib: crate::settings::DEFAULT_BOOT_GIB,
             volume_type: None,
         };

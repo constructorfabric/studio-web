@@ -1,11 +1,19 @@
 //! IDE session operations use the caller's access to the session service.
 mod admin;
+mod discovery;
 mod driver;
 pub mod egress;
 #[cfg(test)]
 mod fake;
+#[cfg(test)]
+mod fake_cloud;
+mod gateway;
+pub mod image_sync;
 mod kubevirt;
 mod openstack;
+mod probe;
+pub mod readiness;
+mod security_group;
 pub mod settings;
 
 use serde_json::{Map, Value, json};

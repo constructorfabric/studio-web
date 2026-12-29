@@ -87,10 +87,13 @@ environment, and the listener's address in it is the in-cluster Service name
 network can neither resolve nor reach. The operator:
 
 1. exposes the session API port (8091) to the VM network on a stable
-   address, through an internal load balancer Service or a NodePort behind a
-   fixed address; only that port, never the API port;
-2. sets the kit's **`gateway_url`** to it (`http://192.0.2.10:8091/cf`) on
-   the Virtual machines screen or through `ide_session_settings_set`. The
+   address: the chart's `backend.sessionApi.vmService` (a LoadBalancer
+   Service with the internal load balancer's annotations, off by default),
+   or a NodePort behind a fixed address; only that port, never the API port;
+2. leaves the kit's **`gateway_url`** unset to take that Service's address
+   (`http://<load balancer address>:8091/cf`, or the chart's fixed
+   `gatewayUrl`), or sets it (`http://192.0.2.10:8091/cf`) on the Virtual
+   machines screen or through `ide_session_settings_set`. The
    driver moves every Studio URL of the session's environment onto it
    (`STUDIO_GATEWAY_URL`, the model proxy's `ANTHROPIC_BASE_URL` and
    `OPENAI_BASE_URL`, any other value under the gateway) before it reaches
@@ -101,6 +104,16 @@ network can neither resolve nor reach. The operator:
 4. gives the backend's traffic towards the VM network one fixed source
    address, `backend_ip`: the guest and the session group accept the session
    port from that address alone.
+
+Where the settings name no security group (or Studio's own), Studio manages
+the session group itself and keeps it to exactly these paths: ingress on
+3003 from `backend_ip`, egress to the gateway and the allow-list, nothing
+else. The readiness check (`vm_check`, on the Virtual machines screen as
+Check) boots a probe VM that reports the backend's address as the VM sees
+it (recorded as `backend_ip`) and whether the gateway (`gateway_path`) and
+each entry (`egress_<n>`) are reachable, with a request text for the
+infrastructure team
+([vm-sessions §13.2](../design/vm-sessions.md#132-openstack)).
 
 Where the edition guarantees `session-egress-closed`, a VM launch without
 `gateway_url`, with a host name instead of an IPv4 address, or with an
