@@ -41,6 +41,7 @@ pub(crate) const PROTECTION_UNAVAILABLE: &str = "BUILD_PROTECTION_UNAVAILABLE";
 const GEAR: &str = "studio-environments";
 
 pub(crate) const BUILD_LOG_MASKED: &str = "build_log.masked";
+pub(crate) const DEPLOYMENT_LOG_MASKED: &str = "deployment_log.masked";
 pub(crate) const BUILD_PROTECTION_REFUSED: &str = "build.protection_refused";
 pub(crate) const DEPLOYMENT_PROTECTION_REFUSED: &str = "deployment.protection_refused";
 
@@ -50,8 +51,21 @@ inventory::submit! {
         action: BUILD_LOG_MASKED,
         gate: Gate::Noted,
         routes: &["GET /studio-environments/v1/builds/{build_id}/log"],
-        detail: &["build_id", "withheld", "secrets", "whole"],
-        summary: "A build's log was shown with protected code or secrets withheld.",
+        detail: &["build_id", "withheld", "secrets", "blocks", "whole"],
+        summary: "A build's log was shown with protected code, long code blocks or secrets \
+                  withheld.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: DEPLOYMENT_LOG_MASKED,
+        gate: Gate::Noted,
+        routes: &["GET /studio-environments/v1/deployments/{deployment_id}/logs"],
+        detail: &["deployment_id", "withheld", "secrets", "blocks", "whole"],
+        summary: "A deployed release's container logs were shown with protected code, long \
+                  code blocks or secrets withheld.",
     }
 }
 
@@ -85,6 +99,44 @@ inventory::submit! {
 static INDEXES: LazyLock<TtlCache<String, Option<Arc<ProtectedLines>>>> =
     LazyLock::new(|| TtlCache::new(Duration::from_secs(10 * 60), 4));
 
+/// How a protected log is masked: against the protected code (`None`: it
+/// could not be read, the log is withheld whole), and, in the Glasshouse
+/// edition, its long code blocks withheld too.
+pub(crate) struct Masker {
+    index: Option<Arc<ProtectedLines>>,
+    blocks: bool,
+}
+
+impl Masker {
+    pub(crate) fn mask(&self, text: &str) -> protection::Masked {
+        let masked = match &self.index {
+            Some(index) => index.mask(text),
+            None => return protection::withheld_whole(text),
+        };
+        if self.blocks {
+            protection::mask_code_blocks(masked)
+        } else {
+            masked
+        }
+    }
+}
+
+/// What the masking of a log's parts came to.
+#[derive(Default)]
+struct Tally {
+    withheld: usize,
+    secrets: usize,
+    blocks: usize,
+}
+
+impl Tally {
+    fn add(&mut self, m: &protection::Masked) {
+        self.withheld += m.withheld;
+        self.secrets += m.secrets;
+        self.blocks += m.blocks;
+    }
+}
+
 /// One source's checkout, and the vendor's revisions in it.
 struct Protected {
     dir: PathBuf,
@@ -103,37 +155,107 @@ impl EnvironmentService {
         build_id: &str,
     ) -> Result<BuildLog> {
         let mut log = self.build_log(ctx, project, build_id).await?;
+        let Some(masker) = self.masker(ctx, project).await else {
+            return Ok(log);
+        };
+        let mut total = Tally::default();
+        for step in &mut log.steps {
+            let masked = masker.mask(&step.log);
+            total.add(&masked);
+            step.log = masked.text;
+        }
+        self.note_masked(
+            ctx,
+            project,
+            BUILD_LOG_MASKED,
+            ("build_id", build_id),
+            &total,
+            &masker,
+        )
+        .await?;
+        Ok(log)
+    }
+
+    /// [`Self::logs`], as the caller is shown them: each container's log of
+    /// a deployed release masked as a build's log is, where it is protected
+    /// -- a running server can print its own sources too -- and the masking
+    /// noted in the organization's audit.
+    pub async fn logs_shown(
+        &self,
+        ctx: &SecurityContext,
+        caller: &SecurityContext,
+        org: Uuid,
+        project: Option<Uuid>,
+        id: Uuid,
+        lines: i64,
+    ) -> Result<Vec<crate::deploy::ContainerLog>> {
+        let project_id = self.deployment_of(ctx, org, project, id).await?.project_id;
+        let mut logs = self.logs(ctx, caller, org, project, id, lines).await?;
+        let Some(masker) = self.masker(ctx, project_id).await else {
+            return Ok(logs);
+        };
+        let mut total = Tally::default();
+        for log in &mut logs {
+            let masked = masker.mask(&log.text);
+            total.add(&masked);
+            log.text = masked.text;
+        }
+        self.note_masked(
+            ctx,
+            project_id,
+            DEPLOYMENT_LOG_MASKED,
+            ("deployment_id", &id.to_string()),
+            &total,
+            &masker,
+        )
+        .await?;
+        Ok(logs)
+    }
+
+    /// How the project's logs are masked; `None` where they are not
+    /// protected (not the Glasshouse edition and no vendor's code).
+    async fn masker(&self, ctx: &SecurityContext, project: Uuid) -> Option<Masker> {
         let sources = self.protected_sources(ctx, project).await;
         let vendor = sources
             .iter()
             .any(|s| s.as_ref().is_some_and(|s| !s.revisions.is_empty()));
-        if !protection::guaranteed() && !vendor {
-            return Ok(log);
+        let guaranteed = protection::guaranteed();
+        if !guaranteed && !vendor {
+            return None;
         }
-        let index = protected_lines(sources).await;
-        let (mut withheld, mut secrets) = (0, 0);
-        for step in &mut log.steps {
-            let masked = match &index {
-                Some(index) => index.mask(&step.log),
-                None => protection::withheld_whole(&step.log),
-            };
-            withheld += masked.withheld;
-            secrets += masked.secrets;
-            step.log = masked.text;
+        Some(Masker {
+            index: protected_lines(sources).await,
+            blocks: guaranteed,
+        })
+    }
+
+    /// The masking of one log read, in the organization's audit: how many
+    /// lines, secrets and blocks, never what they said. Nothing when
+    /// nothing was masked.
+    async fn note_masked(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        action: &'static str,
+        subject: (&'static str, &str),
+        total: &Tally,
+        masker: &Masker,
+    ) -> Result<()> {
+        if total.withheld == 0 && total.secrets == 0 {
+            return Ok(());
         }
-        if withheld > 0 || secrets > 0 {
-            let org = self.organization_of_project(ctx, project).await?;
-            let event = AuditEvent::new(ctx, org, GEAR, BUILD_LOG_MASKED)
-                .on(project.to_string())
-                .with(json!({
-                    "build_id": build_id,
-                    "withheld": withheld,
-                    "secrets": secrets,
-                    "whole": index.is_none(),
-                }));
-            Audit::new(self.hub.clone()).note(ctx, event).await;
-        }
-        Ok(log)
+        let org = self.organization_of_project(ctx, project).await?;
+        let mut detail = serde_json::Map::new();
+        detail.insert(subject.0.to_owned(), json!(subject.1));
+        detail.insert("withheld".to_owned(), json!(total.withheld));
+        detail.insert("secrets".to_owned(), json!(total.secrets));
+        detail.insert("blocks".to_owned(), json!(total.blocks));
+        detail.insert("whole".to_owned(), json!(masker.index.is_none()));
+        let event = AuditEvent::new(ctx, org, GEAR, action)
+            .on(project.to_string())
+            .with(serde_json::Value::Object(detail));
+        Audit::new(self.hub.clone()).note(ctx, event).await;
+        Ok(())
     }
 
     /// The vendor's code imported into the build's repositories (`repo` and
@@ -425,6 +547,7 @@ pub(crate) fn protection_code(why: &str) -> Option<&'static str> {
         IMAGE_CARRIES_SOURCE,
         IMAGE_UNCHECKED,
         RUNNER_IMAGES_UNCHECKED,
+        RESEARCH_IMAGES_UNCHECKED,
     ]
     .into_iter()
     .find(|code| why.contains(code))
@@ -459,4 +582,25 @@ pub(crate) async fn refuse_runner_images(
         "{RUNNER_IMAGES_UNCHECKED}: build protection deploys only images Studio built and \
          checked; images a CI runner pushed are not taken"
     )
+}
+
+/// The code a build in a Constructor Research environment is refused with
+/// where the edition guarantees build protection: Research builds the
+/// images and keeps them in its own registry, so Studio cannot check them
+/// for the source, nor say they stay in the organization's registry.
+pub(crate) const RESEARCH_IMAGES_UNCHECKED: &str = "BUILD_RESEARCH_IMAGES_UNCHECKED";
+
+/// Under build protection, the refusal of a build Research would make: its
+/// code and why. `None` where protection is off.
+pub(crate) fn research_refused() -> Option<(&'static str, String)> {
+    protection::guaranteed().then(|| {
+        (
+            RESEARCH_IMAGES_UNCHECKED,
+            "build protection builds images only in the organization's own cluster, where \
+             Studio checks each one for the project's source before it is pushed to the \
+             organization's registry; Constructor Research builds and keeps its images \
+             itself. Build for an environment on one of the organization's clusters"
+                .to_owned(),
+        )
+    })
 }
