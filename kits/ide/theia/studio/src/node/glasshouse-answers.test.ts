@@ -68,6 +68,12 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
         expect(result.secrets).toBe(1);
     });
 
+    it("removes the session's own secrets by value, a mirror's npm token included", () => {
+        const result = new VendorAnswerIndex(['npm_MirrorReadOnly0123456789']).filter('the test printed npm_MirrorReadOnly0123456789 twice: npm_MirrorReadOnly0123456789');
+        expect(result.text).toBe('the test printed [secret removed] twice: [secret removed]');
+        expect(result.secrets).toBe(2);
+    });
+
     it("knows the vendor's code by the import revision, so code added later is the company's", () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-answers-'));
         const git = (...args: string[]) => execFileSync('git', args, { cwd: root }).toString().trim();

@@ -598,6 +598,62 @@ export interface BuildRefs {
   sources?: { items: Omit<BuildRefs, 'sources'>[]; total: number };
 }
 
+/** One image an own build produces, as its plan says it (#1052). */
+export interface BuildPlanImage {
+  app: string;
+  name: string;
+  /** The repository it is built from; absent: the project's own. */
+  repository?: string | null;
+  dockerfile: string;
+  context: string;
+  /** The stage of a multi-stage Dockerfile; absent: the last. */
+  target?: string | null;
+  /** The recipe Studio generated its Dockerfile by; absent: the repository's own. */
+  generated?: string | null;
+}
+
+/** A configuration secret the Dockerfiles read while they build: its key and whether the environment sets it, never its value. */
+export interface BuildPlanSecret {
+  key: string;
+  used_by: string[];
+  set: boolean;
+}
+
+/** A build setup question a part needs answered, and whether it is. */
+export interface BuildPlanInput {
+  part: string;
+  key: string;
+  kind: 'build_arg' | 'health_path' | string;
+  prompt: string;
+  set: boolean;
+}
+
+/** `POST /studio-environments/v1/builds/plan`: what a build would do, said before it starts (ADR-0062 §8, #1052). */
+export interface BuildPlanView {
+  environment_id: string;
+  environment: string;
+  profile: string;
+  namespace: string;
+  build_namespace: string;
+  registry_prefix: string;
+  image_repositories: string[];
+  sources: { id: string; repository: string; ref: string; commit?: string | null }[];
+  warnings: string[];
+  refusal?: { code: string; message: string } | null;
+  images?: BuildPlanImage[];
+  build_secrets?: BuildPlanSecret[];
+  inputs?: BuildPlanInput[];
+  next_steps?: string[];
+}
+
+/** What a build is asked with: the environment whose cluster builds it, and the refs. */
+export interface StudioBuildRequest {
+  environment_id: string;
+  then_deploy?: boolean;
+  ref?: string;
+  refs?: Record<string, string>;
+}
+
 export interface StudioBuildStarted {
   build_id: string;
   run_id: string;

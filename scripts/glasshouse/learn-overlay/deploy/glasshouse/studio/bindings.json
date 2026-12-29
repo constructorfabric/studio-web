@@ -5,7 +5,7 @@
       "environment_id": "00000000-0000-0000-0000-000000000000",
       "values": {
         "fragment": "learner-app",
-        "host": "studio-glasshouse.cfabric.org",
+        "host": "studio.example.com",
         "upstreamOrigin": "https://dev.example.com"
       }
     }

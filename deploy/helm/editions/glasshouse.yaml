@@ -106,8 +106,18 @@ backend:
         - npm --prefix * run *
         - pnpm run *
         - pnpm test*
+        # A workspace package's tests (`pnpm --filter <package> test`).
+        - pnpm --filter * test*
+        - pnpm --filter * run test*
         - yarn run *
         - yarn test*
+        # Installs from the lockfile only, or from the store alone: no
+        # `pnpm add`, `dlx` or `exec`, and no bare `pnpm install`. The
+        # packages come from the npm mirror in `closed.allow`
+        # (docs/glasshouse/session-egress.md); scripts they run are held by
+        # the same lock as tests.
+        - pnpm install --frozen-lockfile*
+        - pnpm install --offline*
         - npx tsc*
         - npx jest*
         - npx eslint*

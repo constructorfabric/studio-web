@@ -32,6 +32,13 @@ with a SelfSubjectAccessReview each, whether the connection holds the rights
 `deploy/k8s/studio-environments/bootstrap.yaml` gives (`create namespaces`,
 `create rolebindings`, `bind clusterroles/admin`), and reports each in the
 answer's `checks`. A missing one does not fail the test.
+
+An agent adds, changes and tests an environment, of the organization's or of
+a project's own (`/project-environments`), through MCP: `environment_set`
+(added without `environment_id`, else replaced whole), `environment_test`,
+and `open_clusters` for the clusters a project may put one of its own on
+(read from `GET /environments` or `/project-environments`), which an
+administrator replaces whole with `open_clusters_set` (`PUT /open-clusters`).
 | `GET /targets?project_id=` | member | the environments the project may deploy to, its namespace in each, its bindings |
 | `PUT /bindings?project_id=` | member | bind each environment to the kubernetes profile it runs (a profile may run in several; ADR-0057) |
 | `POST /deployments?project_id=` | member | ask for a deploy: the chart (`.tgz`, base64), a published one (`chart_ref` `oci://<registry prefix>/…` and `chart_version`), or a build by id alone (`build`: its chart, images, commit and lock come from its record), or an earlier deployment again (`redeploy_of`), or `action: uninstall` of the release (`product`); refused into an environment with `promote_from` until the release succeeded there (ADR-0048); with `preview` (`name`, `ttl_hours`), into a namespace of its own that the sweep removes when it expires (ADR-0055); 202 `queued` or `awaiting_approval` |
@@ -40,7 +47,7 @@ answer's `checks`. A missing one does not fail the test.
 | `POST /build-workflows?project_id=` | member | propose `.github/workflows/studio-build-<product>.yml` for the product `product_file` describes (default the path the product record gives, `products/<id>/product.gdl`) to the project's repository as a pull request (ADR-0048 §5) |
 | `POST /environments/{environment_id}/push-tokens?project_id=` | member | a push-only token for named repositories under the environment's registry prefix, from the registry's token service (ADR-0048 §1); 201 |
 | `PUT`/`DELETE /config-secrets/{key}?project_id=&environment_id=` | member | set or remove a secret of the release's configuration there; the value goes to credstore and never comes back |
-| `POST /builds/plan?project_id=` | member | what `POST /builds` would do, without starting it: sources with their refs and connections, description revision, registry paths, namespace and build namespace, builder and Gearbox version, strictness, warnings, and the `refusal` it would meet (ADR-0062 §8) |
+| `POST /builds/plan?project_id=` | member | what `POST /builds` would do, without starting it: sources with their refs and connections, description revision, registry paths, namespace and build namespace, builder and Gearbox version, strictness, warnings; for an own build the `images` it produces (Dockerfile, stage), the `build_secrets` its Dockerfiles read with `set` per key (never a value) and the build setup's `inputs` with `set`; `next_steps` (a missing secret: set it as a configuration secret, `config_secret_set`); and the `refusal` it would meet (ADR-0062 §8, #1052) |
 | `GET /environments/{environment_id}/readiness` | member | `bootstrapped`, `namespace_limited` (with the namespaces given) or `partial` (with what is missing), asked of the cluster now (ADR-0062 §6) |
 | `GET /images?project_id=`, `GET /images/{image_id}` | member | the project's image and chart records, newest first, each with the live releases that run it; filters `environment_id`, `app`, `kind`, `state`, `build_id` |
 | `PUT`/`DELETE /images/{image_id}/pin` | member | keep an image past retention, or let it go |
@@ -197,7 +204,10 @@ reason, should the cluster change between the check and the run.
 
 `GET`/`PUT /project-build?project_id=` (`kind: own`, ADR-0054 §7): one image
 per Dockerfile and the repository's chart; such a build needs no saved
-product. Each image may carry `build_args` (names `[A-Z0-9_]`, one-line
+product. `GET /project-build/file?project_id=&path=` reads a build a file of
+the repository writes (`deploy/studio/project-build.json`), from the server's
+checkout, to fill the form from; nothing is saved. MCP: `project_build` (with
+`path` for the file) and `project_build_set`. Each image may carry `build_args` (names `[A-Z0-9_]`, one-line
 values), passed to BuildKit as `--opt build-arg:K=V`, and a `target` (the
 stage of a multi-stage Dockerfile, `--opt target=<stage>`), both through the
 `build` step's `STUDIO_BUILD_OPTS`, so they need no newer builder image.
@@ -344,8 +354,11 @@ once the run ends.
   directory removed afterwards; the rollout read.
 - `app_url.rs` (a module of `deploy.rs`) — where an installed release opens
   ("Open the product" on Releases): the annotation
-  `studio.constructor.tech/url` on one of its Ingresses, else
-  `https://<first host><first path>`; written into the outcome after
+  `studio.constructor.tech/url` on one of its Ingresses or Gateway API
+  HTTPRoutes (`gateway.networking.k8s.io/v1`), else an Ingress's
+  `https://<first host><first path>`, else an HTTPRoute's first hostname and
+  path match. HTTPRoutes the cluster does not serve or the connection may not
+  list (403, 404) leave the Ingresses alone; written into the outcome after
   `; runs at `, read back as the deployment's `public_url` and the Running
   step's `url`. A product chart sets the annotation from a value of its own
   (`studio.url` in scripts/glasshouse's overlay charts).
@@ -360,7 +373,9 @@ once the run ends.
   returned, the Job's images checked for the project's source and source
   maps before anything is published, a deploy refused that turns on a
   debugger, source maps or a directory listing, and the refusals in the
-  audit. On where the edition guarantees `build-protection`.
+  audit. The last lines of a crashing container a deploy's failure reason
+  quotes (`deploy.rs`, `watch_start`) go through the same masking
+  (`logs_masked`) first. On where the edition guarantees `build-protection`.
 - `build.rs` — a build in the organization's cluster: the Job, the start and
   watch runs, and the Job's own steps (`studio-backend build-prepare`,
   `build-publish`), which run in the builder image `builder_for` picks: the
