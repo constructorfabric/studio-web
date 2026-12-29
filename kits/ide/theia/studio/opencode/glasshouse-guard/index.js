@@ -59,7 +59,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 // Beside this file, not exported from it: OpenCode reads this module's exports as the plugin.
-import { effectiveLists, launchPolicy, toolAllowed } from "./lists.js";
+import { effectiveLists, launchPolicy, shellPattern, toolAllowed } from "./lists.js";
 
 const PREFIX = "Glasshouse boundary: ";
 const SECRET_ENV = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;
@@ -164,12 +164,11 @@ function seedCorepack(from, to) {
   }
 }
 
-const glob = (pattern) => new RegExp("^" + pattern.replace(/\*+/g, "*").split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
 // A repository's git folder, at any depth (a session's sources sit in folders under the workspace), and the root
 // repository Studio's entrypoint retires to .cf-studio/retired-root.git: closed to the agent's tools.
 const GIT_FOLDER = /(^|\/)\.git(\/|$)|(^|\/)\.cf-studio\/retired-root\.git(\/|$)/;
 
-// A glob over paths, whose "*" also stands for a line break: a folder's name may hold one. Commands keep `glob`,
+// A glob over paths, whose "*" also stands for a line break: a folder's name may hold one. Commands keep `shellPattern` (lists.js),
 // where a line break is not "anything" (`git diff*` must not cover a second command on the next line).
 const pathGlob = (pattern) => new RegExp("^" + pattern.replace(/\*+/g, "*").split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[\\s\\S]*") + "$");
 // The files OpenCode's own rules refuse to read as secret ("*.env", "*.env.*" in boundaryOpenCodeConfig,
@@ -426,7 +425,7 @@ export default {
     const mark = randomBytes(16).toString("hex");
     const lists = effectiveLists(options, launchPolicy(process.env.STUDIO_IDE_BOUNDARY));
     const allowed = lists.shellAllow;
-    const shellAllow = allowed.map(glob);
+    const shellAllow = allowed.map(shellPattern);
     const toolsAllowed = lists.tools;
     const toolsText = toolsAllowed === undefined ? undefined : toolsAllowed.length === 0
       ? "no tools are allowed in this workspace"

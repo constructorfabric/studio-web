@@ -80,3 +80,38 @@ export function toolAllowed(tools, name) {
   }
   return tools.some((entry) => !entry.startsWith("mcp:") && globMatches(entry, name));
 }
+
+/**
+ * Words of npm and pnpm (aliases included) that start something other than a project's own script: what a
+ * `{arg}` never is, and what no word of an `{args}` tail is, so `--filter x exec sh test` is not `--filter {arg} test*`.
+ */
+export const PACKAGE_SUBCOMMANDS = ["exec", "dlx", "x", "add", "install", "i", "ci", "remove", "rm", "uninstall", "un",
+  "update", "up", "upgrade", "link", "ln", "unlink", "publish", "run", "run-script", "create", "init", "patch",
+  "patch-commit", "rebuild", "env", "config", "set-script", "pkg"];
+
+const escape = (text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+const SUBCOMMAND = `(?:${PACKAGE_SUBCOMMANDS.map(escape).join("|")})(?![^\\s])`;
+const SHELL_PLACEHOLDERS = {
+  // One word: no blank, no quote, not an option, not a subcommand.
+  "{arg}": `(?!-)(?!${SUBCOMMAND})[^\\s"'\`]+`,
+  // More of the same word, glued on: `test{word}` is `test`, `test:unit`.
+  "{word}": "[^\\s]*",
+  // Further words, none of them a subcommand: a script's own arguments.
+  "{args}": `(?:\\s+(?!${SUBCOMMAND})[^\\s]+)*`,
+};
+
+/**
+ * A shellAllow entry as the regular expression a whole command line must match. `*` is anything but a line
+ * break; `{arg}`, `{word}` and `{args}` are the narrower pieces above, for an entry whose `*` would also take
+ * further words (`pnpm --filter * test*` takes `pnpm --filter x exec sh test`).
+ */
+export function shellPattern(pattern) {
+  const body = pattern
+    .split(/(\{arg\}|\{word\}|\{args\}|\*+)/)
+    .map((part) => SHELL_PLACEHOLDERS[part] ?? (part.startsWith("*") ? ".*" : escape(part)))
+    .join("");
+  return new RegExp("^" + body + "$");
+}
+
+/** A shellAllow entry as OpenCode's own `*` glob, which knows no `{arg}`: never narrower than the guard's check. */
+export const shellGlob = (pattern) => pattern.replace(/\{(?:arg|word|args)\}/g, "*");

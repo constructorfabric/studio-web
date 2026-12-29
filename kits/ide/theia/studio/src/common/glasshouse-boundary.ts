@@ -28,7 +28,11 @@ export interface BoundaryPolicy {
     enabled: boolean;
     /** The member cannot turn it off: the switch in Settings has no effect. */
     locked: boolean;
-    /** Shell commands the agent keeps, as `*` globs over the whole command line. Everything else is refused. */
+    /**
+     * Shell commands the agent keeps, as `*` globs over the whole command line. Everything else is refused. The
+     * guard also reads `{arg}` (one word, not an option or an npm/pnpm subcommand), `{word}` (more of that word)
+     * and `{args}` (further words, none a subcommand); OpenCode's own rules get them as `*` ({@link shellGlob}).
+     */
     shellAllow: string[];
     /** Workspace paths the agent cannot change (`*` globs): the files that decide what the allowed commands run. */
     protectedPaths: string[];
@@ -86,9 +90,9 @@ export type BoundaryPolicyReading =
 export const BOUNDARY_SHELL_ALLOWLIST = [
     'git status*', 'git diff*', 'git log*', 'git blame*', 'git show*',
     // Scripts the project defines. The agent cannot change the `scripts` section, so these stay the developer's.
-    'cd *', 'npm test*', 'npm run *', 'npm --prefix * run *', 'pnpm run *', 'pnpm test*',
+    'cd *', 'npm test*', 'npm run *', 'npm --prefix {arg} run {arg}{args}', 'pnpm run *', 'pnpm test*',
     // A workspace package's tests.
-    'pnpm --filter * test*', 'pnpm --filter * run test*', 'yarn run *', 'yarn test*',
+    'pnpm --filter {arg} test{word}{args}', 'pnpm --filter {arg} run test{word}{args}', 'yarn run *', 'yarn test*',
     // Installs from the lockfile or the store only: no `pnpm add`, `dlx`, `exec` or bare `pnpm install`.
     'pnpm install --frozen-lockfile*', 'pnpm install --offline*',
     'npx tsc*', 'npx jest*', 'npx eslint*', 'npx prettier*',
@@ -224,6 +228,12 @@ export interface BoundaryAgentOptions {
  * backend also sets OPENCODE_DISABLE_PROJECT_CONFIG, without which a
  * repository's own file can lift an inline policy or switch the plugin off.
  */
+/**
+ * A shellAllow entry as OpenCode's own `*` glob, which knows no `{arg}`, `{word}` or `{args}`: never narrower than
+ * the guard's check (glasshouse-guard/lists.js `shellPattern`), which is the one that refuses.
+ */
+export const shellGlob = (pattern: string): string => pattern.replace(/\{(?:arg|word|args)\}/g, '*');
+
 export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: BoundaryAgentOptions): Record<string, unknown> {
     const deny = (action: string, resource = '*'): Rule => ({ action, resource, effect: 'deny' });
     const rule = (action: string, resource: string, effect: 'allow' | 'deny' = 'deny'): Rule => ({ action, resource, effect });
@@ -261,7 +271,7 @@ export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: Boundar
         } : {}),
         policies: [
             rule('tool.use', 'shell:*'),
-            ...policy.shellAllow.map(resource => rule('tool.use', `shell:${resource}`, 'allow')),
+            ...policy.shellAllow.map(resource => rule('tool.use', `shell:${shellGlob(resource)}`, 'allow')),
             rule('tool.use', 'webfetch:*'),
             rule('tool.use', 'websearch:*'),
             rule('tool.use', 'browser:*'),
@@ -276,7 +286,7 @@ export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: Boundar
         ],
         permissions: [
             deny('shell'),
-            ...policy.shellAllow.map(resource => ({ action: 'shell', resource, effect: 'allow' as const })),
+            ...policy.shellAllow.map(resource => ({ action: 'shell', resource: shellGlob(resource), effect: 'allow' as const })),
             deny('webfetch'),
             deny('websearch'),
             deny('browser'),

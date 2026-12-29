@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
     GLASSHOUSE_FALLBACK_POLICY, boundaryOpenCodeConfig, boundaryShowsFile, describeTextFiles, effectiveBoundaryPolicy, parseBoundaryPolicy,
+    shellGlob,
 } from './glasshouse-boundary';
 
 describe('the boundary policy the session is launched with', () => {
@@ -122,9 +123,21 @@ describe('the shell commands the Glasshouse edition allows', () => {
 
     const repository = path.resolve(__dirname, '../../../../../..');
     const read = (name: string) => fs.readFileSync(path.join(repository, name), 'utf8');
-    // The guard's own matching for commands: "*" stands for anything but a line break.
-    const allows = (list: readonly string[], command: string) => list.some(pattern =>
-        new RegExp('^' + pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(command));
+    // The guard's own matching for commands (glasshouse-guard/lists.js `shellPattern`, an ES module this test
+    // cannot load): "*" stands for anything but a line break, `{arg}` for one word that is no option and no
+    // npm/pnpm subcommand, `{word}` for more of that word, `{args}` for further words, none a subcommand.
+    const escape = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+    const subcommand = '(?:exec|dlx|x|add|install|i|ci|remove|rm|uninstall|un|update|up|upgrade|link|ln|unlink|publish|run|'
+        + 'run-script|create|init|patch|patch-commit|rebuild|env|config|set-script|pkg)(?![^\\s])';
+    const pieces: Record<string, string> = {
+        '{arg}': `(?!-)(?!${subcommand})[^\\s"'\`]+`,
+        '{word}': '[^\\s]*',
+        '{args}': `(?:\\s+(?!${subcommand})[^\\s]+)*`,
+    };
+    const allows = (list: readonly string[], command: string) => list.some(pattern => new RegExp('^' + pattern
+        .split(/(\{arg\}|\{word\}|\{args\}|\*+)/)
+        .map(part => pieces[part] ?? (part.startsWith('*') ? '.*' : escape(part)))
+        .join('') + '$').test(command));
 
     /** `shellAllow` of the edition's Helm values: the `- ` entries under it, up to the next key. */
     function helmList(): string[] {
@@ -163,5 +176,24 @@ describe('the shell commands the Glasshouse edition allows', () => {
             'pnpm --filter @app/web build']) {
             expect([command, allows(helm, command)]).toEqual([command, false]);
         }
+    });
+
+    it("take one package in --filter and --prefix, and no subcommand that runs something else", () => {
+        const helm = helmList();
+        for (const command of ['pnpm --filter @scope/app test:unit', 'pnpm --filter app run test', 'pnpm --filter app test -- -t parser',
+            'npm --prefix web run build', 'npm --prefix web run test -- --watch=false']) {
+            expect([command, allows(helm, command)]).toEqual([command, true]);
+        }
+        for (const command of ['pnpm --filter x exec sh test', 'pnpm --filter x dlx evil test', 'pnpm --filter "a b" test',
+            'pnpm --filter x test exec sh', 'pnpm --filter -r test', 'npm --prefix x exec y', 'npm --prefix x run exec',
+            'npm --prefix x install y run z']) {
+            expect([command, allows(helm, command)]).toEqual([command, false]);
+        }
+    });
+
+    it("reach OpenCode's own rules as plain globs", () => {
+        expect(shellGlob('pnpm --filter {arg} run test{word}{args}')).toBe('pnpm --filter * run test**');
+        const config = boundaryOpenCodeConfig(GLASSHOUSE_FALLBACK_POLICY) as { permissions: Array<{ resource: string }> };
+        expect(config.permissions.some(rule => /\{(arg|word|args)\}/.test(rule.resource))).toBe(false);
     });
 });
