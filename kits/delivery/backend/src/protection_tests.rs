@@ -60,6 +60,78 @@ fn a_log_that_cannot_be_masked_is_withheld_whole() {
     assert_eq!(withheld_whole("").text, "");
 }
 
+/// A file quoted at length is withheld as one block even when the index
+/// does not know it: twenty code lines in a row, blank lines between them.
+#[test]
+fn a_long_code_block_is_withheld_whatever_file_it_is() {
+    let mut log = String::from("#7 [build 5/6] RUN cat src/big-generated.ts\n");
+    for i in 0..15 {
+        log.push_str(&format!(
+            "#7 0.12{i} export const value{i} = compute({i}, options);\n"
+        ));
+        if i % 5 == 0 {
+            log.push_str("#7 0.130 \n");
+        }
+    }
+    log.push_str("#7 0.140 function tail(state: State) {\n");
+    for i in 0..5 {
+        log.push_str(&format!(
+            "#7 0.15{i}   return transform(state.items[{i}]);\n"
+        ));
+    }
+    log.push_str("#7 DONE 0.2s");
+    let m = mask_code_blocks(ProtectedLines::default().mask(&log));
+    assert_eq!(m.blocks, 1, "{}", m.text);
+    assert_eq!(m.withheld, 21, "{}", m.text);
+    assert!(!m.text.contains("compute("), "{}", m.text);
+    assert!(m.text.contains(BLOCK_WITHHELD), "{}", m.text);
+    assert!(
+        m.text.contains("RUN cat src/big-generated.ts"),
+        "{}",
+        m.text
+    );
+    assert!(m.text.contains("#7 DONE 0.2s"), "{}", m.text);
+}
+
+/// A code frame, a stack trace and a tool's own lines stay: they are
+/// short, or not shaped like code.
+#[test]
+fn a_short_code_frame_a_stack_trace_and_tool_output_stay() {
+    let mut log = String::from(
+        "src/a.ts:3:5 - error TS2322: Type 'string' is not assignable\n\
+         > 3 |   const total: number = order.name;\n\
+         \x20   |     ^^^^^\n",
+    );
+    for i in 0..30 {
+        log.push_str(&format!("    at handler{i} (/app/dist/server.js:{i}:7)\n"));
+    }
+    for i in 0..30 {
+        log.push_str(&format!(
+            "dist/assets/chunk-{i}.js   12.{i} kB | gzip: 4.1 kB\n"
+        ));
+    }
+    let m = mask_code_blocks(ProtectedLines::default().mask(&log));
+    assert_eq!(m.blocks, 0, "{}", m.text);
+    assert_eq!(m.text, log);
+}
+
+/// The index's placeholders do not break a run of code: a block partly
+/// known and partly not is withheld whole.
+#[test]
+fn a_block_around_indexed_lines_is_one_block() {
+    let mut log = String::new();
+    for i in 0..10 {
+        log.push_str(&format!("import {{ part{i} }} from './parts/{i}';\n"));
+    }
+    log.push_str(VENDOR);
+    for i in 0..10 {
+        log.push_str(&format!("const step{i} = part{i}(base);\n"));
+    }
+    let m = mask_code_blocks(index().mask(&log));
+    assert_eq!(m.blocks, 1, "{}", m.text);
+    assert_eq!(m.text.trim(), BLOCK_WITHHELD, "{}", m.text);
+}
+
 #[test]
 fn code_files_are_known_by_their_extension() {
     assert!(is_code("src/app.ts"));
@@ -179,6 +251,40 @@ fn source_maps_and_inline_maps_are_found() {
     assert!(found.contains(&Finding::InlineSourceMap(
         "usr/share/nginx/html/assets/index-3f2a.js".into()
     )));
+}
+
+/// A repository folder copied into the image carries its whole history,
+/// compressed: refused, named once, where the project has vendor's code.
+#[test]
+fn a_repository_folder_in_the_image_is_found() {
+    let image = tar(&[
+        ("app/.git/HEAD", b'0', b"ref: refs/heads/main\n"),
+        (
+            "app/.git/objects/pack/pack-1.pack",
+            b'0',
+            b"PACK compressed",
+        ),
+        ("app/.gitignore", b'0', b"node_modules\n"),
+        (
+            "app/node_modules/dep/.git/HEAD",
+            b'0',
+            b"ref: refs/heads/main\n",
+        ),
+    ]);
+    let found = scan_tar(&image[..], &tree()).unwrap();
+    assert_eq!(found, vec![Finding::GitMetadata("app/.git".into())]);
+    assert!(
+        crate::protection_image::describe("web", &found)
+            .contains("1 repository folders (.git) (app/.git)"),
+        "{}",
+        crate::protection_image::describe("web", &found)
+    );
+    // No vendor's import: the company's own repository passes, as its code
+    // does.
+    assert_eq!(
+        scan_tar(&image[..], &TreeIndex::default()).unwrap(),
+        Vec::<Finding>::new()
+    );
 }
 
 /// A long name comes in a PAX header before its entry.

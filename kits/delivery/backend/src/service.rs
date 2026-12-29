@@ -3854,6 +3854,24 @@ impl EnvironmentService {
             )
         })?;
         if research {
+            // Under build protection Studio checks every image before it is
+            // pushed (#1306); Research builds and keeps its images itself,
+            // where Studio cannot look into them.
+            let unchecked = protection_service::research_refused();
+            if let Some((code, why)) = &unchecked
+                && !dry_run
+            {
+                protection_service::note_refused(
+                    &self.hub,
+                    ctx,
+                    org,
+                    protection_service::BUILD_PROTECTION_REFUSED,
+                    ("project_id", &project.to_string()),
+                    code,
+                )
+                .await;
+                return Err(Refusal::Precondition(code, why.clone()));
+            }
             let slug = self.slug(ctx, org, project).await?;
             let namespace = model::namespace_for(&env.namespace_pattern, &slug, &env.name)?;
             if dry_run {
@@ -3885,7 +3903,7 @@ impl EnvironmentService {
                         "Constructor Research builds and keeps the images itself".into(),
                     ],
                     warning_codes: Vec::new(),
-                    refusal: None,
+                    refusal: unchecked.map(|(code, why)| (code.to_owned(), why)),
                 })));
             }
             return self

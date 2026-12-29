@@ -2790,7 +2790,7 @@ async fn get_deployment_logs(
     let org = deployments_org(&envs, &ctx, q.project_id).await?;
     let logs = envs
         .0
-        .logs(
+        .logs_shown(
             &ctx,
             &caller,
             org,
