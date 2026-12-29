@@ -279,6 +279,51 @@ describe('stepOf', () => {
             expect(after.filtered?.withheld).toBe(1);
         });
 
+        it('withholds a vendor line the agent read before the source changed during its turn', async () => {
+            const env = { STUDIO_SESSION_AGENTS: 'opencode', THEIA_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'gh-state-')) };
+            const editedLine = 'export function priceWithTaxRounded(amount: number, rate: number): number {';
+            // The first turn of the session: no index yet. The agent reads the vendor's line, then a pull changes the
+            // file before the turn ends, so the line is no longer on disk when the answer is checked.
+            let disk = vendorLine;
+            let sources = 'before the pull';
+            const answers = () => {
+                const index = new VendorAnswerIndex();
+                index.add('src/tax.ts', disk);
+                return index;
+            };
+            const openCode = {
+                available: () => true,
+                workspace: () => '/workspace',
+                turn: async (_request: OpenCodeTurnRequest, onStep: (step: AgentStep) => void) => {
+                    onStep({ kind: 'search', summary: 'read' });
+                    const read = disk;
+                    disk = editedLine;
+                    sources = 'after the pull';
+                    return { answer: `It starts with:\n${read}`, threadId: 'ses_1' };
+                }
+            } as unknown as OpenCodeAsk;
+            const runs = new AgentRuns(neverCodex, env, undefined, openCode, answers, () => sources);
+            const done = await settle(runs, runs.ask(ask).runId);
+            expect(done.status).toBe('done');
+            expect(done.answer).not.toContain('priceWithTax');
+            expect(done.filtered?.withheld).toBe(1);
+        });
+
+        it('refuses a session whose code cannot all be read before the model is asked', async () => {
+            const env = { STUDIO_SESSION_AGENTS: 'opencode', THEIA_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'gh-state-')) };
+            const answers = () => {
+                const index = vendorIndex();
+                (index as unknown as { problem(why: string): void }).problem('a checkout is under way');
+                return index;
+            };
+            const seen: { request?: OpenCodeTurnRequest } = {};
+            const runs = new AgentRuns(neverCodex, env, undefined, fakeOpenCode(vendorLine, seen), answers, () => 'shop@none');
+            const refused = await settle(runs, runs.ask(ask).runId);
+            expect(refused.status).toBe('failed');
+            expect(refused.error).toContain('the answer is not given');
+            expect(seen.request).toBeUndefined();
+        });
+
         it('refuses Codex, and a turn that writes, even where OpenCode can run', () => {
             const runs = new AgentRuns(neverCodex, { STUDIO_SESSION_AGENTS: 'opencode' }, undefined, fakeOpenCode('x'), vendorIndex);
             expect(() => runs.ask({ ...ask, agent: 'codex' })).toThrow(AgentNotAllowedError);

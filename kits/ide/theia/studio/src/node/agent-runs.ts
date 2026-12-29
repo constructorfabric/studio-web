@@ -297,6 +297,13 @@ export class AgentRuns {
     private async openCodeTurn(record: RunRecord, prompt: string, request: AgentAskRequest): Promise<void> {
         const steps: AgentStep[] = [];
         try {
+            if (record.filter) {
+                // Before the turn too: what the agent may read is known before it reads it. A source that changes
+                // during the turn is read again after it, and that index keeps what this one knew, so a vendor line
+                // the agent read before the change is still withheld. A session whose code cannot all be read is
+                // refused here, before the model is asked.
+                this.vendorAnswers(record.snapshot.runId);
+            }
             const result = await this.openCode!.turn(
                 { prompt, token: request.token, threadId: request.threadId, deadline: Date.now() + MAX_TURN_MS },
                 step => {
@@ -336,8 +343,9 @@ export class AgentRuns {
     /**
      * The vendor's code, to recognise in an answer: every source of the
      * session, at the import revisions the launch names (#1320), else every
-     * tracked file (#1333). Read again when the sources changed (one cloned
-     * behind the running IDE, a pull); kept only when it is whole. When it is
+     * tracked file (#1333). Read before each turn and after it, and again
+     * whenever the sources changed (one cloned behind the running IDE, a
+     * pull); kept only when it is whole. When it is
      * not, there is no answer: an unchecked one would be worse. A rebuild
      * keeps the lines earlier ones knew: the conversation may repeat them.
      */
