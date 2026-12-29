@@ -279,9 +279,10 @@ fn to_dto(svc: &SessionService, s: Session, ticket: Option<String>) -> SessionDt
         let sep = if url.contains('?') { '&' } else { '?' };
         url = format!("{url}{sep}{}={ticket}", super::persons::TICKET_PARAM);
     }
+    let driver = svc.driver_name_of(&s);
     SessionDto {
         size: s.size.map(|size| size.id),
-        driver: svc.driver_name().to_owned(),
+        driver,
         stage: None,
         last_seen_epoch_secs: svc.presence().last_seen(s.id),
         id: s.id,
@@ -412,7 +413,8 @@ async fn create_session(
         .iter()
         .any(|r| r.from_project && r.token_ref.is_some())
     {
-        svc.person_git_token(&ctx, req.workspace_id).await
+        svc.person_git_token(&ctx, req.workspace_id, req.size.as_deref())
+            .await
     } else {
         None
     };
@@ -473,6 +475,9 @@ async fn create_session(
         if let Some(url) = r.url.clone() {
             clones.push((url, super::launch_sources::launch_clone(&r, token_read)));
         }
+        // The token is the person's own: the launch drops it if the session
+        // turns out shared.
+        let own_token = own.is_some() && token.is_some();
         repos.push(RepoSpec {
             name: r.name,
             kind,
@@ -483,6 +488,7 @@ async fn create_session(
             token,
             // A shared session's window asks its person's own token.
             person_token: in_space && own.is_none(),
+            own_token,
         });
     }
     // Workspace root repository (optional).
@@ -520,6 +526,7 @@ async fn create_session(
                 branch: req.root_branch.clone(),
                 token,
                 person_token: false,
+                own_token: false,
             })
         }
         None => None,
@@ -580,6 +587,14 @@ async fn create_session(
             // The organization's limits (ADR-0085): reached, or unreadable.
             if let Some(problem) = limit_problem(&e) {
                 return problem;
+            }
+            // The runtime this launch was routed to is off or misconfigured
+            // (ADR-0096 amendment): only its launches are refused, and the
+            // reason says what the platform administrator fixes.
+            if let Some(off) = e.downcast_ref::<super::driver::RuntimeUnavailable>() {
+                return CanonicalError::service_unavailable()
+                    .with_detail(format!("{off}"))
+                    .create();
             }
             match e.downcast_ref::<NoCapacity>() {
                 // A full namespace is not an internal error: nothing is broken,

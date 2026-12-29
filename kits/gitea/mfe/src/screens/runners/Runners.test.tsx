@@ -362,8 +362,13 @@ describe('runner actions', () => {
   it('disables provisioning without settings and allows environment settings', async () => {
     serve({ runnerSettings: read('runnerSettings', NOTHING) });
     const first = render(<Runners />);
-    expect((await row('o2')).getByText('provision').closest('button')?.disabled).toBe(true);
+    // Unconfigured: the row is drawn without a state, and no runner is asked.
+    const unconfigured = within(await shown('[data-runner-row="o2"]'));
+    expect(unconfigured.getByText('provision').closest('button')?.disabled).toBe(true);
     expect(screen.getByText('settings_needed')).toBeTruthy();
+    expect(document.querySelector('[data-runner-row="o2"] [data-runner-state]')).toBeNull();
+    expect(document.querySelector('[data-runner-row-error]')).toBeNull();
+    expect(count('runner')).toBe(0);
     first.unmount();
     serve({ runnerSettings: read('runnerSettings', { ...NOTHING, source: 'environment', environment: true }) });
     render(<Runners />);

@@ -26,6 +26,15 @@ is what you need to work in the directory.
   studio-artifact-ingest (`src/artifact_ingest/`, moved here from the core's
   crate, #1201): the same crate, so the run's payload is that gear's own
   type.
+- The `repository` step of a project's creation (`src/creation_steps.rs`,
+  registered for `studio-git` through the core's creation-step port,
+  `creation::CreationStep`): a repository made through the organization's own
+  connection, or an existing one attached, recorded as the project's source
+  marked `gears_here`, through `repositories::Repositories`,
+  `git::GitConnections` and `sources`. Moved here from the Product kit
+  (2026-12-28) so every edition with Git, Glasshouse among them, creates a
+  project with a new repository; the Product kit's `scaffold` takes the
+  `MadeRepo` it hands on.
 - No Cargo feature and no config section.
 
 ## Working here

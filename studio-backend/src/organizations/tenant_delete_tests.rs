@@ -689,18 +689,18 @@ struct ReadModel {
 }
 
 #[async_trait]
-impl crate::domain_model::mirror::TenantReadModel for ReadModel {
+impl crate::domain_model::TenantReadModel for ReadModel {
     async fn forget_tenant(
         &self,
         tenant: Uuid,
-    ) -> anyhow::Result<crate::domain_model::mirror::ForgottenRows> {
+    ) -> anyhow::Result<crate::domain_model::ForgottenRows> {
         if self.down {
             anyhow::bail!("the read model's database is down");
         }
         let mut forgotten = self.forgotten.lock().unwrap();
         let first = !forgotten.contains(&tenant);
         forgotten.push(tenant);
-        Ok(crate::domain_model::mirror::ForgottenRows {
+        Ok(crate::domain_model::ForgottenRows {
             objects: if first { 2 } else { 0 },
             edges: u64::from(first),
         })

@@ -27,6 +27,7 @@ vi.mock('./screens/admin/domain-model/DomainModelSection', () => ({ DomainModelS
 vi.mock('./screens/admin/ObjectsSection', () => ({ ObjectsSection: () => 'objects' }));
 vi.mock('./screens/admin/views/ViewsSection', () => ({ ViewsSection: () => 'views' }));
 vi.mock('./screens/admin/IdentitiesSection', () => ({ IdentitiesSection: () => 'identities' }));
+vi.mock('./screens/admin/PlatformAdminsSection', () => ({ PlatformAdminsSection: () => 'platform-admins' }));
 vi.mock('./screens/admin/TenantsSection', () => ({ TenantsSection: () => 'tenants' }));
 vi.mock('./screens/admin/GitSpacesSection', () => ({ GitSpacesSection: () => 'git-spaces' }));
 vi.mock('./screens/model/ModelScreen', async (importOriginal) => ({

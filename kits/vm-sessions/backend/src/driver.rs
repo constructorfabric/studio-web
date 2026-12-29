@@ -334,6 +334,7 @@ impl SessionDriver for Driver {
                 gpus: s.gpus,
                 default: id == &self.settings.default_size,
                 held: vec![],
+                runtime: None,
             })
             .collect()
     }

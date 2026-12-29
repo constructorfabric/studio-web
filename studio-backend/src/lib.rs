@@ -99,6 +99,10 @@ pub mod assembly_tests {
             pub use crate::organizations::kit_parts::*;
         }
     }
+    /// A project's creation: which gear does each of its kits' steps.
+    pub mod project_create {
+        pub use crate::organizations::creation_port::step;
+    }
     /// A project's one path, sources to running product.
     pub mod project_path {
         pub use crate::project_path::*;

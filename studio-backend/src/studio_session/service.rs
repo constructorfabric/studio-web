@@ -31,6 +31,40 @@ impl std::error::Error for SizeUnavailable {}
 #[derive(Debug)]
 pub(crate) struct EgressNotClosed;
 
+/// A listed session as the cache keeps it. `Running` is carried over from
+/// `previous` only (see `refresh`).
+fn adopted(a: AdoptedSession, previous: &HashMap<Uuid, Session>) -> Session {
+    let id = session_id_for_owner(a.workspace_id, a.owner.as_deref());
+    let was_running = previous
+        .get(&id)
+        .is_some_and(|p| p.state == SessionState::Running);
+    Session {
+        id,
+        workspace_id: a.workspace_id,
+        tenant_id: a.tenant_id,
+        handle: a.handle,
+        address: a.address,
+        state: match (a.running, was_running) {
+            (false, _) => SessionState::Stopped,
+            (true, true) => SessionState::Running,
+            (true, false) => SessionState::Starting,
+        },
+        created_at_epoch_secs: if a.created_at_epoch_secs == 0 {
+            now_secs()
+        } else {
+            a.created_at_epoch_secs
+        },
+        launch_id: a.launch_id,
+        sources: a.sources,
+        session_token: a.session_token,
+        control_token: a.control_token,
+        ide: crate::ide_runtime::of_label(a.ide.as_deref()),
+        owner: a.owner,
+        limit_org: a.limit_org,
+        size: a.size,
+    }
+}
+
 impl std::fmt::Display for EgressNotClosed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(
@@ -113,6 +147,10 @@ pub struct RepoSpec {
     /// credential helper asks each window's person's own token for it
     /// (#1330), and falls back to `token`.
     pub person_token: bool,
+    /// `token` is the launching person's own, fetched for a one-person
+    /// session. The launch decides whose the session is; a shared one never
+    /// carries it, and the source is marked [`Self::person_token`] instead.
+    pub own_token: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -561,44 +599,33 @@ impl SessionService {
     /// connection), so it is established once by the reachability probe in
     /// [`Self::get`] and would otherwise flap back to `Starting` on every
     /// refresh.
+    ///
+    /// A listing only in part ([`super::routing::PartialListing`]: one
+    /// runtime answered) is still an error, so nothing acts on it as complete;
+    /// what it did list is added to the cache, so a VM session is found after
+    /// a restart while the cluster cannot answer, and nothing is dropped.
     async fn refresh(&self) -> anyhow::Result<HashMap<Uuid, Session>> {
-        let listed = self.driver.list_adoptable().await?;
+        let listed = match self.driver.list_adoptable().await {
+            Ok(listed) => listed,
+            Err(e) => {
+                if let Some(partial) = e.downcast_ref::<super::routing::PartialListing>() {
+                    let mut cache = self.sessions.write().await;
+                    for a in partial.listed.clone() {
+                        let session = adopted(a, &cache.by_id);
+                        cache.by_id.insert(session.id, session);
+                    }
+                }
+                return Err(e);
+            }
+        };
         let mut cache = self.sessions.write().await;
         let previous = std::mem::take(&mut cache.by_id);
 
         cache.by_id = listed
             .into_iter()
             .map(|a| {
-                let id = session_id_for_owner(a.workspace_id, a.owner.as_deref());
-                let was_running = previous
-                    .get(&id)
-                    .is_some_and(|p| p.state == SessionState::Running);
-                let session = Session {
-                    id,
-                    workspace_id: a.workspace_id,
-                    tenant_id: a.tenant_id,
-                    handle: a.handle,
-                    address: a.address,
-                    state: match (a.running, was_running) {
-                        (false, _) => SessionState::Stopped,
-                        (true, true) => SessionState::Running,
-                        (true, false) => SessionState::Starting,
-                    },
-                    created_at_epoch_secs: if a.created_at_epoch_secs == 0 {
-                        now_secs()
-                    } else {
-                        a.created_at_epoch_secs
-                    },
-                    launch_id: a.launch_id,
-                    sources: a.sources,
-                    session_token: a.session_token,
-                    control_token: a.control_token,
-                    ide: crate::ide_runtime::of_label(a.ide.as_deref()),
-                    owner: a.owner,
-                    limit_org: a.limit_org,
-                    size: a.size,
-                };
-                (id, session)
+                let session = adopted(a, &previous);
+                (session.id, session)
             })
             .collect();
         cache.listed_at = Some(Instant::now());
@@ -878,9 +905,10 @@ impl SessionService {
             .map_err(|_| anyhow!("secret '{token_ref}' is not valid UTF-8"))
     }
 
-    /// Whether a session here is one person's, as a launch decides it.
-    fn one_person_sessions(&self) -> bool {
-        self.driver.per_person()
+    /// Whether a launch of `size` (`None`: the default) counted against `org`
+    /// is one person's, as [`Self::create_sized`] decides it.
+    fn one_person_sessions(&self, size: Option<&str>, org: Option<Uuid>) -> bool {
+        self.driver.per_person_for(size, org)
             || crate::ide_runtime::resolve(self.cfg.ide.as_deref())
                 .is_ok_and(|r| !r.can(crate::ide_runtime::Capability::SharedSession))
     }
@@ -985,16 +1013,23 @@ impl SessionService {
     /// reach the workspace. For a shared session, the space's reference
     /// alone (no token): its sources are marked for the credential helper to
     /// ask each window's person's token ([`Self::session_git_token`]).
+    ///
+    /// `size` is the launch's: with VMs beside Pods it decides whose the
+    /// session is. The launch decides again, and drops the token if the
+    /// session turns out shared ([`RepoSpec::own_token`]).
     pub async fn person_git_token(
         &self,
         ctx: &SecurityContext,
         workspace_id: Uuid,
+        size: Option<&str>,
     ) -> Option<(String, Option<String>)> {
         if !self.may_reach(ctx, workspace_id).await {
             return None;
         }
         let (space_ref, org) = self.git_space_ref(ctx, workspace_id).await?;
-        if !self.one_person_sessions() {
+        self.driver.reload().await;
+        let limit_org = self.limits_org(ctx, workspace_id).await;
+        if !self.one_person_sessions(size, limit_org) {
             return Some((space_ref, None));
         }
         let owner = ctx.subject_id().to_string();
@@ -1383,8 +1418,12 @@ impl SessionService {
             .await
     }
 
-    pub fn driver_name(&self) -> &str {
-        &self.cfg.driver
+    /// The driver `session` runs on: with VMs beside Pods (ADR-0096
+    /// amendment) the one its recorded runtime names.
+    pub fn driver_name_of(&self, session: &Session) -> String {
+        self.driver
+            .driver_of(&session.handle)
+            .unwrap_or_else(|| self.cfg.driver.clone())
     }
 
     pub async fn sizes(
@@ -1392,6 +1431,8 @@ impl SessionService {
         ctx: &SecurityContext,
         workspace_id: Uuid,
     ) -> Vec<super::driver::SessionSize> {
+        // The platform's runtime choice applies without a restart.
+        self.driver.reload().await;
         self.driver.sizes(self.limits_org(ctx, workspace_id).await)
     }
 
@@ -1401,7 +1442,7 @@ impl SessionService {
         workspace_id: Uuid,
         root_path: Option<String>,
         root_repo: Option<RepoSpec>,
-        repos: Vec<RepoSpec>,
+        mut repos: Vec<RepoSpec>,
         requested_size: Option<String>,
     ) -> anyhow::Result<(Session, bool /* already_existed */)> {
         // Both come from the caller's context — passing them separately
@@ -1430,9 +1471,27 @@ impl SessionService {
         // the session is keyed by (workspace, person) instead of the
         // workspace alone.
         let runtime = crate::ide_runtime::resolve(self.cfg.ide.as_deref())?;
-        let owner = (self.driver.per_person()
+        // Where this launch runs is decided by the platform's current choice
+        // (ADR-0096 amendment), re-read now rather than at boot.
+        self.driver.reload().await;
+        // The organization the launch is counted against: the sizes on offer,
+        // so the runtime a size runs on, are that organization's.
+        let size_org = self.limits_org(ctx, workspace_id).await;
+        let owner = (self
+            .driver
+            .per_person_for(requested_size.as_deref(), size_org)
             || !runtime.can(crate::ide_runtime::Capability::SharedSession))
         .then(|| ctx.subject_id().to_string());
+        // A shared session never carries a person's own Git token, whatever
+        // was decided when the sources were prepared: its windows ask their
+        // own person's (#1330).
+        if owner.is_none() {
+            for r in repos.iter_mut().filter(|r| r.own_token) {
+                r.token = None;
+                r.own_token = false;
+                r.person_token = true;
+            }
+        }
         // Until this create has reused or launched: a second one for the same
         // session waits here, then finds this one's session (`launching`).
         let launch_lock = self.launch_lock(session_id_for_owner(workspace_id, owner.as_deref()));
@@ -1483,7 +1542,13 @@ impl SessionService {
             }
         }
 
-        self.ensure_image().await?;
+        // A VM boots its own cloud image: the cluster's is not asked for.
+        if self
+            .driver
+            .uses_cluster_image(requested_size.as_deref(), size_org)
+        {
+            self.ensure_image().await?;
+        }
 
         // Validate sources: sane unique names; local paths must exist.
         let mut seen = std::collections::HashSet::new();
@@ -1741,14 +1806,39 @@ impl SessionService {
         let launch_id = Uuid::new_v4();
         let sizes = self.sizes(ctx, workspace_id).await;
         let mut size = match requested_size {
-            Some(id) => Some(
-                sizes
-                    .into_iter()
-                    .find(|s| s.id == id)
-                    .ok_or(SizeUnavailable)?,
-            ),
+            Some(id) => match sizes.into_iter().find(|s| s.id == id) {
+                Some(size) => Some(size),
+                // A VM size missing because the VM settings are at fault says
+                // that fault (503), not "choose another size".
+                None => {
+                    return Err(match self.driver.size_refusal(&id) {
+                        Some(off) => off.into(),
+                        None => SizeUnavailable.into(),
+                    });
+                }
+            },
             None => sizes.into_iter().find(|s| s.default),
         };
+        // The Pod runtime's entry of a `both` catalogue stands for the
+        // cluster's own quantities (ADR-0085), as an unsized launch has them.
+        if size.as_ref().is_some_and(|s| {
+            s.id == super::routing::POD_SIZE
+                && s.runtime.as_deref() == Some(super::driver::RUNTIME_POD)
+        }) {
+            size = None;
+        }
+        // Closed session egress (#1224): where the edition guarantees it, no
+        // session starts on a runtime that does not confine it. Asked before
+        // anything is reserved, so a refusal holds nothing back.
+        // The session's calls to Studio go through the session API listener
+        // there (#1330), so a launch without one is refused too.
+        if studio_kit_ports::composition::guaranteed(
+            studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
+        ) && (self.cfg.session_api_bind.trim().is_empty()
+            || !self.driver.egress_closed_for(size.as_ref()).await)
+        {
+            return Err(EgressNotClosed.into());
+        }
         // One running session of the organization's limit (ADR-0085), held
         // from here to the launch's outcome. Refused: 429; unanswerable: 503.
         let leases = self
@@ -1796,17 +1886,6 @@ impl SessionService {
                 }
             })
             .collect();
-
-        // Closed session egress (#1224): where the edition guarantees it, no
-        // session starts on a runtime that does not confine it.
-        // The session's calls to Studio go through the session API listener
-        // there (#1330), so a launch without one is refused too.
-        if studio_kit_ports::composition::guaranteed(
-            studio_kit_ports::session::EGRESS_CLOSED_GUARANTEE,
-        ) && (self.cfg.session_api_bind.trim().is_empty() || !self.driver.egress_closed().await)
-        {
-            return Err(EgressNotClosed.into());
-        }
 
         let spec = LaunchSpec {
             size: size.clone(),
@@ -2225,7 +2304,11 @@ impl SessionService {
         // tell us — a Pod is `Running` well before Theia binds — so it is
         // probed here, outside the cache lock, and remembered so the next
         // refresh keeps it (see [`Self::refresh`]).
-        if !self.driver.is_reachable(&session.address).await {
+        if !self
+            .driver
+            .is_reachable_at(&session.handle, &session.address)
+            .await
+        {
             return Some(session);
         }
         session.state = SessionState::Running;
@@ -2542,7 +2625,11 @@ impl SessionService {
                     cpu_millicores: u32::from(s.vcpus) * 1000,
                     memory_mib: s.memory_gib.saturating_mul(1024),
                 });
-            out.extend(records_of(&running, now, &self.cfg.driver, actual));
+            let driver = self
+                .driver
+                .driver_of(&session.handle)
+                .unwrap_or_else(|| self.cfg.driver.clone());
+            out.extend(records_of(&running, now, &driver, actual));
         }
         Ok(out)
     }
@@ -2882,6 +2969,7 @@ mod tests {
             gpus: 2,
             default: false,
             held: vec![],
+            runtime: None,
         };
         let org = Uuid::from_u128(1);
         let id = Uuid::from_u128(2);

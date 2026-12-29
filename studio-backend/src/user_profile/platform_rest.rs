@@ -75,7 +75,7 @@ fn refused(refusal: Refusal) -> CanonicalError {
     }
 }
 
-async fn caller(ctx: &SecurityContext, identity: &IdentityService) -> ApiResult<Caller> {
+pub(super) async fn caller(ctx: &SecurityContext, identity: &IdentityService) -> ApiResult<Caller> {
     let person = identity
         .resolve_caller(ctx)
         .await

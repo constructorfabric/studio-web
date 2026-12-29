@@ -137,6 +137,11 @@ pub const SHELL_MCP_TOOLS: &[&str] = &[
     "organization_member_remove",
     "me_invitations",
     "invitation_accept",
+    // The platform's administrators, managed inside Studio (ADR-0018
+    // Amendment 1): the core's.
+    "platform_admins_list",
+    "platform_admin_grant",
+    "platform_admin_revoke",
     // A project's sources and the connections they are read through.
     "project_sources",
     "project_sources_set",

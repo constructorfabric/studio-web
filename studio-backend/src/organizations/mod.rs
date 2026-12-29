@@ -25,7 +25,7 @@ pub(crate) use access_grants::{
 pub mod ci;
 mod creation;
 /// The project creation port: kits' steps and fields of a new project (ADR-0079).
-mod creation_port;
+pub(crate) mod creation_port;
 /// The delivery path through the ports: the core's stages 5-9, and the
 /// delivering kit's part of a project's status (ADR-0079).
 mod delivery_path; // stages 5-9 laid over a delivering kit's steps (studio_kit_ports::path)
