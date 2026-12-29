@@ -414,15 +414,29 @@ async fn settled(sync: &ImageSync) -> SyncStatus {
     panic!("the sync did not finish: {:?}", sync.status());
 }
 
+/// The old three-argument form: no repository, no release tag.
+fn from_session(
+    guest: Option<&str>,
+    session: Option<&str>,
+    edition: Option<&str>,
+) -> Result<String> {
+    release_reference(ReleaseSources {
+        guest,
+        session,
+        edition,
+        ..ReleaseSources::default()
+    })
+}
+
 #[test]
 fn the_release_reference_follows_the_session_image_and_edition() {
     let session = "ghcr.io/example/studio/cf-studio-theia:sha-abc";
     assert_eq!(
-        release_reference(None, Some(session), Some("studio")).unwrap(),
+        from_session(None, Some(session), Some("studio")).unwrap(),
         "ghcr.io/example/studio/cf-studio-session-vm:sha-abc"
     );
     assert_eq!(
-        release_reference(
+        from_session(
             Some(""),
             Some("ghcr.io/example/studio/cf-studio-theia-glasshouse:v1.2.0"),
             Some("glasshouse")
@@ -431,7 +445,7 @@ fn the_release_reference_follows_the_session_image_and_edition() {
         "ghcr.io/example/studio/cf-studio-session-vm-glasshouse:v1.2.0"
     );
     assert_eq!(
-        release_reference(
+        from_session(
             None,
             Some("registry.example.com:5000/cf-studio-theia:sha-1"),
             None
@@ -444,12 +458,12 @@ fn the_release_reference_follows_the_session_image_and_edition() {
         "a".repeat(64)
     );
     assert_eq!(
-        release_reference(Some(&pinned), Some(session), None).unwrap(),
+        from_session(Some(&pinned), Some(session), None).unwrap(),
         pinned
     );
     // No tag to follow, no host, or nothing at all: refused with a reason.
     assert!(
-        release_reference(
+        from_session(
             None,
             Some(&format!(
                 "ghcr.io/x/cf-studio-theia@sha256:{}",
@@ -459,9 +473,9 @@ fn the_release_reference_follows_the_session_image_and_edition() {
         )
         .is_err()
     );
-    assert!(release_reference(None, Some("cf-studio-theia:sha-1"), None).is_err());
-    assert!(release_reference(None, None, None).is_err());
-    assert!(release_reference(Some("ghcr.io/x/vm@sha256:short"), None, None).is_err());
+    assert!(from_session(None, Some("cf-studio-theia:sha-1"), None).is_err());
+    assert!(from_session(None, None, None).is_err());
+    assert!(from_session(Some("ghcr.io/x/vm@sha256:short"), None, None).is_err());
 
     let parsed =
         Reference::parse("127.0.0.1:5000/studio/cf-studio-session-vm-glasshouse:sha-1").unwrap();
@@ -899,4 +913,114 @@ fn the_sync_routes_are_claimed_in_the_kit_json() {
         tools.iter().any(|t| t == "vm_image_sync"),
         "vm_image_sync is not claimed"
     );
+}
+
+#[test]
+fn the_release_tag_is_the_built_commit_else_the_backend_image_tag() {
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    assert_eq!(
+        own_release_tag(Some(commit), Some("v1.2.0")).as_deref(),
+        Some("sha-0123456789abcdef0123456789abcdef01234567")
+    );
+    // A local build carries an empty commit: the image tag stands in.
+    assert_eq!(
+        own_release_tag(Some(""), Some(" v1.2.0 ")).as_deref(),
+        Some("v1.2.0")
+    );
+    assert_eq!(
+        own_release_tag(None, Some("sha-abc")).as_deref(),
+        Some("sha-abc")
+    );
+    // Not a commit (uppercase, too short, not hex): not trusted as one.
+    assert_eq!(
+        own_release_tag(Some("HEAD"), Some("v1")).as_deref(),
+        Some("v1")
+    );
+    assert_eq!(own_release_tag(Some("abc"), None), None);
+    assert_eq!(own_release_tag(None, Some("  ")), None);
+}
+
+#[test]
+fn the_guest_repository_takes_the_edition_and_the_own_release_tag() {
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let tag = format!("sha-{commit}");
+    let session = "mirror.example.com/studio/cf-studio-theia-glasshouse:sha-other";
+    let pinned = format!(
+        "registry.example.com/x/cf-studio-session-vm-glasshouse@sha256:{}",
+        "b".repeat(64)
+    );
+    let base = ReleaseSources {
+        guest: None,
+        repository: Some("ghcr.io/constructorfabric/studio-web"),
+        release_tag: Some(&tag),
+        session: Some(session),
+        edition: Some("glasshouse"),
+    };
+    // The repository wins over the session image: its registry and tag
+    // play no part.
+    assert_eq!(
+        release_reference(base).unwrap(),
+        format!("ghcr.io/constructorfabric/studio-web/cf-studio-session-vm-glasshouse:{tag}")
+    );
+    // A pull-through proxy, with a port and a trailing slash; the studio
+    // edition's name has no suffix.
+    assert_eq!(
+        release_reference(ReleaseSources {
+            repository: Some(
+                "registry.example.com:8443/proxy-ghcr.io/constructorfabric/studio-web/"
+            ),
+            edition: Some("studio"),
+            ..base
+        })
+        .unwrap(),
+        format!(
+            "registry.example.com:8443/proxy-ghcr.io/constructorfabric/studio-web/cf-studio-session-vm:{tag}"
+        )
+    );
+    // guestImage, whole, wins over both.
+    assert_eq!(
+        release_reference(ReleaseSources {
+            guest: Some(&pinned),
+            ..base
+        })
+        .unwrap(),
+        pinned
+    );
+    // Empty repository: back to the session image.
+    assert_eq!(
+        release_reference(ReleaseSources {
+            repository: Some(" "),
+            ..base
+        })
+        .unwrap(),
+        "mirror.example.com/studio/cf-studio-session-vm-glasshouse:sha-other"
+    );
+    // No release tag of its own: refused, naming the repository, rather
+    // than falling back to a session image that may live elsewhere.
+    let err = release_reference(ReleaseSources {
+        release_tag: None,
+        ..base
+    })
+    .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("ghcr.io/constructorfabric/studio-web"),
+        "{err:#}"
+    );
+    // A repository with a tag or a digest, or without a registry host, is
+    // refused.
+    for bad in [
+        "ghcr.io/constructorfabric/studio-web:sha-1",
+        "ghcr.io/constructorfabric/studio-web@sha256:abc",
+        "constructorfabric/studio-web",
+        "ghcr.io/Constructorfabric/studio-web",
+    ] {
+        assert!(
+            release_reference(ReleaseSources {
+                repository: Some(bad),
+                ..base
+            })
+            .is_err(),
+            "{bad} was taken"
+        );
+    }
 }

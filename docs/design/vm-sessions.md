@@ -488,10 +488,17 @@ KubeVirt.
 1. **After the session image is built** in `studio-delivery.yml`, the job
    `build-session-vm-images` runs `kits/vm-sessions/image/build.sh` on a
    runner with hardware virtualisation (KVM enabled by a udev rule), once
-   per edition asked for. It runs **only on request**: a `Build and publish`
-   dispatch with `session_vm_images` naming the editions (default `none`).
-   The dev and test stands run sessions as Pods, so no push, no ordinary
-   build and no deploy builds it.
+   per edition asked for. The **Glasshouse** guest image is built on every
+   push to `main` and of a `v*` tag (after the Glasshouse session image the
+   same run builds), so every commit an installation may run has
+   `cf-studio-session-vm-glasshouse:sha-<commit>` on ghcr. There is no path
+   filter: the guest carries the Glasshouse session image the run rebuilds,
+   and no filter covers all its inputs and has an earlier guest image to
+   copy. A newer push cancels an unfinished run, so a commit merged right
+   after another can lack one; a `Build and publish` dispatch with
+   `session_vm_images` naming the editions (default `none`) builds it for
+   any commit, and is the only way to build the **studio** edition's: the
+   dev and test stands run sessions as Pods.
 2. The base disk is the Ubuntu LTS cloud image pinned by checksum in
    `kits/vm-sessions/image/base-image.env`. The build customises it offline
    with libguestfs (no SSH, no build account): it installs the parts above,
@@ -527,11 +534,33 @@ KubeVirt.
 - **`openstack`:** the backend itself publishes the guest image of **its own
   release** (`kits/vm-sessions/backend/src/image_sync.rs`, #1341 part C), so
   nobody runs a script or a workflow for it:
-  1. it names the release's `containerDisk`: the chart value
-     `backend.vmSessions.guestImage` (`STUDIO_VM_GUEST_IMAGE`) or, unset,
-     the session image's registry, path and tag with the edition's name
-     (`cf-studio-session-vm[-<edition>]`), which the delivery workflow tags
-     like the session image it carries;
+  1. it names the release's `containerDisk`, the first of:
+     - the chart value `backend.vmSessions.guestImage`
+       (`STUDIO_VM_GUEST_IMAGE`), the reference whole; pinned, it does not
+       move with an upgrade;
+     - **`backend.vmSessions.guestImageRepository`**
+       (`STUDIO_VM_GUEST_REPOSITORY`), a repository `<registry>/<path>`: the
+       backend adds `/cf-studio-session-vm[-<edition>]` and **its own release
+       tag**, `sha-<commit>` of the commit it was built from (the
+       `STUDIO_BUILD_COMMIT` CI compiles in, which `studio-assembly` reports),
+       else the backend image's tag (`STUDIO_BACKEND_IMAGE_TAG`, the chart's
+       `backend.image.tag`). Each promotion of the backend so moves the
+       guest image with it. **The recommended setting**:
+       `ghcr.io/constructorfabric/studio-web` (public, anonymous pulls), or
+       a pull-through proxy of it on the installation's registry
+       (`<registry>/<proxy-project>/constructorfabric/studio-web`). Where the
+       session image comes from a mirror that holds no guest images (they
+       need KVM to build, which a mirror's CI may not have), only this or
+       `guestImage` finds them;
+     - both empty: the session image's registry, path and tag with the
+       edition's name, which the delivery workflow tags like the session
+       image it carries; right only where that registry holds the guest
+       images too. The chart leaves `guestImageRepository` empty by default
+       so an installation keeps the reference it has (an air-gapped one may
+       hold the guest images beside its session image).
+
+     When the reference cannot be read, the readiness check `image` names
+     it and suggests `guestImageRepository`;
   2. reads it over the registry's HTTP API, anonymously or with the pull
      credential (appSecrets key `vm_guest_registry_auth`,
      `<user>:<token>`), with no Docker daemon, checking the manifest's and

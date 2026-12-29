@@ -548,13 +548,28 @@ backend:
   # id token-factory. Use llmGateways.
   # VM sessions (the vm-sessions kit, docs/design/vm-sessions.md §9.3). The
   # backend publishes the guest image of its own release into the cloud's
-  # Glance. guestImage overrides the containerDisk it publishes
-  # (`<registry>/<path>/cf-studio-session-vm[-<edition>]:<tag>` or
-  # `…@sha256:<digest>`); empty, it is the session image's registry, path and
-  # tag with the edition's name. A registry that refuses anonymous pulls takes
+  # Glance. Which containerDisk, first match wins:
+  #   guestImage            the reference, whole
+  #                         (`<registry>/<path>/cf-studio-session-vm[-<edition>]:<tag>`
+  #                         or `…@sha256:<digest>`): pinned, it does not move
+  #                         with an upgrade;
+  #   guestImageRepository  RECOMMENDED. A repository, `<registry>/<path>`:
+  #                         the backend adds `/cf-studio-session-vm[-<edition>]`
+  #                         and its own release tag (`sha-<commit>` of the
+  #                         commit it was built from, else backend.image.tag),
+  #                         so each promotion moves the guest image with it.
+  #                         `ghcr.io/constructorfabric/studio-web` (public,
+  #                         anonymous pulls), or a pull-through proxy of it;
+  #   (both empty)          the session image's registry, path and tag with
+  #                         the edition's name: right only where the session
+  #                         image's registry also holds the guest images.
+  # guestImageRepository stays empty by default so an installation keeps the
+  # reference it has today (an air-gapped one may hold the guest images
+  # beside its session image). A registry that refuses anonymous pulls takes
   # `<user>:<token>` in the appSecrets key vm_guest_registry_auth [optional].
   vmSessions:
     guestImage: ""
+    guestImageRepository: ""
   sessions:
     enabled: false
     # Open an IDE only from Construct Browser, which adds `Construct/<version>`
