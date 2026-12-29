@@ -20,6 +20,7 @@ const { mockEventBus, context, inbox, recent, pins, platformAdmin } = vi.hoisted
   pins: [] as Array<{ route: { token: string }; label: string; where: string[] }>,
   platformAdmin: { value: false },
 }));
+const { mayAdminister } = vi.hoisted(() => ({ mayAdminister: { value: true } }));
 
 vi.mock('@gears-frontx/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gears-frontx/react')>()),
@@ -31,7 +32,11 @@ vi.mock('../useInboxEntry', () => ({ useInboxEntry: () => inbox }));
 vi.mock('../useSearchEntry', () => ({ useSearchEntry: () => ({ extension: { id: 'ext.search' }, open: vi.fn() }) }));
 vi.mock('./recentProjects', () => ({ useRecentProjects: () => recent }));
 vi.mock('@/app/pins/usePins', () => ({ usePins: () => ({ pins, toggle: vi.fn() }) }));
-vi.mock('../usePlatformAdmin', () => ({ usePlatformAdmin: () => platformAdmin.value }));
+vi.mock('../usePlatformAdmin', () => ({
+  usePlatformAdmin: () => platformAdmin.value,
+  // The backend's answer for the organization in scope; the platform administrator's for every one.
+  useMayAdministerOrganization: (orgId: string | null | undefined) => !!orgId && (platformAdmin.value || mayAdminister.value),
+}));
 vi.mock('./ContextSwitcher', () => ({ ContextSwitcher: () => <div data-testid="switcher" /> }));
 vi.mock('../ProductMenu', () => ({ ProductMenu: () => <div data-testid="product-menu" /> }));
 vi.mock('../UserMenu', () => ({ UserMenu: ({ variant }: { variant: string }) => <div data-testid="user-menu" data-variant={variant} /> }));
@@ -107,6 +112,7 @@ describe('ShellSidebar', () => {
     recent.length = 0;
     pins.length = 0;
     platformAdmin.value = false;
+    mayAdminister.value = true;
   });
 
   afterEach(() => {
@@ -209,6 +215,27 @@ describe('ShellSidebar', () => {
     expect(within(tabs as HTMLElement).queryByText('Settings')).toBeNull();
     fireEvent.click(group);
     expect(mockEventBus.emit).toHaveBeenCalledWith('app/context/screen/requested', { extensionId: 'org.members' });
+  });
+
+  it("hides Organization settings from somebody who may not administer the organization, and keeps its tabs theirs", () => {
+    mayAdminister.value = false;
+    render(<ShellSidebar models={models('org.overview')} level="organization" screens={screens} />);
+    expect(item('organization-settings')).toBeNull();
+    expect(document.querySelector('[data-admin-group="organization"]')).toBeNull();
+    expect(document.querySelector('[data-sidebar-scope="organization"]')).toBeNull();
+    // Nothing to administer here: no Administration caption either.
+    expect(document.querySelector('[data-sidebar-caption="administration"]')).toBeNull();
+    // A screen of the administration that is one of the organization's tabs stays among them.
+    const tabs = document.querySelector('[data-level-tabs="organization"]')!;
+    expect(within(tabs as HTMLElement).getByText('Settings')).toBeTruthy();
+    expect(within(tabs as HTMLElement).queryByText('Members')).toBeNull();
+  });
+
+  it('shows Organization settings to a platform administrator, who administers every organization', () => {
+    mayAdminister.value = false;
+    platformAdmin.value = true;
+    render(<ShellSidebar models={models('org.overview')} level="organization" screens={screens} />);
+    expect(item('organization-settings')).toBeTruthy();
   });
 
   it('offers platform administration to nobody but a platform administrator', () => {

@@ -17,6 +17,7 @@ import { AccountsApiService, TENANT_TYPES } from '@constructor-studio/mfe-shared
 import { IdentityApiService, PLATFORM_ROOT_TENANT_ID } from '@/app/api';
 import {
   setContextAccess,
+  setContextAdministeredOrgs,
   setContextOrganizations,
   setContextPlatformAdmin,
   setContextProjects,
@@ -69,6 +70,26 @@ describe('createContextCatalogs', () => {
     expect(dispatch).toHaveBeenCalledWith(setContextOrganizations([{ id: 'o1', name: 'Org', count: 0 }]));
     expect(dispatch).toHaveBeenCalledWith(setContextAccess('ready'));
     expect(onChange).toHaveBeenCalled();
+  });
+
+  it('keeps the organizations the backend says the caller may administer, before the access', async () => {
+    accounts.getMe.fetch.mockResolvedValue({ subject_tenant_id: 'home' });
+    identity.myMemberships.fetch.mockResolvedValue({
+      items: [
+        { org_id: 'o1', role: 'owner', status: 'active', may_administer: true },
+        { org_id: 'o2', role: 'member', status: 'active', may_administer: false },
+        { org_id: 'o3', role: 'admin', status: 'active' },
+      ],
+    });
+    accounts.getTenant.mockImplementation(({ tenantId }: { tenantId: string }) => ({
+      fetch: () => Promise.resolve(tenant(tenantId, tenantId, TENANT_TYPES.organization)),
+    }));
+
+    await createContextCatalogs(app, onChange).loadOrganizations();
+
+    const types = dispatch.mock.calls.map(([action]) => action.type);
+    expect(dispatch).toHaveBeenCalledWith(setContextAdministeredOrgs(['o1']));
+    expect(types.indexOf(setContextAdministeredOrgs([]).type)).toBeLessThan(types.indexOf(setContextAccess('ready').type));
   });
 
   // Reviewer finding (coderabbit): a membership whose read failed for any

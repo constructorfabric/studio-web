@@ -52,7 +52,7 @@ import { PinsMenu } from '../PinsMenu';
 import { useInboxEntry } from '../useInboxEntry';
 import { useSearchEntry } from '../useSearchEntry';
 import { chooseTab, type LevelTabsModel } from '../useLevelTabs';
-import { usePlatformAdmin } from '../usePlatformAdmin';
+import { useMayAdministerOrganization, usePlatformAdmin } from '../usePlatformAdmin';
 import { ContextSwitcher } from './ContextSwitcher';
 import { useRecentProjects, type RecentProject } from './recentProjects';
 import styles from './ShellSidebar.module.css';
@@ -278,7 +278,14 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
   // scope, as the gears behind it guard it: the organization's declare
   // `presentation.administration`; the platform's are the Admin and platform
   // levels, whose address names no organization.
-  const orgSettings = org ? organizationAdministration(screens, platformAdmin) : [];
+  //
+  // Organization settings are for who may administer the organization in
+  // scope, as the backend answers it (`may_administer`): not every member.
+  // Somebody else keeps the organization's tabs as they were; a deep link to
+  // one of the administration screens still opens it, and the gears behind
+  // it refuse.
+  const mayAdminister = useMayAdministerOrganization(org?.id);
+  const orgSettings = org && mayAdminister ? organizationAdministration(screens, platformAdmin) : [];
   const orgSettingsIds = orgSettings.map((ext) => ext.id);
   const orgSettingsActive = level === 'organization' && orgSettings.some((ext) => models.organization.isActive(ext));
   const showPlatform = platformAdmin && (models.admin.ordered.length > 0 || models.platform.ordered.length > 0);

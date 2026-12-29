@@ -26,6 +26,7 @@ import { useScreenLevel } from '../useScreenLevel';
 import { useSearchEntry } from '../useSearchEntry';
 import { useLevelTabs } from '../useLevelTabs';
 import { screenScopeOf } from '../useScreenScope';
+import { useMayAdministerOrganization } from '../usePlatformAdmin';
 import { ShellSidebar, type SidebarModels } from './ShellSidebar';
 import styles from './ShellSidebar.module.css';
 
@@ -187,7 +188,9 @@ export const ScreenBar: React.FC<ScreenBarProps> = ({ narrow, drawerOpen, onOpen
   const mounted = model.mounted;
   const product = !!mounted && placementOf(mounted) === 'product';
   // An administration screen says whose it is: the platform's, or the organization's.
-  const scope = screenScopeOf(level, mounted, context?.org);
+  // The organization's badge only for who may administer it, as the sidebar's group.
+  const mayAdminister = useMayAdministerOrganization(context?.org?.id);
+  const scope = screenScopeOf(level, mounted, mayAdminister ? context?.org : null);
   const scopeName = scope ? (scope.kind === 'platform' ? t('scope_platform') : scope.name) : null;
   const where =
     level === 'platform' || level === 'admin'
