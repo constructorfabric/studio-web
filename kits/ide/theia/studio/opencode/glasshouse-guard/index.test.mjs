@@ -458,6 +458,37 @@ test('under the outer lock, a command adds and removes anything in the workspace
         assert.equal(existsSync('/tmp/glasshouse-outer-test-x'), false);
     });
 
+test("the agent's commands get corepack's cache in their scratch folder, seeded from the session's, and leave the session's alone",
+    { skip: !LANDLOCK && 'no Landlock here' }, async () => {
+        const session = mkdtempSync(join(tmpdir(), 'glasshouse-corepack-'));
+        after(() => rmSync(session, { recursive: true, force: true }));
+        mkdirSync(join(session, 'v1', 'pnpm', '10.34.10'), { recursive: true });
+        writeFileSync(join(session, 'v1', 'pnpm', '10.34.10', 'package.json'), '{"version":"10.34.10"}');
+        const was = process.env.COREPACK_HOME;
+        process.env.COREPACK_HOME = session;
+        let guarded;
+        try {
+            guarded = await load({ 'package.json': '{}\n' }, { commandMode: 'restore' });
+        } finally {
+            if (was === undefined) delete process.env.COREPACK_HOME; else process.env.COREPACK_HOME = was;
+        }
+        const env = guarded.shellEnv({ PATH: process.env.PATH, COREPACK_HOME: session });
+        const scratch = JSON.parse(Buffer.from(env.GLASSHOUSE_LOCK, 'base64').toString()).scratch;
+        after(() => rmSync(scratch, { recursive: true, force: true }));
+        assert.equal(env.COREPACK_HOME, join(scratch, 'corepack'));
+        assert.equal(readFileSync(join(env.COREPACK_HOME, 'v1', 'pnpm', '10.34.10', 'package.json'), 'utf8'), '{"version":"10.34.10"}',
+            "the image's versions work offline");
+        const attempts = {
+            'mkdir -p "$COREPACK_HOME/v1/pnpm/10.30.2" && echo x > "$COREPACK_HOME/v1/pnpm/10.30.2/package.json"': true,
+            [`echo x > ${session}/v1/pnpm/10.34.10/package.json`]: false,
+        };
+        for (const [attempt, allowed] of Object.entries(attempts)) {
+            const run = spawnSync(env.SHELL, ['-c', attempt], { cwd: guarded.at(''), env, encoding: 'utf8' });
+            assert.deepEqual([attempt, run.status === 0], [attempt, allowed], run.stderr);
+        }
+        assert.equal(readFileSync(join(session, 'v1', 'pnpm', '10.34.10', 'package.json'), 'utf8'), '{"version":"10.34.10"}');
+    });
+
 test('under the outer lock, a process a command detaches is ended with it, so it cannot change a protected file after the check',
     { skip: !LANDLOCK && 'no Landlock here' }, async () => {
         const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'restore' });

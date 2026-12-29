@@ -1,6 +1,8 @@
 // The boundary policy is data the session is launched with (#1146): what the
 // IDE reads from STUDIO_IDE_BOUNDARY, and what it applies for each answer.
 
+import * as fs from 'fs';
+import * as path from 'path';
 import {
     GLASSHOUSE_FALLBACK_POLICY, boundaryOpenCodeConfig, boundaryShowsFile, describeTextFiles, effectiveBoundaryPolicy, parseBoundaryPolicy,
 } from './glasshouse-boundary';
@@ -113,5 +115,51 @@ describe('"text files only"', () => {
         expect(describeTextFiles(['txt', 'md', 'csv'])).toBe('.txt, .md and .csv');
         expect(describeTextFiles(['md'])).toBe('.md');
         expect(describeTextFiles([])).toBe('no files');
+    });
+});
+
+describe('the shell commands the Glasshouse edition allows', () => {
+
+    const repository = path.resolve(__dirname, '../../../../../..');
+    const read = (name: string) => fs.readFileSync(path.join(repository, name), 'utf8');
+    // The guard's own matching for commands: "*" stands for anything but a line break.
+    const allows = (list: readonly string[], command: string) => list.some(pattern =>
+        new RegExp('^' + pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(command));
+
+    /** `shellAllow` of the edition's Helm values: the `- ` entries under it, up to the next key. */
+    function helmList(): string[] {
+        const lines = read('deploy/helm/editions/glasshouse.yaml').split('\n');
+        const start = lines.findIndex(line => line.trim() === 'shellAllow:');
+        const list: string[] = [];
+        for (const line of lines.slice(start + 1)) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith('#') || trimmed === '') continue;
+            if (!trimmed.startsWith('- ')) break;
+            list.push(trimmed.slice(2).replace(/^"(.*)"$/, '$1'));
+        }
+        return list;
+    }
+
+    /** `shellAllow` of a compose file's STUDIO_IDE_BOUNDARY. */
+    const composeList = (name: string): string[] => JSON.parse(/"shellAllow": (\[[^\]]*\])/.exec(read(name))![1]);
+
+    it('are the same in the Helm values, both compose files and the fallback', () => {
+        const helm = helmList();
+        expect(helm.length).toBeGreaterThan(10);
+        expect(composeList('docker-compose.glasshouse.yml')).toEqual(helm);
+        expect(composeList('docker-compose.glasshouse-local.yml')).toEqual(helm);
+        expect([...GLASSHOUSE_FALLBACK_POLICY.shellAllow]).toEqual(helm);
+    });
+
+    it('install from the lockfile or the store, and add, fetch or run nothing else', () => {
+        const helm = helmList();
+        for (const command of ['pnpm install --frozen-lockfile', 'pnpm install --frozen-lockfile --offline', 'pnpm install --offline',
+            'pnpm install --offline --frozen-lockfile', 'pnpm test', 'pnpm run test:unit']) {
+            expect([command, allows(helm, command)]).toEqual([command, true]);
+        }
+        for (const command of ['pnpm install', 'pnpm i', 'pnpm install left-pad', 'pnpm add left-pad', 'pnpm dlx cowsay', 'pnpm exec node x.js',
+            'npm install', 'npx left-pad']) {
+            expect([command, allows(helm, command)]).toEqual([command, false]);
+        }
     });
 });
