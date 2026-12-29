@@ -1,0 +1,209 @@
+//! Every answer the safe-answers check sees is in the audit, before it
+//! leaves; one whose event is not kept where the audit is guaranteed is not
+//! given.
+
+use std::sync::{Arc, Mutex};
+
+use anyhow::Result;
+use async_trait::async_trait;
+use serde_json::{Map, Value, json};
+use studio_kit_ports::audit::{AuditRecorder, Outcome as Kept};
+use toolkit_security::SecurityContext;
+use uuid::Uuid;
+
+use super::*;
+
+const ORG: Uuid = Uuid::from_u128(0x0c);
+const PROJECT: &str = "00000000-0000-0000-0000-0000000000a1";
+
+fn ctx() -> SecurityContext {
+    SecurityContext::builder()
+        .subject_id(Uuid::from_u128(0x5e))
+        .subject_tenant_id(Uuid::from_u128(0x0a))
+        .build()
+        .unwrap()
+}
+
+/// Every event, as written.
+#[derive(Default)]
+struct All(Mutex<Vec<AuditEvent>>);
+
+#[async_trait]
+impl AuditRecorder for All {
+    async fn record(&self, _: &SecurityContext, events: Vec<AuditEvent>) -> Result<()> {
+        self.0.lock().unwrap().extend(events);
+        Ok(())
+    }
+}
+
+/// Fails every event: the audit's store is down.
+struct Down;
+
+#[async_trait]
+impl AuditRecorder for Down {
+    async fn record(&self, _: &SecurityContext, _: Vec<AuditEvent>) -> Result<()> {
+        anyhow::bail!("the audit store is down")
+    }
+}
+
+fn args(value: Value) -> Map<String, Value> {
+    value.as_object().cloned().unwrap()
+}
+
+const WITH_CODE: &str =
+    "It sorts the list:\n```rust\nfn sort(v: &mut Vec<i32>) { v.sort(); }\n```\nand returns.";
+
+async fn check(
+    audit: &Audit,
+    mode: Mode,
+    called: Value,
+    answer: Value,
+) -> std::result::Result<Value, String> {
+    checked(audit, &ctx(), ORG, mode, "a_tool", &args(called), answer).await
+}
+
+#[tokio::test]
+async fn an_answer_with_nothing_to_take_out_is_recorded_too_and_leaves_as_it_was() {
+    let all = Arc::new(All::default());
+    let answer = json!("The build passed in 3 minutes.");
+    let out = check(
+        &Audit::fixed(all.clone()),
+        Mode::Enforce,
+        json!({"project_id": PROJECT}),
+        answer.clone(),
+    )
+    .await;
+    assert_eq!(out, Ok(answer));
+    let events = all.0.lock().unwrap().clone();
+    assert_eq!(
+        events.iter().map(|e| e.outcome).collect::<Vec<_>>(),
+        [Kept::Attempted, Kept::Done],
+        "written ahead, then closed"
+    );
+    let first = &events[0];
+    assert_eq!(first.action, ANSWER_CHECKED);
+    assert_eq!(first.tenant, ORG);
+    assert_eq!(
+        first.detail,
+        json!({
+            "tool": "a_tool",
+            "project_id": PROJECT,
+            "workspace_id": null,
+            "mode": "enforce",
+            "outcome": "sent",
+            "code_lines": 0,
+            "secrets": 0,
+            "trace_lines": 0,
+            "answer_chars": 30,
+        })
+    );
+    assert_eq!(events[1].refers_to, Some(first.id));
+}
+
+#[tokio::test]
+async fn a_cut_answer_is_recorded_with_its_counts_and_never_the_code() {
+    let all = Arc::new(All::default());
+    let out = check(
+        &Audit::fixed(all.clone()),
+        Mode::Enforce,
+        json!({"project_id": PROJECT}),
+        json!(WITH_CODE),
+    )
+    .await
+    .unwrap();
+    let text = out.as_str().unwrap();
+    assert!(!text.contains("v.sort()"), "{text}");
+    assert!(text.contains(safe_answers::CODE_MARKER), "{text}");
+    let events = all.0.lock().unwrap().clone();
+    let detail = &events[0].detail;
+    assert_eq!(detail["outcome"], "cut");
+    assert!(detail["code_lines"].as_u64().unwrap() > 0, "{detail}");
+    for event in &events {
+        let written = serde_json::to_string(event).unwrap();
+        assert!(
+            !written.contains("sort"),
+            "the event carries the answer: {written}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn under_count_the_answer_leaves_whole_and_the_audit_says_what_would_have_gone() {
+    let all = Arc::new(All::default());
+    let out = check(
+        &Audit::fixed(all.clone()),
+        Mode::Count,
+        json!({}),
+        json!(WITH_CODE),
+    )
+    .await;
+    assert_eq!(out, Ok(json!(WITH_CODE)));
+    let detail = all.0.lock().unwrap()[0].detail.clone();
+    assert_eq!(detail["mode"], "count");
+    assert_eq!(detail["outcome"], "counted");
+    assert!(detail["code_lines"].as_u64().unwrap() > 0, "{detail}");
+}
+
+#[tokio::test]
+async fn where_the_audit_is_guaranteed_an_answer_whose_event_is_not_kept_is_not_given() {
+    let out = check(
+        &Audit::fixed(Arc::new(Down)).guaranteed(true),
+        Mode::Enforce,
+        json!({"project_id": PROJECT}),
+        json!("The build passed."),
+    )
+    .await;
+    let refusal = out.unwrap_err();
+    assert!(refusal.starts_with(AUDIT_UNAVAILABLE), "{refusal}");
+    assert!(!refusal.contains("passed"), "{refusal}");
+}
+
+#[tokio::test]
+async fn where_it_is_not_guaranteed_the_answer_goes_on_without_its_event() {
+    let out = check(
+        &Audit::fixed(Arc::new(Down)).guaranteed(false),
+        Mode::Enforce,
+        json!({}),
+        json!("The build passed."),
+    )
+    .await;
+    assert_eq!(out, Ok(json!("The build passed.")));
+}
+
+#[tokio::test]
+async fn only_ids_are_taken_from_the_call_never_free_text() {
+    let all = Arc::new(All::default());
+    check(
+        &Audit::fixed(all.clone()),
+        Mode::Enforce,
+        json!({"project_id": "fn main() { leak() }", "workspace_id": PROJECT, "query": "secret plan"}),
+        json!({"status": "ok"}),
+    )
+    .await
+    .unwrap();
+    let event = all.0.lock().unwrap()[0].clone();
+    assert_eq!(event.detail["project_id"], Value::Null);
+    assert_eq!(event.detail["workspace_id"], PROJECT);
+    let written = serde_json::to_string(&event).unwrap();
+    assert!(
+        !written.contains("leak") && !written.contains("secret plan"),
+        "{written}"
+    );
+    assert_eq!(
+        event.detail["answer_chars"], 15,
+        "a JSON answer counted as JSON"
+    );
+}
+
+#[test]
+fn the_note_follows_a_text_and_sits_beside_an_objects_fields() {
+    assert_eq!(with_note(json!("It sorts."), "N"), json!("It sorts.\n\nN"));
+    assert_eq!(
+        with_note(json!({"answer": "x"}), "N"),
+        json!({"answer": "x", "glasshouse_note": "N"})
+    );
+    assert_eq!(
+        with_note(json!([1]), "N"),
+        json!({"answer": [1], "glasshouse_note": "N"})
+    );
+}

@@ -15,8 +15,9 @@ use toolkit::api::canonical_prelude::*;
 use toolkit::api::{OpenApiRegistry, OperationBuilder};
 
 use super::McpState;
+use super::answer_audit;
 use super::protocol;
-use super::safe_answers::{self, Mode};
+use super::safe_answers::Mode;
 use super::sdk::Api;
 
 /// One JSON-RPC 2.0 answer, as MCP defines it. A batch is answered with a list
@@ -198,45 +199,27 @@ impl protocol::Gate for KitGate {
 
     /// In glasshouse, what leaves is a safe answer: code, diffs and secrets
     /// taken out, and a note saying so (`safe_answers.rs`). Under `count` the
-    /// answer leaves as it is and only the log says what would have gone.
-    async fn answer(&self, tool: &str, answer: serde_json::Value) -> serde_json::Value {
+    /// answer leaves as it is. Either way the answer's event is kept in the
+    /// audit before it leaves, and where the audit is guaranteed an answer
+    /// whose event is not kept is not given (`answer_audit.rs`).
+    async fn answer(
+        &self,
+        tool: &str,
+        args: &serde_json::Map<String, serde_json::Value>,
+        answer: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
         let Some(mode) = self.safe_answers() else {
-            return answer;
+            return Ok(answer);
         };
-        let (cleaned, removed) = safe_answers::clean(&answer);
-        if !removed.any() {
-            return answer;
-        }
-        // Counts only, never the text: the log is read outside Glasshouse too.
-        tracing::info!(
-            tool,
-            who = %self.ctx.subject_id(),
-            code_lines = removed.code_lines,
-            secrets = removed.secrets,
-            trace_lines = removed.trace_lines,
-            enforced = mode == Mode::Enforce,
-            "studio-mcp: safe answers"
-        );
-        if mode == Mode::Count {
-            return answer;
-        }
-        with_note(cleaned, &safe_answers::note(&removed))
-    }
-}
-
-/// The answer and the note the agent reads with it: after a text, or as a
-/// field of its own beside the answer's fields.
-fn with_note(answer: serde_json::Value, note: &str) -> serde_json::Value {
-    match answer {
-        serde_json::Value::String(text) => serde_json::Value::String(format!("{text}\n\n{note}")),
-        serde_json::Value::Object(mut fields) => {
-            fields.insert(
-                "glasshouse_note".to_owned(),
-                serde_json::Value::String(note.to_owned()),
-            );
-            serde_json::Value::Object(fields)
-        }
-        other => serde_json::json!({ "answer": other, "glasshouse_note": note }),
+        // In the organization of the session whose agent calls, else the
+        // caller's own tenant.
+        let tenant = self
+            .session
+            .as_ref()
+            .and_then(super::session_agent::SessionAgent::tenant)
+            .unwrap_or_else(|| self.ctx.subject_tenant_id());
+        let audit = crate::audit::Audit::new(std::sync::Arc::clone(&self.state.hub));
+        answer_audit::checked(&audit, &self.ctx, tenant, mode, tool, args, answer).await
     }
 }
 
@@ -365,22 +348,6 @@ fn prefix(api_url: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_note_follows_a_text_and_sits_beside_an_objects_fields() {
-        assert_eq!(
-            with_note(serde_json::json!("It sorts."), "N"),
-            serde_json::json!("It sorts.\n\nN")
-        );
-        assert_eq!(
-            with_note(serde_json::json!({"answer": "x"}), "N"),
-            serde_json::json!({"answer": "x", "glasshouse_note": "N"})
-        );
-        assert_eq!(
-            with_note(serde_json::json!([1]), "N"),
-            serde_json::json!({"answer": [1], "glasshouse_note": "N"})
-        );
-    }
 
     #[test]
     fn the_prefix_is_the_path_of_the_api_url() {

@@ -115,6 +115,12 @@ impl SessionAgent {
         Some(agent)
     }
 
+    /// The organization the session's workspace hangs under, when the caller
+    /// is shown to reach it.
+    pub fn tenant(&self) -> Option<Uuid> {
+        self.tenant
+    }
+
     /// Why `tool` is refused to this session agent, as the text it reads;
     /// `None` when it may call it. Either way the call is noted.
     pub async fn refuse(&self, tool: &Tool) -> Option<String> {
