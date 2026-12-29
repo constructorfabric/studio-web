@@ -70,6 +70,19 @@ const FILL_RETRY_MAX: Duration = Duration::from_secs(60 * 60);
 /// withdrawal here forgets it at once; one on another replica is seen within
 /// this long.
 const FILLED_TTL: Duration = Duration::from_secs(5);
+/// How long a tenant stays on the read model when asking the table whether it
+/// is filled fails (an error, or no answer within [`FILLED_CHECK_BUDGET`]),
+/// provided this process saw it filled no longer ago than this. Falling back
+/// to the graph there was the 12–13 s tail of `POST /query` over a hundred
+/// projects (studio-web#1350): the check waited the pool's full 10 s and the
+/// graph then read every project. A withdrawal in this process still takes
+/// the tenant off at once; one on another replica, while the table cannot be
+/// read here, shows within twice this.
+const FILLED_GRACE: Duration = Duration::from_secs(60);
+/// The fill check's whole budget, the wait for a pool connection included.
+/// It is one primary-key read: past this the pool is queueing, and waiting
+/// longer only makes the request slower without changing the answer.
+const FILLED_CHECK_BUDGET: Duration = Duration::from_millis(500);
 /// How long a replica waits before trying a tenant whose fill another replica
 /// holds.
 const FILL_BUSY_WAIT: Duration = Duration::from_secs(30);
@@ -1018,6 +1031,33 @@ fn now_ms() -> i64 {
 
 // ── The store with the mirror behind its writes ───────────────────────────
 
+/// The answer of one fill check, shared by every query that waited for it:
+/// filled or not, or why the table could not say.
+type FilledAnswer = Result<bool, String>;
+
+/// One fill check per tenant at a time (studio-web#1350). Every query used to
+/// ask on its own when [`FILLED_TTL`] ran out, at 25 requests a second that
+/// was a queue of identical reads on an eight-connection pool. Nothing is
+/// kept here: an answer lives in [`FillState::filled_seen`].
+struct FilledChecks(crate::ttl_cache::TtlCache<Uuid, FilledAnswer>);
+
+impl Default for FilledChecks {
+    fn default() -> Self {
+        Self(crate::ttl_cache::TtlCache::new(Duration::ZERO, 4_096))
+    }
+}
+
+/// Whether a query may read a tenant from the read model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Filled {
+    Yes,
+    /// The table says no: the graph answers and a fill may start.
+    No,
+    /// The table could not be asked and this process has not seen the tenant
+    /// filled lately: the graph answers, and no fill starts on a guess.
+    Unknown,
+}
+
 /// What this process knows about fills, beyond the table.
 #[derive(Default)]
 struct FillState {
@@ -1028,8 +1068,14 @@ struct FillState {
     /// started under an older generation may have read the graph before the
     /// change, so it must not declare the tenant complete.
     generation: Mutex<HashMap<Uuid, u64>>,
-    /// When this process last saw each tenant filled ([`FILLED_TTL`]).
+    /// Until when this process trusts each tenant filled without asking the
+    /// table: [`FILLED_TTL`] after the table said so, [`FILLED_GRACE`] after
+    /// it could not be asked.
     filled_seen: Mutex<HashMap<Uuid, Instant>>,
+    /// When the table (or a fill) last said each tenant is filled.
+    filled_confirmed: Mutex<HashMap<Uuid, Instant>>,
+    /// The fill check in flight per tenant: concurrent queries share one.
+    checks: FilledChecks,
     /// Tenants another replica was filling, and since when
     /// ([`FILL_BUSY_WAIT`]).
     busy_since: Mutex<HashMap<Uuid, Instant>>,
@@ -1049,25 +1095,107 @@ impl FillState {
         }
     }
 
-    /// True when this process saw the tenant filled within [`FILLED_TTL`].
+    /// True while this process trusts the tenant filled without asking.
     fn seen_filled(&self, tenant: Uuid) -> bool {
         self.filled_seen
             .lock()
-            .is_ok_and(|f| f.get(&tenant).is_some_and(|at| at.elapsed() < FILLED_TTL))
+            .is_ok_and(|f| f.get(&tenant).is_some_and(|until| Instant::now() < *until))
     }
 
-    fn note_filled(&self, tenant: Uuid) {
+    /// Trust the tenant filled for `long`, without asking the table.
+    fn trust_filled(&self, tenant: Uuid, long: Duration) {
         if let Ok(mut f) = self.filled_seen.lock() {
             if f.len() >= 4_096 {
-                f.retain(|_, at| at.elapsed() < FILLED_TTL);
+                let now = Instant::now();
+                f.retain(|_, until| now < *until);
             }
-            f.insert(tenant, Instant::now());
+            f.insert(tenant, Instant::now() + long);
         }
+    }
+
+    /// The table, or a fill, said the tenant is filled.
+    fn note_filled(&self, tenant: Uuid) {
+        self.trust_filled(tenant, FILLED_TTL);
+        if let Ok(mut c) = self.filled_confirmed.lock() {
+            if c.len() >= 4_096 {
+                c.retain(|_, at| at.elapsed() < FILLED_GRACE);
+            }
+            c.insert(tenant, Instant::now());
+        }
+    }
+
+    /// True when the tenant was said filled within `long`.
+    fn confirmed_within(&self, tenant: Uuid, long: Duration) -> bool {
+        self.filled_confirmed
+            .lock()
+            .is_ok_and(|c| c.get(&tenant).is_some_and(|at| at.elapsed() < long))
     }
 
     fn forget_filled(&self, tenant: Uuid) {
         if let Ok(mut f) = self.filled_seen.lock() {
             f.remove(&tenant);
+        }
+        if let Ok(mut c) = self.filled_confirmed.lock() {
+            c.remove(&tenant);
+        }
+    }
+
+    /// May a query read `tenant` from the read model? `check` asks the table;
+    /// it runs at most once at a time per tenant, under
+    /// [`FILLED_CHECK_BUDGET`], and only when [`Self::seen_filled`] says no.
+    /// When it fails, a tenant said filled within [`FILLED_GRACE`] stays on
+    /// the read model for another [`FILLED_GRACE`] without asking again
+    /// (studio-web#1350).
+    async fn filled<F, Fut>(&self, tenant: Uuid, check: F) -> Filled
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = anyhow::Result<bool>>,
+    {
+        if self.seen_filled(tenant) {
+            return Filled::Yes;
+        }
+        let epoch = self.generation(tenant);
+        let answer = self
+            .checks
+            .0
+            .get_or_compute(
+                tenant,
+                epoch,
+                || async move {
+                    match tokio::time::timeout(FILLED_CHECK_BUDGET, check()).await {
+                        Ok(Ok(filled)) => Ok(filled),
+                        Ok(Err(e)) => Err(format!("{e:#}")),
+                        Err(_) => Err(format!(
+                            "no answer within {} ms",
+                            FILLED_CHECK_BUDGET.as_millis()
+                        )),
+                    }
+                },
+                // Kept nowhere: the answer goes to `filled_seen`.
+                |_| false,
+            )
+            .await;
+        // A withdrawal while the check ran (a newer generation) wins over
+        // what the check read before it.
+        let current = self.generation(tenant) == epoch;
+        match answer {
+            Ok(true) if current => {
+                self.note_filled(tenant);
+                Filled::Yes
+            }
+            Ok(true) => Filled::Unknown,
+            Ok(false) => Filled::No,
+            Err(e) if current && self.confirmed_within(tenant, FILLED_GRACE) => {
+                if !self.seen_filled(tenant) {
+                    warn!(error = %e, grace_secs = FILLED_GRACE.as_secs(), "studio-domain-model: the read model's fill check failed — the tenant, filled lately, stays on the read model");
+                    self.trust_filled(tenant, FILLED_GRACE);
+                }
+                Filled::Yes
+            }
+            Err(e) => {
+                warn!(error = %e, "studio-domain-model: the read model's fill check failed — querying the graph");
+                Filled::Unknown
+            }
         }
     }
 
@@ -1699,19 +1827,14 @@ impl DomainStore for IndexedDomainStore {
         ontology: &Ontology,
     ) -> Option<Arc<DomainMirror>> {
         let tenant = ctx.subject_tenant_id();
-        if self.fills.seen_filled(tenant) {
-            return Some(Arc::clone(&self.mirror));
-        }
-        match self.mirror.is_filled(tenant).await {
-            Ok(true) => {
-                self.fills.note_filled(tenant);
-                return Some(Arc::clone(&self.mirror));
-            }
-            Ok(false) => {}
-            Err(e) => {
-                warn!(error = %format!("{e:#}"), "studio-domain-model: read model unreadable — querying the graph");
-                return None;
-            }
+        match self
+            .fills
+            .filled(tenant, || self.mirror.is_filled(tenant))
+            .await
+        {
+            Filled::Yes => return Some(Arc::clone(&self.mirror)),
+            Filled::Unknown => return None,
+            Filled::No => {}
         }
         if self.fills.claim(tenant) {
             let inner = Arc::clone(&self.inner);
@@ -1739,6 +1862,10 @@ impl DomainStore for IndexedDomainStore {
 #[cfg(test)]
 #[path = "mirror_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "fill_check_tests.rs"]
+mod fill_check_tests;
 
 // The read model as a test of a kit's reads over it needs it: what the
 // portal's reads cost the rows (studio-web#1077), tested in the assembly.
