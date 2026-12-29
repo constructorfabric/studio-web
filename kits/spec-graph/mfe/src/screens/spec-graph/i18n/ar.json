@@ -382,5 +382,7 @@
   "fact_proposed": "مقترح",
   "fact_deferred": "مؤجل",
   "fact_superseded": "مستبدل",
-  "fact_evidence": "مثال أو خلفية"
+  "fact_evidence": "مثال أو خلفية",
+  "filter_concepts": "مفاهيم في عدة مستندات",
+  "filter_concepts_hint": "ما يتحدث عنه مستندان أو أكثر، وكل منها مرتبط بتلك المستندات"
 }

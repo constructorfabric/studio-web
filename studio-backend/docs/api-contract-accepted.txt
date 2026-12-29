@@ -7475,6 +7475,7 @@ response	GET /studio-spec-graph/v1/graph/neighbors	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/node	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/ontology	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/overview	answer	Value	always
+response	GET /studio-spec-graph/v1/graph/shared-concepts	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/subgraph	answer	Value	always
 response	GET /studio-spec-graph/v1/metrics	answer	Value	always
 response	GET /studio-spec-graph/v1/profile	answer	Value	always
@@ -13414,6 +13415,7 @@ route	GET /studio-spec-graph/v1/graph/neighbors
 route	GET /studio-spec-graph/v1/graph/node
 route	GET /studio-spec-graph/v1/graph/ontology
 route	GET /studio-spec-graph/v1/graph/overview
+route	GET /studio-spec-graph/v1/graph/shared-concepts
 route	GET /studio-spec-graph/v1/graph/subgraph
 route	GET /studio-spec-graph/v1/metrics
 route	GET /studio-spec-graph/v1/profile

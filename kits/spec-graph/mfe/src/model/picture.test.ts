@@ -15,10 +15,33 @@ import {
   colourBy,
   layoutAround,
   layoutIslands,
+  layoutWithConcepts,
   leaders,
   toGraph,
   CLUSTER_COLOURS,
 } from './picture';
+
+describe('concepts on the whole graph', () => {
+  it('puts them amid their documents and moves nothing else', () => {
+    const p = twoAreas();
+    const [a, b] = [p.nodes[0].key, p.nodes[p.nodes.length - 1].key];
+    const about = (from: string, to: string) => ({ from, to, type: 'about', kind: 'static' as const });
+    const names = ['concept:x:one', 'concept:x:two'];
+    const more: Picture = {
+      ...p,
+      nodes: [...p.nodes, ...names.map((key) => ({ key, type: 'concept' }))],
+      edges: [...p.edges, ...names.flatMap((n) => [about(n, a), about(n, b)])],
+    };
+    const before = layoutWithConcepts(p).g;
+    const { g } = layoutWithConcepts(more);
+    for (const n of p.nodes)
+      for (const what of ['x', 'y', 'size'] as const) expect(g.getNodeAttribute(n.key, what)).toBe(before.getNodeAttribute(n.key, what));
+    const x = (k: string) => g.getNodeAttribute(k, 'x');
+    expect(x(names[0])).toBeCloseTo((x(a) + x(b)) / 2);
+    // one of the same documents beside it, not on it
+    expect(x(names[1])).not.toBeCloseTo(x(names[0]));
+  });
+});
 
 /** Two components of four documents each, linked once. */
 function twoAreas(): Picture {

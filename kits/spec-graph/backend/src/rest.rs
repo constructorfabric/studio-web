@@ -1350,6 +1350,16 @@ async fn get_graph_facts(
     answer(explore::facts(&graph, &q.key).await)
 }
 
+async fn get_shared_concepts(
+    Extension(ctx): Extension<SecurityContext>,
+    Extension(st): Extension<Arc<State>>,
+    Query(q): Query<ProjectQuery>,
+) -> ApiResult<JsonBody<SpecGraphAnswerDto>> {
+    let project_id = reach(&st, &ctx, &q.project_id).await?;
+    let graph = graph_of(&st, ctx, project_id)?;
+    answer(explore::shared_concepts(&graph).await)
+}
+
 /// `a, b ,c` -> `["a", "b", "c"]`.
 fn type_list(raw: Option<&str>) -> Vec<String> {
     raw.unwrap_or_default()
@@ -1873,6 +1883,25 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
     .query_param("key", true, "The concept's or the section's key")
     .handler(get_graph_facts)
     .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The facts")
+    .error_400(openapi)
+    .error_401(openapi)
+    .error_404(openapi)
+    .error_500(openapi)
+    .register(router, openapi);
+
+    let router = OperationBuilder::get("/studio-spec-graph/v1/graph/shared-concepts")
+    .operation_id("studio_spec_graph.get_graph_shared_concepts")
+    .summary("The concepts that several documents of a project state something of")
+    .description(
+        "Each concept with facts in two documents or more: its key, name, how many facts, and the \
+         documents' paths; those in the most documents first. A graph indexed without a model has none.",
+    )
+    .tag("StudioSpecGraph")
+    .authenticated()
+    .require_license_features::<License>([])
+    .query_param("project_id", true, "The project")
+    .handler(get_shared_concepts)
+    .json_response_with_schema::<SpecGraphAnswerDto>(openapi, StatusCode::OK, "The concepts")
     .error_400(openapi)
     .error_401(openapi)
     .error_404(openapi)

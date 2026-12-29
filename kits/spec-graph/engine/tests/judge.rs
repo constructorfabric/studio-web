@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use common::memory::{Memory, now};
 use common::{Files, files};
 use serde_json::{Value, json};
-use spec_graph_engine::explore::facts;
+use spec_graph_engine::explore::{facts, shared_concepts};
 use spec_graph_engine::index::index;
 use spec_graph_engine::judge::contradictions::contradictions;
 use spec_graph_engine::judge::layer::{index_facts, keep_realization};
@@ -401,6 +401,9 @@ fn facts_are_stored_with_their_sections_and_concepts_and_replaced() {
     );
     let named: Vec<_> = read.named_in.iter().map(|s| s.key.as_str()).collect();
     assert_eq!(named, ["sec:docs/DESIGN.md#pages"]);
+    let shared = now(shared_concepts(&storage)).unwrap().concepts;
+    assert_eq!(shared.len(), 1);
+    assert_eq!((shared[0].facts, shared[0].documents.len()), (2, 2));
     // and a section with what it states
     let limits = now(facts(&storage, "sec:docs/PRD.md#limits")).unwrap();
     assert_eq!(limits.facts.len(), 1);
@@ -410,6 +413,8 @@ fn facts_are_stored_with_their_sections_and_concepts_and_replaced() {
         Err(StorageError::Missing(_))
     ));
     run(&files(&TWO_SIZES[1..]), 3);
+    // of one document only now
+    assert!(now(shared_concepts(&storage)).unwrap().concepts.is_empty());
     assert_eq!(keys(&storage, "fact").len(), 1);
 }
 

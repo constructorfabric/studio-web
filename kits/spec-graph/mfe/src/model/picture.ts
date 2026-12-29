@@ -171,6 +171,44 @@ export function layoutIslands(g: PictureGraph): void {
   circlepack.assign(g, { hierarchyAttributes: ['cluster'], scale: 1 });
 }
 
+/**
+ * Whole graph, laid out as without its concepts, so that showing them moves nothing: each is put
+ * amid the documents it links, those of one place around each other.
+ */
+export function layoutWithConcepts(p: Picture): { g: PictureGraph; found: Cluster[] } {
+  const concepts = p.nodes.filter((n) => n.type === 'concept');
+  const g = toGraph({ ...p, nodes: p.nodes.filter((n) => n.type !== 'concept') });
+  const found = clusters(g);
+  layoutIslands(g);
+  if (!concepts.length) return { g, found };
+  const links = new Map<string, PictureEdge[]>();
+  for (const e of p.edges) if (e.type === 'about' && g.hasNode(e.to)) links.set(e.from, [...(links.get(e.from) ?? []), e]);
+  const taken = new Map<string, number>();
+  for (const c of concepts) {
+    const own = links.get(c.key) ?? [];
+    if (!own.length || g.hasNode(c.key)) continue;
+    const mean = (axis: 'x' | 'y') => own.reduce((sum, e) => sum + g.getNodeAttribute(e.to, axis), 0) / own.length;
+    const [x, y] = [mean('x'), mean('y')];
+    const spot = `${Math.round(x / 10)}|${Math.round(y / 10)}`;
+    const i = taken.get(spot) ?? 0;
+    taken.set(spot, i + 1);
+    const r = Math.sqrt(i) * 9;
+    const turn = i * 2.399963;
+    g.addNode(c.key, {
+      label: c.name ?? c.key,
+      kind: c.type,
+      path: '',
+      x: x + Math.cos(turn) * r,
+      y: y + Math.sin(turn) * r,
+      size: sizeFor(own.length),
+      color: colourOf(c.type),
+    });
+    for (const e of own)
+      g.mergeEdge(e.from, e.to, { kind: e.kind, relation: e.type, label: e.type, color: '#cbd5e1', size: 0.6 });
+  }
+  return { g, found };
+}
+
 /** Depth: ForceAtlas2 from a deterministic spiral, the centre fixed in the middle. */
 export function layoutAround(g: PictureGraph, centre?: string, iterations = 400): void {
   let i = 0;
@@ -231,8 +269,8 @@ export const familyColour = (family: string) =>
     )
   ];
 
-/** A node beside the findings it is drawn with: a document dark, the rest quiet greys. */
-export const quietColour = (type: string) => (type === 'document' ? '#475569' : SMALL);
+/** A node beside the findings it is drawn with: a document dark, a concept, asked for, in its colour, the rest quiet greys. */
+export const quietColour = (type: string) => (type === 'document' ? '#475569' : type === 'concept' ? colourOf(type) : SMALL);
 
 /**
  * Colour every node: by its type, by its community (`clusters` first), or, for findings, by its

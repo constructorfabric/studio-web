@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentFindings, Picture } from '../api/types';
-import { around, byOf, fingerprintOf, hiddenOf, known, onPicture, sceneOf, switchesOf, tagsOf } from './scene';
+import { around, byOf, fingerprintOf, hiddenOf, known, onPicture, sceneOf, switchesOf, tagsOf, withConcepts } from './scene';
 
 const e = (from: string, to: string, type: string) => ({ from, to, type, kind: 'static' as const });
 const p: Picture = {
@@ -25,6 +25,13 @@ const stored = [
 ] as unknown as DocumentFindings[];
 
 describe('what the graph draws', () => {
+  it('links a concept to the documents drawn that speak of it', () => {
+    const c = (key: string, documents: string[]) => ({ key, name: key, facts: 2, documents });
+    const s = withConcepts(p, [c('concept:x:a', ['a.md', 'gone.md']), c('concept:x:b', ['gone.md', 'too.md'])]);
+    expect(s.nodes.filter((n) => n.type === 'concept').map((n) => n.key)).toEqual(['concept:x:a']);
+    expect(s.edges.filter((x) => x.type === 'about').map((x) => x.to)).toEqual(['doc:a.md']);
+  });
+
   it('has each finding once, and of the sections those a finding cites', () => {
     const s = sceneOf(p);
     expect(s.nodes.map((n) => n.key).sort()).toEqual(['cpt-r', 'doc:a.md', 'finding:f1', 'sec:a.md#x']);

@@ -57,9 +57,14 @@ export const ConceptPanel: React.FC<{
   /** The findings in force; null when they could not be read. */
   stored: DocumentFindings[] | null;
   onPick: (key: string) => void;
+  /** Told what it reads: the places that speak of the concept light up on the graph. */
+  onRead?: (facts: Facts) => void;
   t: Text;
-}> = ({ projectId, conceptKey, stored, onPick, t }) => {
+}> = ({ projectId, conceptKey, stored, onPick, onRead, t }) => {
   const { read, error } = useFacts(projectId, conceptKey);
+  useEffect(() => {
+    if (read) onRead?.(read);
+  }, [read, onRead]);
   if (error) return <p className={styles.error}>{error}</p>;
   if (!read) return <Skeleton className={styles.skeleton} />;
   const documents = byDocument(read.facts);

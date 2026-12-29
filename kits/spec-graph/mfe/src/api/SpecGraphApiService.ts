@@ -13,6 +13,7 @@ import type {
   Ontology,
   Picture,
   SearchHit,
+  SharedConcept,
   OpenPullRequest,
   ProfileInference,
   RuleOverride,
@@ -144,6 +145,11 @@ export class SpecGraphApiService extends BaseApiService {
   readonly facts = this.protocol(RestEndpointProtocol).queryWith<{ answer: Facts }, { projectId: string; key: string }>(
     ({ projectId, key }) => `${BASE}/graph/facts?${q({ project_id: projectId, key })}`
   );
+
+  readonly sharedConcepts = this.protocol(RestEndpointProtocol).queryWith<
+    { answer: { concepts: SharedConcept[] } },
+    { projectId: string }
+  >(({ projectId }) => `${BASE}/graph/shared-concepts?${q({ project_id: projectId })}`);
 
   /** The graph around one node, `depth` hops out; `types` keeps only those of the nodes found. */
   readonly subgraph = this.protocol(RestEndpointProtocol).queryWith<

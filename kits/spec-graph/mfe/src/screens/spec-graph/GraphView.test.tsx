@@ -290,6 +290,35 @@ describe('GraphView', () => {
     expect([seen('doc:docs/PRD.md'), seen('doc:docs/far.md')]).toEqual(['seen', 'shade']); // folded into its document
   });
 
+  it('lights where the documents speak of a concept, and draws those of several documents when asked to', async () => {
+    const key = 'concept:x:retention';
+    const said = (path: string, section: string, line: number) => ({
+      key: `fact:${path}`, concept: key, subject: 'retention', aspect: 'length', value: '30 days', status: 'active', quote: 'kept', path, line, line_end: line, section,
+    });
+    service.search = vi.fn(() => ({ fetch: (q: { types: string[] }) => {
+      expect(q.types).not.toContain('fact');
+      return Promise.resolve({ answer: { hits: [{ key, type: 'concept', name: 'retention' }] } });
+    } }));
+    service.facts = () => ({
+      fetch: () => Promise.resolve({ answer: { key, name: 'retention', named_in: [], facts: [said('docs/PRD.md', 'sec:docs/PRD.md#keep', 9), said('docs/faq.md', 'sec:docs/faq.md#how-long', 5)] } }),
+    });
+    service.sharedConcepts = vi.fn(() => ({
+      fetch: () => Promise.resolve({ answer: { concepts: [{ key, name: 'retention', facts: 2, documents: ['docs/PRD.md', 'docs/faq.md'] }] } }),
+    }));
+    await drawnView();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'retention' } });
+    fireEvent.click(screen.getByText('graph_find'));
+    fireEvent.click(await screen.findByTitle(key));
+    await waitFor(() => expect(seen('doc:docs/far.md')).toBe('shade'));
+    // its documents, the sections with its facts and the contradiction about it
+    for (const k of ['doc:docs/PRD.md', 'sec:docs/PRD.md#keep', 'doc:docs/faq.md', 'finding:c1']) expect(seen(k)).toBe('seen');
+    expect(service.sharedConcepts).not.toHaveBeenCalled();
+    const before = drawn.length;
+    fireEvent.click(screen.getByLabelText(/filter_concepts/));
+    await waitFor(() => expect(drawn.length).toBeGreaterThan(before));
+    expect(last().settings.nodeReducer(key, { kind: 'concept', label: 'retention' }).highlighted).toBe(true);
+  });
+
   it('opens the drawn nodes from a list with the keyboard, the focused one lit as by a hover', async () => {
     await drawnView();
     fireEvent.click(screen.getByText('graph_list'));

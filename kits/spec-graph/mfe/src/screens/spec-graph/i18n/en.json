@@ -361,5 +361,7 @@
   "fact_proposed": "proposed",
   "fact_deferred": "deferred",
   "fact_superseded": "replaced",
-  "fact_evidence": "example or background"
+  "fact_evidence": "example or background",
+  "filter_concepts": "concepts in several documents",
+  "filter_concepts_hint": "Things two documents or more say something of, each linked to those documents"
 }

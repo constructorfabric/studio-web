@@ -22,12 +22,14 @@ export const GraphFilters: React.FC<{
   onFlip: (tags: string[]) => void;
   problemsOnly: boolean;
   onProblemsOnly: (on: boolean) => void;
+  /** The concepts several documents speak of: whether they show, how many once read; absent when the graph has none. */
+  concepts?: { on: boolean; count: number | null; onChange: (on: boolean) => void };
   /** Node types in their own colours (by type), or the quiet greys beside the findings. */
   byType: boolean;
   /** Shows everything again; absent while nothing is hidden. */
   onAll?: () => void;
   t: Text;
-}> = ({ switches: s, off, onFlip, problemsOnly, onProblemsOnly, byType, onAll, t }) => {
+}> = ({ switches: s, off, onFlip, problemsOnly, onProblemsOnly, concepts, byType, onAll, t }) => {
   const one = (tag: string, count: number, text: string, colour?: string) => {
     const on = !off.has(tag);
     return (
@@ -74,7 +76,7 @@ export const GraphFilters: React.FC<{
     <div className={styles.filters}>
       <div className={styles.legend} role="group" aria-label={t('filter_nodes')}>
         <span className={styles.filterTitle}>{t('filter_nodes')}</span>
-        {s.types.map((x) => {
+        {s.types.filter((x) => x.tag !== 'type:concept').map((x) => {
           const type = x.tag.slice('type:'.length);
           return one(x.tag, x.count, NAMED.includes(type) ? t(`node_${type}`) : type, byType ? colourOf(type) : quietColour(type));
         })}
@@ -82,6 +84,15 @@ export const GraphFilters: React.FC<{
           <input type="checkbox" checked={problemsOnly} onChange={(e) => onProblemsOnly(e.target.checked)} />
           {t('filter_problems_only')}
         </label>
+        {concepts && (
+          <label className={styles.radio} title={t('filter_concepts_hint')}>
+            <input type="checkbox" checked={concepts.on} onChange={(e) => concepts.onChange(e.target.checked)} />
+            <span className={styles.swatch} style={{ background: colourOf('concept'), borderColor: colourOf('concept') }} aria-hidden />
+            {t('filter_concepts')}
+            {concepts.count !== null && <span className={styles.muted}>({concepts.count})</span>}
+            {concepts.on && concepts.count === null && <span className={styles.muted} role="status">{t('reading')}</span>}
+          </label>
+        )}
         {onAll && (
           <button type="button" className={styles.typeSwitch} onClick={onAll}>
             {t('graph_filter_all')}

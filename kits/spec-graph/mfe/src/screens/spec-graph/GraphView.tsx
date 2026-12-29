@@ -19,11 +19,12 @@ import { apiRegistry } from '@gears-frontx/react';
 import { Button, Skeleton } from '@gears-frontx/ui-kit';
 import { refusalText } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
-import type { Picture, SearchHit } from '../../api/types';
+import type { Facts, Picture, SearchHit, SharedConcept } from '../../api/types';
 import { decide, documentsInOrder, type Decided } from '../../model/findings';
 import { documentOf, label } from '../../model/graph';
+import { contradictionsOf } from '../../model/health';
 import type { NodeAttrs } from '../../model/picture';
-import { around, fingerprintOf, hiddenOf, known, onPicture, sceneOf, switchesOf, within } from '../../model/scene';
+import { around, fingerprintOf, hiddenOf, known, onPicture, findingKey, sceneOf, switchesOf, within, withConcepts } from '../../model/scene';
 import { useSpecGraphTranslations } from '../../i18n';
 import { findingActions, storedFindings } from './decisions';
 import { FindingRow } from './FindingCard';
@@ -75,6 +76,12 @@ export const GraphView: React.FC<{
   const [trail, setTrail] = useState<string[]>(start ? [start] : []);
   // grows when the camera should go to the chosen node: chosen beside the graph, not on it
   const [reveal, setReveal] = useState(start ? 1 : 0);
+  // the concepts several documents speak of, read when first asked for
+  const [concepts, setConcepts] = useState(false);
+  const [shared, setShared] = useState<SharedConcept[] | null>(null);
+  const [conceptsError, setConceptsError] = useState<string | null>(null);
+  // the facts of the concept in the panel
+  const [facts, setFacts] = useState<Facts | null>(null);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -102,9 +109,27 @@ export const GraphView: React.FC<{
     };
   }, [api, projectId, types, empty]);
 
+  useEffect(() => {
+    if (!concepts || shared) return undefined;
+    let live = true;
+    api
+      .sharedConcepts({ projectId })
+      .fetch({ staleTime: 0 })
+      .then((r) => live && setShared(r.answer.concepts))
+      .catch((e: unknown) => {
+        if (!live) return;
+        setConceptsError(message(e));
+        setConcepts(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [api, projectId, concepts, shared]);
+
   const found = useMemo(() => known(stored?.open ?? [], stored?.dismissed ?? []), [stored]);
   // laid out once per picture: a decision or a filter only hides, so the graph stays where it was
-  const whole = useMemo(() => (graph ? sceneOf(graph, allSections) : null), [graph, allSections]);
+  const scene = useMemo(() => (graph ? sceneOf(graph, allSections) : null), [graph, allSections]);
+  const whole = useMemo(() => (scene && concepts && shared ? withConcepts(scene, shared) : scene), [scene, concepts, shared]);
   const asked = trail.length ? trail[trail.length - 1] : null;
   // a finding the graph does not hold yet (made since the last index): the place it is in instead
   const absent = !!whole && !!asked && !!fingerprintOf(asked) && !onPicture(whole, asked);
@@ -126,6 +151,17 @@ export const GraphView: React.FC<{
     if (at) out.delete(at);
     return out;
   }, [picture, found, off, problemsOnly, at, centre, depth]);
+
+  // a concept in hand: where the documents speak of it, and the contradictions there
+  const lit = useMemo(() => {
+    if (!picture || !facts || facts.key !== chosen) return null;
+    const keys = [
+      ...facts.facts.flatMap((f) => [`doc:${f.path}`, ...(f.section ? [f.section] : [])]),
+      ...facts.named_in.map((s) => s.key),
+      ...contradictionsOf(facts.facts, stored?.open ?? []).map((c) => findingKey(c.finding.id)),
+    ];
+    return new Set(keys.map((k) => onPicture(picture, k)).filter((k) => k !== null));
+  }, [picture, facts, chosen, stored]);
 
   if (empty) return <p className={styles.muted}>{t('graph_empty')}</p>;
   if (error) return <p className={styles.error}>{error}</p>;
@@ -277,6 +313,18 @@ export const GraphView: React.FC<{
         onFlip={flip}
         problemsOnly={problemsOnly}
         onProblemsOnly={setProblemsOnly}
+        concepts={
+          counts?.concept
+            ? {
+                on: concepts,
+                count: shared?.length ?? null,
+                onChange: (on) => {
+                  setConceptsError(null);
+                  setConcepts(on);
+                },
+              }
+            : undefined
+        }
         byType={colouring === 'type'}
         onAll={
           filtered
@@ -288,6 +336,7 @@ export const GraphView: React.FC<{
         }
         t={t}
       />
+      {conceptsError && <p className={styles.error}>{conceptsError}</p>}
       {graph.truncated && <p className={styles.muted}>{t('graph_picture_truncated')}</p>}
       <div className={styles.withPanel}>
         <GraphCanvas
@@ -298,6 +347,7 @@ export const GraphView: React.FC<{
           onOpen={(key) => choose(key)}
           onClear={centre ? undefined : clear}
           selected={at}
+          lit={lit}
           reveal={centre ? 0 : reveal}
           describe={describe}
           hide={hidden}
@@ -350,7 +400,7 @@ export const GraphView: React.FC<{
           )}
           {fp && !finding && stored && !absent && <p className={styles.muted}>{t('finding_panel_missing')}</p>}
           {chosen?.startsWith('concept:') && (
-            <ConceptPanel key={chosen} projectId={projectId} conceptKey={chosen} stored={stored?.open ?? null} onPick={beside} t={t} />
+            <ConceptPanel key={chosen} projectId={projectId} conceptKey={chosen} stored={stored?.open ?? null} onPick={beside} onRead={setFacts} t={t} />
           )}
           {chosen && !fp && !chosen.startsWith('concept:') && (
             <>

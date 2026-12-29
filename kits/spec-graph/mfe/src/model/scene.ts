@@ -5,7 +5,7 @@
  * is seen; a chosen node lights up with what it is linked to.
  */
 
-import type { DocumentFindings, Finding, Picture, PictureEdge, PictureNode } from '../api/types';
+import type { DocumentFindings, Finding, Picture, PictureEdge, PictureNode, SharedConcept } from '../api/types';
 import { foldSections, foldedKey } from './collapse';
 import { FAMILIES, familyOf, ruleOf } from './picture';
 
@@ -51,6 +51,20 @@ export function sceneOf(p: Picture, allSections = false): Picture {
   }
   const whole = { ...p, nodes: [...nodes.values()], edges };
   return allSections ? whole : foldSections(whole, cited);
+}
+
+/** The picture with concepts on it, each linked to the documents that state something of it. */
+export function withConcepts(p: Picture, concepts: SharedConcept[]): Picture {
+  const has = new Set(p.nodes.map((n) => n.key));
+  const nodes = [...p.nodes];
+  const edges = [...p.edges];
+  for (const c of concepts) {
+    const documents = c.documents.map((path) => `doc:${path}`).filter((k) => has.has(k));
+    if (!documents.length || has.has(c.key)) continue;
+    nodes.push({ key: c.key, type: 'concept', name: c.name });
+    for (const to of documents) edges.push({ from: c.key, to, type: 'about', kind: 'static' });
+  }
+  return { ...p, nodes, edges };
 }
 
 /** Where a node is on the picture: itself, or the document its section is folded into. */

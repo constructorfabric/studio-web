@@ -5349,6 +5349,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-spec-graph/v1/graph/shared-concepts",
+      "operation_id": "studio_spec_graph.get_graph_shared_concepts",
+      "tag": "StudioSpecGraph",
+      "summary": "The concepts that several documents of a project state something of",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-spec-graph/v1/graph/subgraph",
       "operation_id": "studio_spec_graph.get_subgraph",
       "tag": "StudioSpecGraph",

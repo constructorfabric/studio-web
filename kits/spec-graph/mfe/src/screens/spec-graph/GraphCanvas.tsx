@@ -23,7 +23,7 @@ import {
   focusOf,
   labelPlace,
   layoutAround,
-  layoutIslands,
+  layoutWithConcepts,
   leaders,
   toGraph,
   type Cluster,
@@ -74,10 +74,10 @@ const isLight = (colour: string) => {
 /** The graph and its communities, laid out once per picture. */
 function useLaidOut(picture: Picture, layout: 'around' | 'islands', centre?: string) {
   return useMemo(() => {
+    if (layout === 'islands') return layoutWithConcepts(picture);
     const g = toGraph(picture);
     const found = findClusters(g);
-    if (layout === 'islands') layoutIslands(g);
-    else layoutAround(g, centre);
+    layoutAround(g, centre);
     return { g, found };
   }, [picture, layout, centre]);
 }
@@ -130,6 +130,8 @@ export const GraphCanvas: React.FC<{
   labelAll?: boolean;
   /** A node chosen outside the picture (the findings panel's): it and its neighbours lit, the rest dimmed. */
   selected?: string | null;
+  /** Lit with the chosen node, or alone when what is chosen is not on the picture. */
+  lit?: ReadonlySet<string> | null;
   /** The hover card of a node; null for the default (name, type, file). */
   describe?: (key: string, a: NodeAttrs) => NodeTip | null;
   /** What a click on a node does, said on the default card; null where it does nothing. */
@@ -149,6 +151,7 @@ export const GraphCanvas: React.FC<{
   t,
   labelAll = false,
   selected = null,
+  lit = null,
   describe,
   clickHint,
   hide,
@@ -156,6 +159,7 @@ export const GraphCanvas: React.FC<{
   reveal = 0,
 }) => {
   const selectedRef = useRef(selected);
+  const litRef = useRef(lit);
   const describeRef = useRef(describe);
   useEffect(() => {
     describeRef.current = describe;
@@ -224,17 +228,20 @@ export const GraphCanvas: React.FC<{
   const focusRef = useRef<Set<string> | null>(null);
   const refocus = () => {
     const at = hoverRef.current ?? selectedRef.current;
-    focusRef.current = at && g.hasNode(at) ? focusOf(g, at) : null;
+    const focus = at && g.hasNode(at) ? focusOf(g, at) : new Set<string>();
+    if (!hoverRef.current) for (const k of litRef.current ?? []) if (g.hasNode(k)) focus.add(k);
+    focusRef.current = focus.size ? focus : null;
     spreadRef.current();
   };
 
   useEffect(() => {
     selectedRef.current = selected;
+    litRef.current = lit;
     refocus();
     sigma.current?.refresh({ skipIndexation: true });
     revealRef.current = reveal;
     show();
-  }, [selected, reveal, g]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected, lit, reveal, g]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     hiddenRef.current = isHidden;

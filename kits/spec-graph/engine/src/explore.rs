@@ -415,6 +415,51 @@ pub async fn facts<S: Storage>(storage: &S, key: &str) -> Answer<Facts> {
     })
 }
 
+/// The concepts that more than one document states something of.
+#[derive(Debug, Clone, Serialize)]
+pub struct Shared {
+    /// By how many documents, the most first.
+    pub concepts: Vec<SharedConcept>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SharedConcept {
+    pub key: String,
+    pub name: Option<String>,
+    pub facts: usize,
+    /// The documents' paths.
+    pub documents: BTreeSet<String>,
+}
+
+/// # Errors
+/// The storage's.
+pub async fn shared_concepts<S: Storage>(storage: &S) -> Answer<Shared> {
+    let mut of: BTreeMap<String, (usize, BTreeSet<String>)> = BTreeMap::new();
+    for fact in storage.nodes(ontology().node("fact")).await? {
+        let (facts, documents) = of
+            .entry(text(&fact.payload, "concept").to_owned())
+            .or_default();
+        *facts += 1;
+        documents.insert(text(&fact.payload, "path").to_owned());
+    }
+    let mut concepts = Vec::new();
+    for row in storage.nodes(ontology().node("concept")).await? {
+        if let Some((facts, documents)) = of.remove(&row.key).filter(|(_, d)| d.len() > 1) {
+            concepts.push(SharedConcept {
+                key: row.key,
+                name: row.name,
+                facts,
+                documents,
+            });
+        }
+    }
+    concepts.sort_by(|a, b| {
+        let most = |c: &SharedConcept| (c.documents.len(), c.facts);
+        most(b).cmp(&most(a)).then_with(|| a.key.cmp(&b.key))
+    });
+    Ok(Shared { concepts })
+}
+
 /// Nodes and the edges between them, to be drawn.
 #[derive(Debug, Clone, Serialize)]
 pub struct Picture {

@@ -306,6 +306,15 @@ export interface Facts {
   truncated?: boolean;
 }
 
+/** A concept that several documents state something of (`graph/shared-concepts`). */
+export interface SharedConcept {
+  key: string;
+  name?: string | null;
+  facts: number;
+  /** The documents' paths. */
+  documents: string[];
+}
+
 export interface Stated {
   key: string;
   /** The concept's key. */
