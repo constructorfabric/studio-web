@@ -1370,6 +1370,9 @@ export default {
       return undefined;
     };
 
+    /** Whether `name` is in a build's output folder (dist/, build/, out/, coverage/) at any depth. */
+    const inOutputFolder = (name) => name.split("/").slice(0, -1).some((part) => OUTPUT_FOLDERS.includes(part));
+
     /**
      * The package.json names of `before` with a folder on their way that is now a link or a file. Found before the
      * protected files are put back: putting back a protected file in the same folder makes it a folder again.
@@ -1414,8 +1417,13 @@ export default {
         }
       };
       const now = packageScripts();
+      // The scripts of the package.json files that were there before the command: a build that copies one into its
+      // output folder (dist/package.json) brings scripts the workspace already had, and that copy is left alone.
+      const known = new Set([...before.values()].filter((was) => was.text !== undefined && was.scripts !== "unreadable")
+        .map((was) => was.scripts));
       for (const [name, is] of now) {
         const was = before.get(name);
+        if (is.text !== undefined && known.has(is.scripts) && inOutputFolder(name)) continue;
         if (was ? sameScripts(was, is) : is.scripts === "none") {
           // Unreadable before and after: nothing to compare, so the agent is told it was not checked.
           if (was && was.text === undefined && was.link === undefined && is.text === undefined && is.link === undefined) {
@@ -1954,6 +1962,10 @@ export default {
             (changes.some((change) => change.kept) ? `; the versions it left are kept for the developer in ${quarantine}` : ""));
           if (!locked) {
             notes.push("the guard puts the protected files back after each command");
+          }
+          if (changes.some((change) => change.change === "scripts" && change.kept)) {
+            notes.push("if the developer changed those scripts in the editor while the command ran, their version is " +
+              "in the quarantine too, with the command's");
           }
           if (changes.some((change) => change.change === "scripts" && change.failed)) {
             notes.push("the guard tries the scripts again before the next command, and refuses commands until it can " +

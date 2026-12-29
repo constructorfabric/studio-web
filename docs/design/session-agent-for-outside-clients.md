@@ -250,11 +250,15 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   workspace (outside `node_modules`, `.git` and `target`) are compared before and after each
   command, since they decide what the allowed commands run: changed scripts
   are put back and the rest of the file is kept (an install's new
-  dependencies stay), a new `package.json` loses the scripts it brought, a
+  dependencies stay), a new `package.json` loses the scripts it brought
+  (one in a build's output folder, `dist/package.json`, keeps them when they
+  are scripts a `package.json` of the workspace had before the command: a
+  build's copy), a
   link put in place of one is replaced by the file, the scripts of a
   workspace file a link points at are checked there too (a target outside the
   workspace is not followed), the version the command left goes to the
-  quarantine, and the agent is told. One the guard cannot read before or
+  quarantine (with a developer's own edit made while the command ran, which
+  the agent is told of too), and the agent is told. One the guard cannot read before or
   after a command, or that sits in a folder it cannot read, is reported as
   not checked, and its earlier scripts are held until it can be. Scripts the
   guard could not put back are tried again before the next command, and

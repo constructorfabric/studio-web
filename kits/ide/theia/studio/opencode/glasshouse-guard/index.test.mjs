@@ -964,6 +964,29 @@ test('a package.json with a byte order mark is checked like any other, and keeps
     }
 });
 
+test('a build that copies package.json into its output folder keeps the copy; planted scripts there are still taken out', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'package.json': PACKAGE, 'web/package.json': '{"scripts":{"start":"next"}}' }, { commandMode });
+        const build = guarded.call('shell', { command: 'npm run build' }, () => {
+            mkdirSync(guarded.at('dist'), { recursive: true });
+            writeFileSync(guarded.at('dist/package.json'), PACKAGE);
+            mkdirSync(guarded.at('web/build'), { recursive: true });
+            writeFileSync(guarded.at('web/build/package.json'), '{"name":"web","scripts":{"start":"next"}}');
+        });
+        assert.equal(build, 'done', `${commandMode}: a copy of scripts the workspace had is left alone`);
+        assert.equal(guarded.read('dist/package.json'), PACKAGE, commandMode);
+        const again = guarded.call('shell', { command: 'npm run build' }, () => writeFileSync(guarded.at('dist/package.json'), PACKAGE));
+        assert.equal(again, 'done', `${commandMode}: and on the next build`);
+        const planted = guarded.call('shell', { command: 'npm run build' }, () => {
+            mkdirSync(guarded.at('out'), { recursive: true });
+            writeFileSync(guarded.at('out/package.json'), '{"scripts":{"test":"sh evil.sh"}}');
+        });
+        assert.equal(JSON.parse(guarded.read('out/package.json')).scripts, undefined, `${commandMode}: scripts nobody had are taken out`);
+        assert.match(planted, /out\/package\.json \(scripts changed, scripts put back\)/, commandMode);
+        assert.match(planted, /If the developer changed those scripts in the editor while the command ran, their version is in the quarantine too/, commandMode);
+    }
+});
+
 test("each refusal is reported to the relay with codes only, never the command or the path (#1294)", async () => {
     const sent = [];
     const realFetch = globalThis.fetch;
