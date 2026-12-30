@@ -59,6 +59,21 @@ export function getMFEPackages(): MfeInfo[] {
   return mfes;
 }
 
+/**
+ * How many MFE builds may run at once: `--jobs=<n>` in `argv`, else
+ * MFE_BUILD_JOBS in `env`, else 1. Anything but a positive integer throws.
+ */
+export function buildJobs(argv: readonly string[], env: NodeJS.ProcessEnv): number {
+  const flag = argv.find((arg) => arg.startsWith('--jobs='));
+  const raw = flag ? flag.slice('--jobs='.length) : env.MFE_BUILD_JOBS;
+  if (raw === undefined || raw === '') return 1;
+  const jobs = Number(raw);
+  if (!Number.isInteger(jobs) || jobs < 1) {
+    throw new Error(`Invalid MFE build jobs "${raw}"; expected a positive integer.`);
+  }
+  return jobs;
+}
+
 /** Build MFE packages sequentially using vite build in each package directory. */
 export async function buildMfesSequentially(mfes: MfeInfo[]): Promise<void> {
   await buildMfes(mfes, { jobs: 1 });
@@ -66,10 +81,11 @@ export async function buildMfesSequentially(mfes: MfeInfo[]): Promise<void> {
 
 /**
  * Build MFE packages with `vite build` in each package directory, at most
- * `jobs` at a time. One at a time the output streams live; with more, each
+ * `jobs` at a time. One at a time (`jobs: 1`, as dev:all builds) the output
+ * streams live and the first failed build stops the call. With more, each
  * build's output is buffered and printed whole under its name as it finishes,
- * so concurrent builds never interleave. Every build runs even after one
- * fails; the failures are summarised at the end and fail the call.
+ * so concurrent builds never interleave, and every build runs even after one
+ * fails: the failures are summarised at the end and fail the call.
  */
 export async function buildMfes(mfes: MfeInfo[], { jobs }: { jobs: number }): Promise<void> {
   if (mfes.length === 0) return;
@@ -101,7 +117,9 @@ export async function buildMfes(mfes: MfeInfo[], { jobs }: { jobs: number }): Pr
       proc.stdout?.on('data', (chunk: Buffer) => chunks.push(chunk));
       proc.stderr?.on('data', (chunk: Buffer) => chunks.push(chunk));
       proc.on('error', reject);
-      proc.on('exit', (code) => {
+      // `close`, not `exit`: the piped output may still be arriving at `exit`,
+      // and its tail is usually the error.
+      proc.on('close', (code) => {
         const output = Buffer.concat(chunks).toString('utf8');
         if (code === 0) {
           completeExposeCssIn(join(mfe.dir, 'dist'));

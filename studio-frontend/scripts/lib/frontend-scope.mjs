@@ -19,7 +19,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { listKitLibraries, listMfePackages } from './kits-layout.mjs';
+import { KIT_LIBRARY_DIR, KIT_MFE_DIR, listKitLibraries, listMfePackages } from './kits-layout.mjs';
 
 /** The two projects every run has. */
 export const ALWAYS_PROJECTS = Object.freeze(['root', 'shell']);
@@ -129,8 +129,18 @@ const SHELL_READERS = [
   { path: /^studio-frontend\/src-app\/app\/themes\//, packageName: '@constructor-studio/ide-shell' },
 ];
 
-// A kit's Rust crates: no frontend test reads them.
+// A kit's Rust crates: no package's tests read them, so they select none.
+// The shell's shellNamesNoKit.test.ts does read kits/<slug>/backend/src (the
+// drivers' provider ids), and `shell` always runs; the workflow's `frontend`
+// filter keeps backend/src for the same reason.
 const KIT_BACKEND = /^kits\/[^/]+\/(backend|e2e)\//;
+
+/** Whether `file` is in a package folder: the core's MFEs, a kit's MFE or library folders (kits-layout). */
+function inPackageFolder(/** @type {string} */ file) {
+  if (/^studio-frontend\/src-app\/mfe_packages\/[^/]+\//.test(file)) return true;
+  const [top, , folder, ...rest] = file.split('/');
+  return top === 'kits' && rest.length > 0 && folder !== undefined && (KIT_MFE_DIR.test(folder) || KIT_LIBRARY_DIR.test(folder));
+}
 
 /**
  * @typedef {{
@@ -187,7 +197,7 @@ export function selectScope(files, packages, repoRoot) {
     }
     // A package folder of a package that is not there (now): removed or
     // renamed. Its dependants are unknown here.
-    if (/^(studio-frontend\/src-app\/mfe_packages\/[^/]+|kits\/[^/]+\/(mfe|mfe-[^/]+|shell|shared))\//.test(file)) {
+    if (inPackageFolder(file)) {
       return all(`${file} is in a package folder with no package.json`);
     }
     // Anything else of a kit (kit.json, bridge/, ...): its packages read it.
@@ -223,5 +233,26 @@ export function selectScope(files, packages, repoRoot) {
       ...packages.filter((p) => p.vitestConfig && selected.has(p.packageName)).map((p) => p.packageName).sort(),
     ],
     typeCheck: packages.filter((p) => p.typeCheck && selected.has(p.packageName)).map((p) => p.packageName).sort(),
+  };
+}
+
+/**
+ * The step outputs of `scope` for CI's test-frontend (frontend-test-scope.mjs):
+ * `full`; `vitest_args`, the `--project` words of the Test step (a full run:
+ * every project but the build's readers, which run after the build);
+ * `type_check_only`, the packages for `type-check:mfe --only` (empty when
+ * full: all of them); `type_check_skip`, true when a selected scope has no
+ * package to type-check.
+ * @param {Scope} scope
+ * @returns {{ full: string, vitest_args: string, type_check_only: string, type_check_skip: string }}
+ */
+export function scopeOutputs(scope) {
+  return {
+    full: String(scope.full),
+    vitest_args: scope.full
+      ? `--project=!${BUILD_OUTPUT_PROJECT}`
+      : scope.projects.map((name) => `--project ${name}`).join(' '),
+    type_check_only: scope.full ? '' : scope.typeCheck.join(','),
+    type_check_skip: String(!scope.full && scope.typeCheck.length === 0),
   };
 }

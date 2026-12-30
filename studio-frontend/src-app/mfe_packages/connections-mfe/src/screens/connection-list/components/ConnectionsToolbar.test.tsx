@@ -14,6 +14,9 @@ import { ConnectionsToolbar } from './ConnectionsToolbar';
 
 vi.mock('@gears-frontx/react', (importOriginal) => withOwnQueryCache(importOriginal));
 
+/** A light app for the provider: the component calls no API service here, so `./init`'s are not needed. */
+const app = createTestApp();
+
 /**
  * The header's controls come from the kit and are configured, not written, so
  * what is worth asserting is that each one still reaches the accessibility tree
@@ -24,9 +27,6 @@ vi.mock('@gears-frontx/react', (importOriginal) => withOwnQueryCache(importOrigi
  * fallback language are both English, so this resolves every key without
  * racing the async loader.
  */
-/** A light app for the provider: the component reads the spied registry, not `./init`'s services. */
-const app = createTestApp();
-
 async function mount(busy: boolean) {
   i18nRegistry.register(CONNECTION_LIST_NAMESPACE, 'en' as never, en);
   // The toolbar reads the bridge to mount the overlay; below a real root that

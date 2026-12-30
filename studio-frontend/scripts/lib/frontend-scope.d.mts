@@ -34,3 +34,5 @@ export const BUILD_OUTPUT_PROJECT: string;
 export function listFrontendPackages(frontendRoot: string): FrontendPackage[];
 export function listVitestProjects(frontendRoot: string): { name: string; config: string }[];
 export function selectScope(files: string[], packages: FrontendPackage[], repoRoot: string): Scope;
+/** The step outputs of a scope for CI's test-frontend. */
+export function scopeOutputs(scope: Scope): { full: string; vitest_args: string; type_check_only: string; type_check_skip: string };

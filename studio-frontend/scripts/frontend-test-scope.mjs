@@ -19,7 +19,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { BUILD_OUTPUT_PROJECT, listFrontendPackages, selectScope } from './lib/frontend-scope.mjs';
+import { listFrontendPackages, scopeOutputs, selectScope } from './lib/frontend-scope.mjs';
 
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(frontendRoot, '..');
@@ -51,12 +51,16 @@ function parseArgs(argv) {
   return out;
 }
 
-/** The files changed since the merge base of `base` and HEAD, both sides of a rename. */
+/**
+ * The files changed since the merge base of `base` and HEAD, both sides of a
+ * rename. NUL-separated (`-z`): git prints each name as it is, where a line
+ * per name would quote and escape one with a non-ASCII character.
+ */
 function changedSince(base) {
   const git = (/** @type {string[]} */ args) =>
-    execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
-  const mergeBase = git(['merge-base', base, 'HEAD']);
-  return git(['diff', '--name-only', '--no-renames', mergeBase, 'HEAD']).split('\n').filter(Boolean);
+    execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const mergeBase = git(['merge-base', base, 'HEAD']).trim();
+  return git(['diff', '--name-only', '-z', '--no-renames', mergeBase, 'HEAD']).split('\0').filter(Boolean);
 }
 
 const args = parseArgs(process.argv.slice(2));
@@ -88,12 +92,7 @@ if (!scope.full) {
 }
 
 if (process.env.GITHUB_OUTPUT) {
-  const lines = [
-    `full=${scope.full}`,
-    `vitest_args=${scope.full ? `--project=!${BUILD_OUTPUT_PROJECT}` : scope.projects.map((name) => `--project ${name}`).join(' ')}`,
-    `type_check_only=${scope.full ? '' : scope.typeCheck.join(',')}`,
-    `type_check_skip=${!scope.full && scope.typeCheck.length === 0}`,
-  ];
+  const lines = Object.entries(scopeOutputs(scope)).map(([key, value]) => `${key}=${value}`);
   appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join('\n')}\n`);
 }
 

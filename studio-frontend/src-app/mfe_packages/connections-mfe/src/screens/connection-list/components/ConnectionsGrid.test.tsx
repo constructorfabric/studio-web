@@ -48,7 +48,7 @@ function connectionRow(id: string, label: string, account = 'constructorfabric')
 
 const ROW = connectionRow('c-1', 'Platform GitHub');
 
-/** A light app for the provider: the component reads the spied registry, not `./init`'s services. */
+/** A light app for the provider: the component calls no API service here, so `./init`'s are not needed. */
 const app = createTestApp();
 
 async function mount(rows: ConnectionRow[], tenantId = 'org-1') {

@@ -32,7 +32,7 @@ const status = (over: Partial<GitSpaceStatusDto> = {}): GitSpaceStatusDto => ({
   ...over,
 });
 
-/** A light app for the provider: the component reads the spied registry, not `./init`'s services. */
+/** A light app for the provider: the component calls no API service here, so `./init`'s are not needed. */
 const app = createTestApp();
 
 async function mount(s: GitSpaceStatusDto | null, extra: { asking?: boolean; askError?: unknown } = {}) {

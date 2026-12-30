@@ -196,7 +196,11 @@ jobs:
       # a push of exactly this commit (a pull request run tests the merge
       # commit, not this one), that concluded `success`, and only the job of
       # that run that itself passed -- one the change filter skipped there
-      # runs here. The frontend is reused only while that run's tested dist
+      # runs here. Only a full run counts: a branch push tests a selection
+      # (backend_scope, the frontend's Scope step), so a job is reused only
+      # when its run carries the marker it uploads after testing everything
+      # (studio-backend-tested-full, studio-frontend-tested-full). The
+      # frontend is reused only while that run's tested dist
       # (studio-frontend-test-dist) has not expired, since build-frontend-dist
       # ships it. Anything unclear (an API error, nothing found) means: test.
       - name: Reuse the tests of an earlier run of this commit
@@ -228,20 +232,20 @@ jobs:
                 owner, repo, run_id: run.id, filter: 'latest', per_page: 100,
               });
               const passed = (name) => jobs.some((job) => job.name === name && job.conclusion === 'success');
-              if (!backend && passed('test-backend')) backend = String(run.id);
-              if (!frontend && passed('test-frontend')) {
-                const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
-                  owner, repo, run_id: run.id, name: 'studio-frontend-test-dist', per_page: 100,
-                });
-                if (artifacts.some((artifact) => !artifact.expired)) frontend = String(run.id);
-              }
+              // Whether the run uploaded artifact `name` (a marker or the dist) and it has not expired.
+              const has = async (name) => (await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                owner, repo, run_id: run.id, name, per_page: 100,
+              })).some((artifact) => !artifact.expired);
+              if (!backend && passed('test-backend') && await has('studio-backend-tested-full')) backend = String(run.id);
+              if (!frontend && passed('test-frontend') && await has('studio-frontend-tested-full')
+                  && await has('studio-frontend-test-dist')) frontend = String(run.id);
             }
             const server = process.env.GITHUB_SERVER_URL;
             for (const [part, id] of [['backend', backend], ['frontend', frontend]]) {
               core.setOutput(part, id);
               core.info(id
                 ? `test-${part}: passed for ${sha} in ${server}/${owner}/${repo}/actions/runs/${id}; not run again`
-                : `test-${part}: no successful push run of ${sha} to reuse; it runs if its files changed`);
+                : `test-${part}: no successful full push run of ${sha} to reuse; it runs if its files changed`);
             }
       # A main push diffs against the commit the current `edge` images were
       # built from, which build-service-images records as `delivery/edge`
@@ -331,8 +335,11 @@ jobs:
               - '!kits/ide/theia/**'
               - '!kits/ide/vscode/**'
               # A kit's Rust crates (its backend and its e2e tests): no
-              # frontend file imports or reads them.
-              - '!kits/*/backend/**'
+              # frontend file imports them. Its backend/src stays in: the
+              # shell's shellNamesNoKit.test.ts reads the kit drivers' provider
+              # ids from kits/<slug>/backend/src, so only the crate's other
+              # files (its manifest, gear.gdl, README) are left out.
+              - '!kits/*/backend/*'
               - '!kits/*/e2e/**'
               # Shown in its "Connect a cluster" form, read at build time.
               - 'deploy/k8s/studio-environments/**'
@@ -525,6 +532,17 @@ jobs:
       - name: Stop the test PostgreSQL
         if: always()
         run: docker rm -f studio-ci-test-pg >/dev/null 2>&1 || true
+      # The mark of a run that tested the whole workspace, which alone a
+      # dispatch of this commit may reuse (test-changes' reuse step).
+      - name: Mark a full run
+        if: needs.test-changes.outputs.backend_scope == 'all'
+        run: echo "backend tests, all of them" > "$RUNNER_TEMP/tested-full.txt"
+      - uses: actions/upload-artifact@v6
+        if: needs.test-changes.outputs.backend_scope == 'all'
+        with:
+          name: studio-backend-tested-full
+          path: ${{ runner.temp }}/tested-full.txt
+          retention-days: 7
 
   # The binary the release ships, built as build-backend-binary builds it
   # (release profile, `--no-default-features --features graph,theia-bridge,
@@ -702,6 +720,18 @@ jobs:
         with:
           name: studio-frontend-test-dist
           path: studio-frontend/dist
+          retention-days: 7
+      # The mark of a run that tested and type-checked everything (the Scope
+      # step's `full`), which alone a dispatch of this commit may reuse
+      # (test-changes' reuse step): a scoped branch run is not proof enough.
+      - name: Mark a full run
+        if: steps.scope.outputs.full == 'true'
+        run: echo "frontend tests, all of them" > "$RUNNER_TEMP/tested-full.txt"
+      - uses: actions/upload-artifact@v6
+        if: steps.scope.outputs.full == 'true'
+        with:
+          name: studio-frontend-tested-full
+          path: ${{ runner.temp }}/tested-full.txt
           retention-days: 7
 
   # Fast integration test for the authentication redirect implemented inside

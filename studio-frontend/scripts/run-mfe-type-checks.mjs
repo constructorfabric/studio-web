@@ -4,6 +4,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { listKitLibraries, listMfePackages } from './lib/kits-layout.mjs';
+import { selectOnly } from './lib/type-check-select.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -262,7 +263,9 @@ function runTypeCheck(project, { buffered, timeoutMs }) {
       clearTimers();
       reject(err);
     });
-    child.on('exit', (code) => {
+    // `close`, not `exit`: buffered output may still be arriving at `exit`,
+    // and its tail is usually the error.
+    child.on('close', (code) => {
       clearTimers();
       const output = buffered ? Buffer.concat(chunks).toString('utf8') : '';
 
@@ -378,13 +381,7 @@ async function main() {
 
   let selected = projects;
   if (only) {
-    const known = new Set(projects.flatMap((project) => [project.name, project.packageName]));
-    const unknown = only.filter((name) => !known.has(name));
-    if (unknown.length > 0) {
-      throw new Error(`--only names no package with a type-check: ${unknown.join(', ')}.`);
-    }
-    const wanted = new Set(only);
-    selected = projects.filter((project) => wanted.has(project.name) || wanted.has(project.packageName));
+    selected = selectOnly(projects, only);
     console.log(`Type-checking ${selected.length} of ${projects.length} package(s) (--only).`);
     if (selected.length === 0) return;
   }

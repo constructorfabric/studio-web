@@ -13,10 +13,20 @@ import {
 class ServiceA {}
 class ServiceB {}
 
-/** An `init.ts` over the double, in the order a test asks for. */
+/**
+ * An `init.ts` over the double, in the order a test asks for. `plugins`
+ * names the plugins it uses, in order (default: i18n, query-cache-shared,
+ * auth-shared); `exportsApp: false` exports another object than the built
+ * app; `initializeTwice` calls `initialize()` twice.
+ */
 function initOver(
   double: ReturnType<typeof frontxInitDouble>,
-  { registerAfterBuild = false, authLast = true }: { registerAfterBuild?: boolean; authLast?: boolean } = {}
+  {
+    registerAfterBuild = false,
+    plugins = ['i18n', 'query-cache-shared', 'auth-shared'],
+    exportsApp = true,
+    initializeTwice = false,
+  }: { registerAfterBuild?: boolean; plugins?: string[]; exportsApp?: boolean; initializeTwice?: boolean } = {}
 ) {
   return async () => {
     const { module: frontx, authShared } = double;
@@ -24,17 +34,22 @@ function initOver(
       frontx.apiRegistry.register(ServiceA);
       frontx.apiRegistry.register(ServiceB);
       frontx.apiRegistry.initialize();
+      if (initializeTwice) frontx.apiRegistry.initialize();
     };
     if (!registerAfterBuild) register();
     const chain = frontx.createFrontX() as { use: (p: unknown) => typeof chain; build: () => unknown };
-    const plugins = authLast
-      ? [frontx.i18n(), frontx.queryCacheShared(), authShared()]
-      : [authShared(), frontx.i18n(), frontx.queryCacheShared()];
-    const mfeApp = plugins.reduce((c, p) => c.use(p), chain).build();
+    const make: Record<string, () => unknown> = {
+      i18n: frontx.i18n,
+      'query-cache-shared': frontx.queryCacheShared,
+      'auth-shared': authShared,
+    };
+    const built = plugins.map((name) => make[name]()).reduce((c: typeof chain, p) => c.use(p), chain).build();
     if (registerAfterBuild) register();
-    return { mfeApp };
+    return { mfeApp: exportsApp ? built : { id: 'another-app' } };
   };
 }
+
+const PLUGINS = ['i18n', 'query-cache-shared', 'auth-shared'];
 
 describe('expectMfeInit', () => {
   it('passes an init that registers first, uses authShared last and exports the app', async () => {
@@ -59,9 +74,46 @@ describe('expectMfeInit', () => {
   it('refuses an init whose authShared is not the last plugin', async () => {
     const double = frontxInitDouble('kit-app');
     await expect(
-      expectMfeInit(double, initOver(double, { authLast: false }), {
+      expectMfeInit(double, initOver(double, { plugins: ['auth-shared', 'i18n', 'query-cache-shared'] }), {
         services: [ServiceA, ServiceB],
         plugins: ['auth-shared', 'i18n', 'query-cache-shared'],
+      })
+    ).rejects.toThrow();
+  });
+
+  it('refuses an init that leaves out a plugin the list names, authShared still last', async () => {
+    const double = frontxInitDouble('kit-app');
+    await expect(
+      expectMfeInit(double, initOver(double, { plugins: ['i18n', 'auth-shared'] }), {
+        services: [ServiceA, ServiceB],
+        plugins: PLUGINS,
+      })
+    ).rejects.toThrow();
+  });
+
+  it('refuses an init that uses the plugins in another order, authShared still last', async () => {
+    const double = frontxInitDouble('kit-app');
+    await expect(
+      expectMfeInit(double, initOver(double, { plugins: ['query-cache-shared', 'i18n', 'auth-shared'] }), {
+        services: [ServiceA, ServiceB],
+        plugins: PLUGINS,
+      })
+    ).rejects.toThrow();
+  });
+
+  it('refuses an init that exports something other than the built app', async () => {
+    const double = frontxInitDouble('kit-app');
+    await expect(
+      expectMfeInit(double, initOver(double, { exportsApp: false }), { services: [ServiceA, ServiceB], plugins: PLUGINS })
+    ).rejects.toThrow();
+  });
+
+  it('refuses an init that initializes the registry twice', async () => {
+    const double = frontxInitDouble('kit-app');
+    await expect(
+      expectMfeInit(double, initOver(double, { initializeTwice: true }), {
+        services: [ServiceA, ServiceB],
+        plugins: PLUGINS,
       })
     ).rejects.toThrow();
   });
