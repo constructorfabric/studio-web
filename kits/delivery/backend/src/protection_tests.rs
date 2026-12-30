@@ -452,6 +452,8 @@ fn the_vendor_index_survives_its_file() {
 /// company's own.
 #[test]
 fn the_index_answers_the_safe_answers_port_as_it_masks_a_log() {
+    let mut incomplete = index();
+    incomplete.mark_incomplete();
     let index: std::sync::Arc<dyn studio_kit_ports::session::VendorLines> =
         std::sync::Arc::new(index());
     assert!(index.holds("  const base = order.items.reduce((s, i) => s + i.price, 0);"));
@@ -462,4 +464,11 @@ fn the_index_answers_the_safe_answers_port_as_it_masks_a_log() {
         !index.covers("docs/pricing.md"),
         "a document is not read into the index"
     );
+    let index: std::sync::Arc<dyn studio_kit_ports::session::VendorLines> =
+        std::sync::Arc::new(incomplete);
+    assert!(
+        !index.covers("src/pricing.ts"),
+        "a code file was left out, so no file is covered"
+    );
+    assert!(index.holds("return applyLoyaltyRules(base, order.customer);"));
 }

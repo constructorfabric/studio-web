@@ -143,6 +143,9 @@ fn fingerprint(line: &str) -> u64 {
 #[derive(Debug, Default)]
 pub struct ProtectedLines {
     lines: HashSet<u64>,
+    /// A code file was left out (over [`MAX_FILE`], or past [`MAX_FILES`]):
+    /// the index cannot say a file's lines are not the vendor's.
+    incomplete: bool,
 }
 
 /// What the Studio MCP's safe answers ask of the index
@@ -153,8 +156,10 @@ impl studio_kit_ports::session::VendorLines for ProtectedLines {
         ProtectedLines::holds(self, line)
     }
 
+    /// A code file, while every code file was read: once one was left out,
+    /// no file is covered, since which one is not known.
     fn covers(&self, path: &str) -> bool {
-        is_code(path)
+        !self.incomplete && is_code(path)
     }
 }
 
@@ -172,6 +177,11 @@ pub struct Masked {
 }
 
 impl ProtectedLines {
+    /// A code file was not read into the index.
+    pub fn mark_incomplete(&mut self) {
+        self.incomplete = true;
+    }
+
     /// Every significant line of `content`, one file's.
     pub fn add(&mut self, content: &str) {
         for line in content.lines() {

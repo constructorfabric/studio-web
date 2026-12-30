@@ -537,7 +537,10 @@ taken out (`[vendor code withheld: …]`), and the company's own code may leave,
 but only when no diff in the answer touches the vendor's code (a removed or
 context line the index holds): a pull request that changes the vendor's code
 brings new vendor lines the index has not synced yet, so all its diffs go
-whole. Diffs of documents and configuration, and text outside a diff, go by
+whole. This is decided once for the whole answer, and a patch the host cut
+short, or an index that had to leave a code file out (too large, too many
+files), always takes the safe side. A hunk header keeps only its range, not
+the function line git adds after it. Diffs of documents and configuration, and text outside a diff, go by
 the rule below, plus any line the index holds. Where that index cannot be read (a source
 never synced, a checkout that cannot be read), and for every other tool, the
 check reads only the answer's text and takes out everything that reads as

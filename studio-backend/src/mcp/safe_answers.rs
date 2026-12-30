@@ -68,8 +68,12 @@ pub struct Removed {
     pub secrets: usize,
     /// Stack-trace lines cut.
     pub trace_lines: usize,
-    /// An index was given, but a diff touched the vendor's code, so every
-    /// diff went whole: the rule was all code, not the index.
+    /// Of `code_lines`, those taken out because the index holds them: the
+    /// vendor's, as far as the index knows.
+    pub vendor_lines: usize,
+    /// An index was given, but the diffs of the answer could not be held to
+    /// it (one touched the vendor's code, or the answer was cut short), so
+    /// every diff went whole: the rule was all code, not the index.
     pub all_code_fallback: bool,
 }
 
@@ -82,6 +86,7 @@ impl Removed {
         self.code_lines += other.code_lines;
         self.secrets += other.secrets;
         self.trace_lines += other.trace_lines;
+        self.vendor_lines += other.vendor_lines;
         self.all_code_fallback |= other.all_code_fallback;
     }
 }
@@ -127,7 +132,9 @@ pub fn note_for(removed: &Removed, rule: Rule) -> String {
             "{} line{} of {}source code",
             removed.code_lines,
             if removed.code_lines == 1 { "" } else { "s" },
-            if rule == Rule::VendorIndex {
+            // The vendor's only when every line taken out was one the index
+            // holds: a fence or a code-like line of the company's goes too.
+            if rule == Rule::VendorIndex && removed.vendor_lines == removed.code_lines {
                 "the vendor's "
             } else {
                 ""
@@ -164,24 +171,56 @@ pub fn clean(answer: &Value) -> (Value, Removed) {
 /// The answer with what may not leave taken out, and what that was. Strings
 /// are checked wherever they sit in the answer (most tools answer JSON), and
 /// the rest of its shape is kept. With `index`, held to the project's
-/// protected code: only the lines it holds are taken out.
+/// protected code (`clean_text_held`). Whether its diffs may be held to the
+/// index is decided once for the whole answer: not when any diff in any of
+/// its strings touches the vendor's code, nor when the answer says it was cut
+/// short (`"truncated": true`, a patch over the host's limit), since the part
+/// cut off may be what touches it.
 pub fn clean_with(answer: &Value, index: Option<&dyn VendorLines>) -> (Value, Removed) {
     let mut removed = Removed::default();
-    let cleaned = clean_value(answer, index, &mut removed);
+    let diff_index = index.filter(|i| !is_truncated(answer) && !value_touches_vendor(answer, *i));
+    removed.all_code_fallback = index.is_some() && diff_index.is_none();
+    let cleaned = clean_value(answer, index, diff_index, &mut removed);
     (cleaned, removed)
 }
 
-fn clean_value(value: &Value, index: Option<&dyn VendorLines>, removed: &mut Removed) -> Value {
+/// Whether the answer, or any object in it, says it was cut short.
+fn is_truncated(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => {
+            fields.get("truncated") == Some(&Value::Bool(true)) || fields.values().any(is_truncated)
+        }
+        Value::Array(items) => items.iter().any(is_truncated),
+        _ => false,
+    }
+}
+
+/// Whether a diff in any string of the answer touches the vendor's code.
+fn value_touches_vendor(value: &Value, index: &dyn VendorLines) -> bool {
+    match value {
+        Value::String(text) => touches_vendor(text, index),
+        Value::Object(fields) => fields.values().any(|v| value_touches_vendor(v, index)),
+        Value::Array(items) => items.iter().any(|v| value_touches_vendor(v, index)),
+        _ => false,
+    }
+}
+
+fn clean_value(
+    value: &Value,
+    index: Option<&dyn VendorLines>,
+    diff_index: Option<&dyn VendorLines>,
+    removed: &mut Removed,
+) -> Value {
     match value {
         Value::String(text) => {
-            let (cleaned, found) = clean_text_with(text, index);
+            let (cleaned, found) = clean_text_held(text, index, diff_index);
             removed.add(&found);
             Value::String(cleaned)
         }
         Value::Array(items) => Value::Array(
             items
                 .iter()
-                .map(|v| clean_value(v, index, removed))
+                .map(|v| clean_value(v, index, diff_index, removed))
                 .collect(),
         ),
         Value::Object(fields) => Value::Object(
@@ -193,7 +232,7 @@ fn clean_value(value: &Value, index: Option<&dyn VendorLines>, removed: &mut Rem
                         removed.secrets += 1;
                         (k.clone(), Value::String(SECRET_MARKER.to_owned()))
                     }
-                    _ => (k.clone(), clean_value(v, index, removed)),
+                    _ => (k.clone(), clean_value(v, index, diff_index, removed)),
                 })
                 .collect(),
         ),
@@ -219,10 +258,22 @@ pub fn clean_text(text: &str) -> (String, Removed) {
 ///   in the index yet, and every diff in the text goes whole;
 /// - outside a diff, the rule is the same, and any line or inline quote the
 ///   index holds goes as well, though it may not read as code.
+#[cfg(test)]
 pub fn clean_text_with(text: &str, index: Option<&dyn VendorLines>) -> (String, Removed) {
-    let mut removed = Removed::default();
     let diff_index = index.filter(|i| !touches_vendor(text, *i));
+    let (cleaned, mut removed) = clean_text_held(text, index, diff_index);
     removed.all_code_fallback = index.is_some() && diff_index.is_none();
+    (cleaned, removed)
+}
+
+/// One text, with the decision already taken on whether its diffs may be
+/// held to the index (`diff_index`): for an answer, once for all of it.
+fn clean_text_held(
+    text: &str,
+    index: Option<&dyn VendorLines>,
+    diff_index: Option<&dyn VendorLines>,
+) -> (String, Removed) {
+    let mut removed = Removed::default();
     let mut out: Vec<String> = Vec::new();
     let mut in_fence = false;
     let mut in_hunk = false;
@@ -232,6 +283,9 @@ pub fn clean_text_with(text: &str, index: Option<&dyn VendorLines>) -> (String, 
     // context line the index holds, and the synced index does not hold its
     // lines yet), so it goes whole.
     let mut new_file = false;
+    // A hunk header lost its function context: the text changed though
+    // nothing was counted as removed.
+    let mut trimmed = false;
     let mut in_key = false;
     let mut trace_run = 0usize;
     let mut marked = false;
@@ -284,7 +338,12 @@ pub fn clean_text_with(text: &str, index: Option<&dyn VendorLines>) -> (String, 
             }
             if covered {
                 marked = false;
-                out.push(line.to_owned());
+                // Git puts the enclosing function's line after a hunk's
+                // range (`@@ -1,3 +1,4 @@ fn price(...)`): source text that
+                // may be the vendor's or hold a secret, so only the range stays.
+                let range = hunk_range(line);
+                trimmed |= range.len() < line.len();
+                out.push(range.to_owned());
             } else {
                 removed.code_lines += 1;
                 cut(&mut out, &mut marked, CODE_MARKER);
@@ -306,6 +365,7 @@ pub fn clean_text_with(text: &str, index: Option<&dyn VendorLines>) -> (String, 
                     }
                     Some(_) => {
                         removed.code_lines += 1;
+                        removed.vendor_lines += 1;
                         cut(&mut out, &mut marked, VENDOR_MARKER);
                     }
                     None => removed.code_lines += 1,
@@ -334,6 +394,7 @@ pub fn clean_text_with(text: &str, index: Option<&dyn VendorLines>) -> (String, 
         }
         if index.is_some_and(|i| vendor_holds(i, line)) {
             removed.code_lines += 1;
+            removed.vendor_lines += 1;
             cut(&mut out, &mut marked, VENDOR_MARKER);
             continue;
         }
@@ -347,6 +408,7 @@ pub fn clean_text_with(text: &str, index: Option<&dyn VendorLines>) -> (String, 
             None => (masked, 0),
         };
         removed.code_lines += vendor_quotes;
+        removed.vendor_lines += vendor_quotes;
         let (masked, quotes) = clean_inline(&masked);
         removed.code_lines += quotes;
         out.push(masked);
@@ -355,7 +417,7 @@ pub fn clean_text_with(text: &str, index: Option<&dyn VendorLines>) -> (String, 
     if text.ends_with('\n') && !cleaned.is_empty() {
         cleaned.push('\n');
     }
-    if removed.any() {
+    if removed.any() || trimmed {
         (cleaned, removed)
     } else {
         (text.to_owned(), removed)
@@ -369,6 +431,10 @@ fn touches_vendor(text: &str, index: &dyn VendorLines) -> bool {
     for line in text.lines() {
         if is_diff_header(line) {
             in_hunk = true;
+            let context = &line[hunk_range(line).len()..];
+            if !context.trim().is_empty() && vendor_holds(index, context) {
+                return true;
+            }
         } else if in_hunk && (line.starts_with('-') || line.starts_with(' ')) {
             if vendor_holds(index, line.get(1..).unwrap_or("")) {
                 return true;
@@ -380,6 +446,16 @@ fn touches_vendor(text: &str, index: &dyn VendorLines) -> bool {
         }
     }
     false
+}
+
+/// A hunk header's range (`@@ -1,3 +1,4 @@`) without the function context
+/// git may put after it; any other line as it is.
+fn hunk_range(line: &str) -> &str {
+    if line.starts_with("@@ ") {
+        line.find(" @@ ").map_or(line, |at| &line[..at + 3])
+    } else {
+        line
+    }
 }
 
 /// A git diff's extended header line, between `diff --git` and the hunk.
@@ -707,7 +783,9 @@ fn mask_secrets(line: &str) -> (String, usize) {
     let mut count = 0;
     let mut out = line.to_owned();
     for name in SECRET_NAMES {
-        if let Some(at) = lower.find(name) {
+        // Every place the name appears: the first may be part of another
+        // word (`tokens`) or a second assignment may follow on the line.
+        for (at, _) in lower.match_indices(name) {
             let rest = &line[at + name.len()..];
             let Some(sep) = rest.find(['=', ':']) else {
                 continue;
@@ -889,8 +967,7 @@ mod tests {
         let n = note(&Removed {
             code_lines: 3,
             secrets: 1,
-            trace_lines: 0,
-            all_code_fallback: false,
+            ..Removed::default()
         });
         assert!(
             n.starts_with("Glasshouse removed 3 lines of source code, 1 secret from this answer")
@@ -1106,11 +1183,78 @@ mod tests {
     fn the_note_says_whose_code_it_was_when_the_index_told() {
         let removed = Removed {
             code_lines: 2,
+            vendor_lines: 2,
             ..Removed::default()
         };
         assert!(
             note_for(&removed, Rule::VendorIndex).contains("2 lines of the vendor's source code")
         );
         assert!(note(&removed).contains("2 lines of source code"));
+        // The company's code went too (a fence, a code-like line): no owner named.
+        let mixed = Removed {
+            code_lines: 5,
+            vendor_lines: 2,
+            ..Removed::default()
+        };
+        assert!(note_for(&mixed, Rule::VendorIndex).contains("5 lines of source code"));
+    }
+
+    #[test]
+    fn a_hunk_header_keeps_its_range_and_not_the_function_after_it() {
+        let text = "diff --git a/src/discount.rs b/src/discount.rs\n--- a/src/discount.rs\n+++ b/src/discount.rs\n@@ -11,3 +11,4 @@ fn our_discount(p: u64) -> u64 {\n     let base = p * 9 / 10;\n+    let floor = base.max(100);\n     base\n";
+        let (cleaned, _) = clean_text_with(text, Some(&vendor()));
+        assert!(cleaned.contains("@@ -11,3 +11,4 @@\n"), "{cleaned}");
+        assert!(!cleaned.contains("@@ fn"), "{cleaned}");
+        assert!(
+            cleaned.contains("+    let floor = base.max(100);"),
+            "{cleaned}"
+        );
+        // The vendor's function named only in the header: the diff is the vendor's.
+        let vendor_context = text.replace(
+            "@@ -11,3 +11,4 @@ fn our_discount(p: u64) -> u64 {",
+            "@@ -11,3 +11,4 @@ fn price_with_tax(net: u64) -> u64 {",
+        );
+        let (cleaned, removed) = clean_text_with(&vendor_context, Some(&vendor()));
+        assert!(removed.all_code_fallback);
+        assert!(
+            !cleaned.contains("price_with_tax") && !cleaned.contains("base.max"),
+            "{cleaned}"
+        );
+    }
+
+    #[test]
+    fn every_assignment_of_a_secret_name_on_a_line_is_masked() {
+        let (masked, n) = mask_secrets("token: \"aaaa1111bbbb\" token: \"cccc2222dddd\"");
+        assert!(
+            !masked.contains("aaaa1111bbbb") && !masked.contains("cccc2222dddd"),
+            "{masked}"
+        );
+        assert_eq!(n, 2);
+        let (masked, n) =
+            mask_secrets("const tokens = parse(raw); const cfg = { token: \"eeee3333ffff\" };");
+        assert!(!masked.contains("eeee3333ffff"), "{masked}");
+        assert!(n >= 1);
+    }
+
+    #[test]
+    fn an_answer_decides_once_whether_its_diffs_may_be_held_to_the_index() {
+        let touching = "diff --git a/src/tax.rs b/src/tax.rs\n--- a/src/tax.rs\n+++ b/src/tax.rs\n@@ -1,2 +1,2 @@\n fn price_with_tax(net: u64) -> u64 {\n-    net * 119 / 100\n+    net * 120 / 100";
+        // A diff in one comment touches the vendor's code: a diff in another goes too.
+        let answer = serde_json::json!({
+            "discussion": [{"body": touching}, {"body": COMPANY_DIFF}]
+        });
+        let (cleaned, removed) = clean_with(&answer, Some(&vendor()));
+        assert!(removed.all_code_fallback);
+        assert!(!cleaned.to_string().contains("our_discount"), "{cleaned}");
+        // A patch cut short: what was cut off may touch it.
+        let answer = serde_json::json!({"patch": COMPANY_DIFF, "truncated": true});
+        let (cleaned, removed) = clean_with(&answer, Some(&vendor()));
+        assert!(removed.all_code_fallback);
+        assert!(!cleaned.to_string().contains("our_discount"), "{cleaned}");
+        // Whole and untouched: held to the index.
+        let answer = serde_json::json!({"patch": COMPANY_DIFF, "truncated": false});
+        let (cleaned, removed) = clean_with(&answer, Some(&vendor()));
+        assert!(!removed.all_code_fallback);
+        assert!(cleaned.to_string().contains("our_discount"), "{cleaned}");
     }
 }

@@ -549,13 +549,16 @@ fn read_into(
         let tree = ls_tree_at(dir, rev)
             .with_context(|| format!("{} cannot be listed at {rev}", dir.display()))?;
         for (path, sha, size) in tree {
-            if blobs.len() >= MAX_FILES {
-                break;
+            if !protection::is_code(&path) || blobs.contains(&sha) {
+                continue;
             }
             let small = size.is_some_and(|n| n >= 0 && n as u64 <= MAX_FILE);
-            if small && protection::is_code(&path) && !blobs.contains(&sha) {
-                blobs.push(sha);
+            if !small || blobs.len() >= MAX_FILES {
+                // Left out: the index must not claim to know this file.
+                index.mark_incomplete();
+                continue;
             }
+            blobs.push(sha);
         }
     }
     for content in cat_blobs(dir, &blobs)? {
