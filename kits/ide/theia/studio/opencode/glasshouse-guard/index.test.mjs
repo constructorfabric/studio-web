@@ -503,18 +503,36 @@ test('under the outer lock, a command still running when its tool call ends (a t
     { skip: !LANDLOCK && 'no Landlock here' }, async () => {
         const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'restore' });
         const env = guarded.shellEnv({ PATH: process.env.PATH });
-        const command = 'env -i /bin/sh -c "sleep 1; echo late > AGENTS.md" > /dev/null 2>&1 & sleep 30';
+        // The detached writer notes its id, then writes only once the test opens the gate, after the hook has run.
+        // In the workspace: commands may write there, not in /tmp.
+        const signals = guarded.at('signals');
+        mkdirSync(signals);
+        const [pidFile, gate] = [join(signals, 'writer.pid'), join(signals, 'open')];
+        const writer = `echo $$ > ${pidFile}; while [ ! -e ${gate} ]; do sleep 0.05; done; echo late > AGENTS.md`;
+        const command = `env -i /bin/sh -c '${writer}' > /dev/null 2>&1 & sleep 30`;
         const id = 'shell-timeout';
         guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command } });
         const launcher = spawn(env.SHELL, ['-c', command], { cwd: guarded.at(''), env, stdio: 'ignore' });
-        after(() => { try { process.kill(launcher.pid, 'SIGKILL'); } catch { /* ended */ } });
-        await new Promise(resolve => setTimeout(resolve, 300));
+        let writerPid;
+        after(() => {
+            for (const pid of [launcher.pid, writerPid]) try { if (pid) process.kill(pid, 'SIGKILL'); } catch { /* ended */ }
+        });
+        for (let tries = 0; !writerPid && tries < 100; tries++) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+            if (existsSync(pidFile)) writerPid = Number(readFileSync(pidFile, 'utf8').trim()) || undefined;
+        }
+        assert.ok(writerPid, 'the detached writer started');
         // OpenCode moves a command past its timeout to the background and calls the hook after while it still runs.
         const event = { tool: 'shell', id, input: { command }, status: 'completed', result: { output: 'moved to the background' } };
         guarded.hooks['tool.execute.after'](event);
-        await new Promise(resolve => setTimeout(resolve, 1700));
+        writeFileSync(gate, '');
+        await new Promise(resolve => setTimeout(resolve, 500));
+        const running = pid => {
+            try { return !'ZX'.includes(readFileSync(`/proc/${pid}/stat`, 'latin1').split(') ').pop().split(' ')[0]); } catch { return false; }
+        };
+        assert.equal(running(writerPid), false, 'the detached writer was ended');
+        assert.equal(running(launcher.pid), false, 'the command was ended');
         assert.equal(guarded.read('AGENTS.md'), 'rules\n');
-        assert.notEqual(launcher.exitCode ?? launcher.signalCode, null, 'the command was ended');
     });
 
 test('with an unknown mode, the guard restores, as with none', async () => {
