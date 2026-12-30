@@ -499,6 +499,7 @@ larger Nova setting is the cloud's fix.
 | Boot agent | §4.2, with its systemd units |
 | cloud-init | the `ConfigDrive` and `NoCloud` data sources only, so it never waits on a metadata service |
 | Guest support | the virtio drivers, the QEMU guest agent |
+| Firmware | boots under BIOS and UEFI; the kernel logs to the serial console (`console=ttyS0`) |
 | Firewall | nftables, the rules of §13.4, loaded by the boot agent |
 | Removed | the SSH server, every password, the package manager's network sources |
 
@@ -527,7 +528,23 @@ KubeVirt.
    with libguestfs (no SSH, no build account): it installs the parts above,
    copies in the session image pulled **by digest** from the run's own
    `sha-<commit>` tag (the registry login stays on the runner and never
-   reaches the disk), cleans cloud-init's state.
+   reaches the disk), cleans cloud-init's state. The cloud disk's root is
+   grown first with `virt-resize`, which lays the partitions out anew: the
+   boot code in the MBR then points at the sectors GRUB's BIOS core image
+   had on the original disk, and a cloud starting the disk with its default
+   BIOS firmware gets a server that goes ACTIVE with an empty serial console
+   (found on an OpenStack cloud; UEFI booted the same disk through the ESP).
+   So the build's last customisation (`bootloader.sh`) installs GRUB for
+   BIOS again on the disk as it is and regenerates its configuration, which
+   keeps `console=ttyS0` on the kernel command line. The second finding of
+   that cloud: `cloud-init clean --machine-id` leaves `/etc/machine-id`
+   absent (or `uninitialized`, by version), and systemd-networkd derives
+   the DHCPv4 client's DUID and IAID from it; without the file DHCPv4 fails
+   (`Failed to configure DHCPv4 client: No such file or directory`), the
+   server has only an IPv6 link-local address and `wait-online` times out.
+   So `machine-id.sh` leaves an **empty** `/etc/machine-id`, as a stock
+   cloud disk ships (systemd writes the guest's own id at first boot, and
+   D-Bus's id links to it), and the build asserts it is there and empty.
 3. The disk is converted to compressed qcow2 and wrapped as a
    **`containerDisk`**: an OCI image with the disk under `/disk/`, owned by
    the hypervisor's user. It is pushed **by digest to the same registry as
@@ -537,13 +554,25 @@ KubeVirt.
    session image's digest, the source revision and the disk's SHA-512
    (`studio.session.image`, `org.opencontainers.image.revision`,
    `studio.disk.sha512`).
-4. Before the build, Trivy scans the session image the guest will carry, by
+4. **The boot check.** After the build, `boot-check.sh` boots the disk in
+   QEMU with KVM, once under **BIOS** (SeaBIOS on an i440fx machine, a
+   cloud's default) and once under **UEFI** (OVMF on q35, what the Glance
+   hints ask for), on a throwaway overlay, with a virtio NIC on QEMU's user
+   network and a NoCloud seed as a cloud's config drive would carry it
+   (network-config v2 with DHCPv4 on the virtio NIC; user-data whose
+   `runcmd` prints `STUDIO-BOOTCHECK-IPV4 <address>` to the serial
+   console). It waits up to five minutes for that line with an IPv4. A
+   disk that does not boot, or boots without an address, under either
+   firmware fails the job before anything is pushed, with the console's
+   tail (or the note that it stayed empty) in the log. Both findings above
+   fail it.
+5. Before the build, Trivy scans the session image the guest will carry, by
    its digest; before the push, it reads the guest's root filesystem, the
    session image's tar left out. Both are held to one gate: no fixable
    CRITICAL, and a finding fails the job before anything is pushed. The
    session image's own publishing step pushes it unscanned: this job is
    where it is gated, for the images a guest carries.
-5. **Rebuilt** when the session image changes, and weekly for the operating
+6. **Rebuilt** when the session image changes, and weekly for the operating
    system's updates. The guest has no network to update from, so a security
    fix is a rebuild. *Not yet automatic:* the delivery workflow has no
    schedule, so an installation that runs VM sessions dispatches the rebuild
@@ -594,7 +623,8 @@ KubeVirt.
      creates one (`disk_format qcow2`, `container_format bare`, the
      properties `cf_studio_artifact`, `cf_studio_session_image`,
      `cf_studio_revision` and the guest hints `hw_qemu_guest_agent`,
-     `hw_disk_bus`, `hw_vif_model`, `os_type`) and streams the disk out of
+     `hw_disk_bus`, `hw_vif_model`, `os_type`, and the firmware hints
+     `hw_firmware_type=uefi`, `hw_machine_type=q35`) and streams the disk out of
      the gzip'd layer into `PUT /v2/images/{id}/file`, chunked, never
      holding it in memory. A disk whose SHA-512 is not the build's aborts
      the upload before its last chunk; a new image that fails anywhere is
@@ -622,7 +652,17 @@ KubeVirt.
   `GET|POST|DELETE /studio-kits/v1/session-image-sync` and the MCP tool
   `vm_image_sync` (`action`: `status`, `start`, `cancel`). The check `image`
   is ok when this release's image is active in Glance with the build's
-  SHA-512, and fails with the sync's progress while it is syncing. A launch
+  SHA-512, and fails with the sync's progress while it is syncing.
+
+  **Firmware hints.** Every image Studio publishes carries
+  `hw_firmware_type=uefi` and `hw_machine_type=q35`, so Nova boots it with
+  UEFI through the ESP, which does not depend on the BIOS boot path the
+  build repairs (§9.2). A reused image without them, published by an older
+  release, gets them by a JSON patch in place, never a new upload; so does
+  the pinned image when the check `image` reads it. An administrator's own
+  image is left as it is: the check passes with a warning (and the
+  `openstack image set` command as its fix) when it lacks
+  `hw_firmware_type`. A launch
   where the settings leave the image to Studio and nothing is pinned yet is
   refused with "the guest image of this Studio release is not synced yet".
 

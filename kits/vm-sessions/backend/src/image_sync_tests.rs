@@ -148,6 +148,8 @@ struct Fake {
     deleted: Vec<Uuid>,
     booting: Vec<Uuid>,
     token_requests: usize,
+    /// JSON patches of an image.
+    patches: usize,
     /// Glance records a hash other than the upload's.
     corrupt: bool,
     /// The layer trickles out, for a cancellation to catch it.
@@ -302,6 +304,27 @@ async fn handle(fake: Shared, base: String, request: Request) -> Response {
                 image["os_hash_value"] = json!(hash);
             }
             return StatusCode::NO_CONTENT.into_response();
+        }
+        if method == Method::PATCH {
+            assert_eq!(
+                headers.get(header::CONTENT_TYPE).unwrap(),
+                "application/openstack-images-v2.1-json-patch"
+            );
+            let body = axum::body::to_bytes(request.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            let ops: Value = serde_json::from_slice(&body).unwrap();
+            let mut state = fake.lock().unwrap();
+            let Some(at) = state.images.iter().position(|i| i["id"] == json!(id)) else {
+                return StatusCode::NOT_FOUND.into_response();
+            };
+            for op in ops.as_array().unwrap() {
+                assert_eq!(op["op"], "add");
+                let key = op["path"].as_str().unwrap().trim_start_matches('/');
+                state.images[at][key] = op["value"].clone();
+            }
+            state.patches += 1;
+            return axum::Json(state.images[at].clone()).into_response();
         }
         let mut state = fake.lock().unwrap();
         let at = state.images.iter().position(|i| i["id"] == json!(id));
@@ -585,6 +608,8 @@ async fn a_sync_streams_the_disk_into_glance_and_a_rerun_reuses_it() {
                 .contains("@sha256:")
         );
         assert_eq!(image["hw_qemu_guest_agent"], "yes");
+        assert_eq!(image["hw_firmware_type"], "uefi");
+        assert_eq!(image["hw_machine_type"], "q35");
         assert_eq!(image["os_hash_value"], sha512.as_str());
     }
 
@@ -596,6 +621,28 @@ async fn a_sync_streams_the_disk_into_glance_and_a_rerun_reuses_it() {
         1,
         "a rerun uploads nothing"
     );
+    assert_eq!(fake.lock().unwrap().patches, 0, "its hints are in place");
+}
+
+#[tokio::test]
+async fn an_image_without_the_firmware_hints_gets_them_not_a_new_upload() {
+    let (host, fake) = fake(publish_disk(disk(50_000), None)).await;
+    let first = run_publish(&host, &[]).await.unwrap();
+    // As an older release published it: no firmware hints.
+    {
+        let mut state = fake.lock().unwrap();
+        let props = state.images[0].as_object_mut().unwrap();
+        props.remove("hw_firmware_type");
+        props.remove("hw_machine_type");
+    }
+    let again = run_publish(&host, &[]).await.unwrap();
+    assert!(again.reused);
+    assert_eq!(again.image_id, first.image_id);
+    let state = fake.lock().unwrap();
+    assert_eq!(state.uploads.len(), 1, "the disk is not uploaded again");
+    assert_eq!(state.patches, 1);
+    assert_eq!(state.images[0]["hw_firmware_type"], "uefi");
+    assert_eq!(state.images[0]["hw_machine_type"], "q35");
 }
 
 #[tokio::test]
@@ -734,6 +781,18 @@ async fn the_job_pins_this_release_and_the_check_records_it() {
     assert_eq!(check.id, "image");
     assert!(check.ok, "{check:?}");
     assert_eq!(record, Some((outcome.image_id, outcome.sha512.clone())));
+    assert!(check.fix.is_none(), "the image asks for UEFI: {check:?}");
+
+    // A pin made before the firmware hints: the check sets them in place.
+    {
+        let mut state = fake.lock().unwrap();
+        let props = state.images[0].as_object_mut().unwrap();
+        props.remove("hw_firmware_type");
+        props.remove("hw_machine_type");
+    }
+    let (check, _) = sync.readiness(&settings, Some(&credential())).await;
+    assert!(check.ok && check.fix.is_none(), "{check:?}");
+    assert_eq!(fake.lock().unwrap().images[0]["hw_firmware_type"], "uefi");
 
     // Configured again with the image recorded: the pin holds, nothing
     // restarts, and launches boot it.
@@ -983,6 +1042,22 @@ async fn an_administrators_own_image_is_checked_and_kept() {
         record, None,
         "nothing to record: the settings keep their image"
     );
+    // Without hw_firmware_type the check passes with a warning, and Studio
+    // does not touch the administrator's image.
+    assert!(check.detail.contains("hw_firmware_type"), "{check:?}");
+    assert!(check.fix.unwrap().contains("hw_firmware_type=uefi"));
+    assert_eq!(fake.lock().unwrap().patches, 0);
+    {
+        let mut state = fake.lock().unwrap();
+        let image = state
+            .images
+            .iter_mut()
+            .find(|i| i["id"] == json!(own))
+            .unwrap();
+        image["hw_firmware_type"] = json!("uefi");
+    }
+    let (check, _) = sync.readiness(&settings, Some(&credential())).await;
+    assert!(check.ok && check.fix.is_none(), "{check:?}");
     assert_eq!(sync.effective(&settings).map(|(id, _)| id), Some(own));
     // Its checksum stops matching: the check says so.
     let wrong = recorded(&managed_settings(), own, &"0".repeat(128));
