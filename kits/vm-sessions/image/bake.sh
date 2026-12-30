@@ -75,6 +75,10 @@ set -euo pipefail
 say() { printf '%s\n' "$*" > /dev/ttyS0; }
 trap 'say "STUDIO-BAKE-FAILED at line $LINENO"; systemctl poweroff --no-block' ERR
 booted=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
+# An ordering cycle makes systemd drop a job at random (studio.service once
+# cycled with cloud-final): a disk whose units cycle fails here.
+cycle=$(journalctl -b -o cat | grep 'ordering cycle' || true)
+if [[ -n $cycle ]]; then say "STUDIO-BAKE ${cycle%%$'\n'*}"; false; fi
 # From here on the journal is kept in /run only: nothing this boot logs
 # reaches /var/log/journal.
 journalctl --relinquish-var

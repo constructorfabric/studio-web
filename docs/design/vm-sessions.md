@@ -590,7 +590,12 @@ KubeVirt.
    id failed after a successful load, so `boot.sh` loaded the archive again
    on every restart of `studio.service` and the session never started.
    The layer digests are the same in either store, so they prove the
-   loaded image is the one the build saved. The seed creates no user, keeps
+   loaded image is the one the build saved. `studio.service` is ordered
+   after `cloud-config`, not `cloud-final`: Ubuntu orders `cloud-final`
+   after `multi-user.target`, which wants `studio.service`, so the old
+   ordering was a cycle, and systemd dropped `cloud-final` in one build
+   (the bake, started from its `runcmd`, never ran). The bake fails on any
+   `ordering cycle` in the boot's journal. The seed creates no user, keeps
    the hostname and writes no APT sources, and nothing of it stays on the
    disk: the data sources are still `ConfigDrive` and `NoCloud`, and the
    first boot on a cloud finds no instance and runs cloud-init as a new
