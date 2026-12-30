@@ -69,6 +69,14 @@ const SHELL_META = /[;&|`$<>\n\r\\]/;
 const READ_ONLY_COMMAND = /^git (status|diff|log|blame|show)(\s|$)/;
 // Folders the search for protected files leaves out: dependencies and the repository's own store.
 const SKIPPED_FOLDERS = new Set(["node_modules", ".git", "target"]);
+// The package managers that run a project's scripts. Pointed at a folder (--prefix, --dir, --filter ./x), they read
+// the package.json and .npmrc there, so that folder must be one the guard checks.
+const PACKAGE_MANAGERS = new Set(["npm", "pnpm", "yarn", "npx"]);
+// Settings the protected .npmrc files hold that decide what a package manager runs or which settings it reads. npm
+// and pnpm take any setting on the command line too (--script-shell=x, --config.node-options=x), so a command may not
+// set these there either.
+const RUN_SETTINGS = new Set(["script-shell", "shell", "node-options", "userconfig", "globalconfig", "global-config",
+  "npmrc", "onload-script", "init-module", "node-gyp", "git", "editor", "browser", "viewer", "call"]);
 // Under Landlock a command cannot add anything at the top of the workspace. The folders that builds and tests
 // usually make there are made for it before it runs, and taken away afterwards when it left them empty.
 const OUTPUT_FOLDERS = ["node_modules", "dist", "build", "out", "coverage", "target"];
@@ -658,9 +666,10 @@ export default {
      * what bash would pass (an unclosed quote). The words are read as bash reads them: SHELL_META already refuses what
      * expands inside quotes, so taking the quotes off gives the word bash passes (AGEN"TS.md" is AGENTS.md). A word
      * with a file pattern (*, ?, [...], {a,b}), quoted or not, since the tool may expand it itself, is matched
-     * against the protected entries in the workspace.
+     * against the protected entries in the workspace. `base` is the folder the command runs in (the shell tool's
+     * workdir), against which its relative paths are read.
      */
-    const protectedArgument = (command) => {
+    const protectedArgument = (command, base = workspace) => {
       const words = shellWords(command.trim());
       if (!words) return UNCLEAR;
       let present;
@@ -675,7 +684,7 @@ export default {
           // As written, and with ./ and .. taken out as bash would resolve them (./AGENTS.m?, src/../AGENTS.m?): the
           // wildcards are ordinary characters to the path functions, so they stay.
           const patterns = [filePattern(value)];
-          const normal = relative(workspace, resolve(workspace, value)).split(sep).join("/");
+          const normal = relative(workspace, resolve(base, value)).split(sep).join("/");
           if (normal !== "" && !normal.startsWith("..") && !isAbsolute(normal)) patterns.push(filePattern(normal));
           if (!present) {
             const now = protectedEntries("names");
@@ -685,12 +694,115 @@ export default {
           if (match) return match;
           continue;
         }
-        const inside = relative(workspace, resolve(workspace, value));
+        const inside = relative(workspace, resolve(base, value));
         if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) continue;
         const name = inside.split(sep).join("/");
         if (isProtected(name) || isProtected(`${name}/-`)) return name;
       }
       return undefined;
+    };
+
+    /**
+     * The folder a package-manager command (npm, pnpm, yarn) is pointed at that the guard does not check, or
+     * undefined. The guard checks the package.json scripts and the protected .npmrc files of the workspace only, and
+     * leaves out node_modules, target and .git: a package.json or an .npmrc put in one of those, or outside the
+     * workspace (the temp folder a command may write), would be run as is by `npm --prefix target/x run test`. So
+     * every word that names a path (an option's value too, and pnpm's `--filter ./x`, `{./x}`, `./x...`) must lead to
+     * a folder of the workspace outside them, as written and with links followed. `base` as for protectedArgument.
+     * For npm, pnpm and yarn, the words after `--` go to the script, not to the package manager, so they are not read
+     * here (`npm test -- --out target/report`); npx is read to the end, since a word after `--` may be what it runs.
+     */
+    const uncheckedFolderArgument = (command, base = workspace) => {
+      const all = shellWords(command.trim());
+      if (!all || !PACKAGE_MANAGERS.has(all[0])) return undefined;
+      const end = all[0] === "npx" ? -1 : all.indexOf("--");
+      const words = end === -1 ? all : all.slice(0, end);
+      const unchecked = (path) => {
+        const inside = relative(workspace, path);
+        return inside.startsWith("..") || isAbsolute(inside) || inside.split(sep).some((part) => SKIPPED_FOLDERS.has(part));
+      };
+      for (const word of words.slice(1)) {
+        let value = word.startsWith("-") ? (word.includes("=") ? word.slice(word.indexOf("=") + 1) : "") : word;
+        value = /^!?\{(.*)\}/.exec(value)?.[1] ?? value.replace(/^!/, "").replace(/^\.\.\.\^?(?=[^/.])/, "").replace(/\^?\.\.\.$/, "");
+        // A path: a word with a slash, or one that is a folder name the guard leaves out or a dot folder.
+        if (value === "" || !(value.includes("/") || SKIPPED_FOLDERS.has(value) || value === "." || value === "..")) continue;
+        // A scoped package's name (@scope/name) is not a path.
+        if (/^@[^/]+\/[^/]+$/.test(value) && !existsSync(resolve(base, value))) continue;
+        const path = resolve(base, value);
+        if (unchecked(path)) return word;
+        let real;
+        try { real = realpathSync(path); } catch { continue; }
+        // The workspace is its real path already, so a link that leads elsewhere shows as such.
+        if (unchecked(real)) return word;
+      }
+      return undefined;
+    };
+
+    /**
+     * The word of a package-manager command that sets one of RUN_SETTINGS (--script-shell=./x.sh, --node-options x,
+     * --config.script-shell=x, -script-shell), or undefined. npm takes a long option shortened too (--script-sh), so a
+     * start of one of them counts, from three letters, except a whole option of its own (--global). Words after `--`
+     * go to the script, not to the package manager.
+     */
+    const runSettingArgument = (command) => {
+      const words = shellWords(command.trim());
+      if (!words || !PACKAGE_MANAGERS.has(words[0])) return undefined;
+      for (const word of words.slice(1)) {
+        if (word === "--") break;
+        if (!word.startsWith("-")) continue;
+        const long = word.startsWith("--");
+        const name = word.replace(/^--?/, "").split("=")[0].toLowerCase().replace(/_/g, "-").replace(/^config\./, "");
+        if (RUN_SETTINGS.has(name)) return word;
+        if (long && name.length >= 3 && name !== "global" && [...RUN_SETTINGS].some((setting) => setting.startsWith(name))) return word;
+      }
+      return undefined;
+    };
+
+    /**
+     * Refuses a command whose folder (the shell tool's workdir) the guard does not check: outside the workspace, in
+     * node_modules, target or .git, or protected, as written and with links followed. A package manager reads the
+     * package.json and .npmrc of the folder it runs in. The permission rules see only the command's text, so its paths
+     * are checked again here, against that folder.
+     */
+    const refuseWorkdir = (workdir, command) => {
+      if (typeof workdir !== "string" || workdir === "") return;
+      const base = resolve(workspace, workdir);
+      const unchecked = (path) => {
+        const inside = relative(workspace, path);
+        if (inside === "") return false;
+        const name = inside.split(sep).join("/");
+        return inside.startsWith("..") || isAbsolute(inside) || inside.split(sep).some((part) => SKIPPED_FOLDERS.has(part)) ||
+          isProtected(name) || isProtected(`${name}/-`);
+      };
+      let real = base;
+      try { real = realpathSync(base); } catch { /* checked as written */ }
+      let reason;
+      if (unchecked(base) || unchecked(real)) {
+        reason = `the command "${command}" runs in ${workdir}, a folder the guard does not check (outside the workspace, in ` +
+          "node_modules, target or .git, or a protected folder), where a package.json or .npmrc could make it run anything. " +
+          "Run it in a folder of the project.";
+      }
+      else if (real !== workspace) {
+        const named = protectedArgument(command, real);
+        const folder = uncheckedFolderArgument(command, real);
+        const closed = closedArgument(command, real);
+        if (named && named !== UNCLEAR) {
+          reason = `the command "${command}" works on ${named}, which decides what the agent and the checks may run, so the ` +
+            "agent cannot run commands on it. Edit it by hand in the editor.";
+        }
+        else if (folder) {
+          reason = `the command "${command}" points the package manager at ${folder}, a folder the guard does not check ` +
+            "(outside the workspace, or in node_modules, target or .git), where a package.json or .npmrc could make it run " +
+            "anything. Run it on a folder of the project.";
+        }
+        else if (closed && closed !== UNCLEAR) {
+          reason = `the command "${command}" names ${closed.word}: ${closed.problem.text} A command may not print what the agent may not read.`;
+        }
+      }
+      if (!reason) return;
+      audit({ kind: "denied", action: "shell", resources: [command], reason });
+      report("shell_not_allowed", "shell", "command");
+      throw new Error(PREFIX + reason);
     };
 
     // Where the guard keeps what it takes out of the workspace: outside it, beside the audit file.
@@ -1817,7 +1929,7 @@ export default {
      * so is the path in git's REV:path (HEAD:.env, :0:.env). A file pattern is matched against the names a closed
      * file could have, where it names a dot file (.e?v, **\/.env*), as the tools' own globbing does.
      */
-    const closedArgument = (command) => {
+    const closedArgument = (command, base = workspace) => {
       const words = shellWords(command.trim());
       if (!words) return UNCLEAR;
       const git = words[0] === "git";
@@ -1846,7 +1958,7 @@ export default {
             }
             continue;
           }
-          const problem = pathProblem(path, false);
+          const problem = pathProblem(isAbsolute(path) ? path : resolve(base, path), false);
           if (problem && (problem.rule === "outside_workspace" || problem.rule === "secret_file" || problem.rule === "git_folder")) {
             return { word, problem };
           }
@@ -1916,6 +2028,18 @@ export default {
             return deny(event, "protected_path", "command", `the command "${command}" works on ${named}, which decides what the agent and the checks ` +
               "may run, so the agent cannot run commands on it. Edit it by hand in the editor.");
           }
+          const unchecked = uncheckedFolderArgument(command);
+          if (unchecked) {
+            return deny(event, "shell_not_allowed", "command", `the command "${command}" points the package manager at ${unchecked}, a folder ` +
+              "the guard does not check (outside the workspace, or in node_modules, target or .git), where a package.json or .npmrc " +
+              "could make it run anything. Run it on a folder of the project.");
+          }
+          const setting = runSettingArgument(command);
+          if (setting) {
+            return deny(event, "shell_not_allowed", "command", `the command "${command}" sets ${setting.split("=")[0]}, which decides ` +
+              "what the package manager runs or which settings it reads. The project's settings stay as they are; run the " +
+              "command without it.");
+          }
           const closed = closedArgument(command);
           if (closed === UNCLEAR) {
             return deny(event, "shell_not_allowed", "command", `the guard cannot tell which files the command "${command}" works on (a quote is not ` +
@@ -1961,6 +2085,7 @@ export default {
       // note the protected entries before it, to check after it.
       if (event.tool === "shell") {
         const command = String(event.input?.command ?? "").trim();
+        refuseWorkdir(event.input?.workdir, command);
         if (mode === "off") return;
         if (refuseCommands) {
           const reason = "this system has no Landlock, so the guard runs no agent command here. Ask the developer to run it.";
