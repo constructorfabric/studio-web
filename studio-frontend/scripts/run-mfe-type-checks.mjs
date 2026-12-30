@@ -17,13 +17,16 @@ const defaultTypeCheckTimeoutMs = 15 * 60 * 1000;
 
 function printUsage() {
   console.log(
-    `Usage: node scripts/run-mfe-type-checks.mjs [--parallel] [--timeout=<ms>]
+    `Usage: node scripts/run-mfe-type-checks.mjs [--parallel] [--jobs=<n>] [--timeout=<ms>]
 
 Options:
   --parallel     Run per-MFE type-check concurrently. Defaults to sequential,
                  which keeps interleaved stdout readable for small runs; use
                  --parallel for CI or multi-MFE repos where fanning out
                  saves wall-clock time.
+  --jobs=<n>     Run at most <n> type-checks at once (implies --parallel).
+                 Each package's output is printed whole, under its name, as
+                 soon as it finishes. Without it --parallel starts them all.
   --timeout=<ms> Per-child timeout in milliseconds. Default ${defaultTypeCheckTimeoutMs}
                  (15 minutes); 0 disables. On timeout the child is sent
                  SIGTERM, then SIGKILL after a 5 s grace period.
@@ -37,6 +40,8 @@ function parseArgs(argv) {
   let help = false;
   /** @type {number | null} */
   let timeoutMs = null;
+  /** @type {number | null} */
+  let jobs = null;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -48,6 +53,25 @@ function parseArgs(argv) {
 
     if (arg === '--help' || arg === '-h') {
       help = true;
+      continue;
+    }
+
+    if (arg.startsWith('--jobs=')) {
+      jobs = parseJobsValue(arg.slice('--jobs='.length));
+      parallel = true;
+      continue;
+    }
+
+    if (arg === '--jobs') {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('-')) {
+        console.error('Missing value for --jobs. Expected --jobs=<n>.');
+        printUsage();
+        process.exit(1);
+      }
+      jobs = parseJobsValue(next);
+      parallel = true;
+      i++;
       continue;
     }
 
@@ -77,7 +101,21 @@ function parseArgs(argv) {
     parallel,
     help,
     timeoutMs: timeoutMs ?? defaultTypeCheckTimeoutMs,
+    jobs: jobs ?? Number.POSITIVE_INFINITY,
   };
+}
+
+/**
+ * @param {string} raw
+ * @returns {number}
+ */
+function parseJobsValue(raw) {
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    console.error(`Invalid --jobs value "${raw}". Expected a positive integer.`);
+    process.exit(1);
+  }
+  return parsed;
 }
 
 /**
@@ -221,36 +259,59 @@ async function runSequential(projects, { timeoutMs }) {
   }
 }
 
-async function runParallel(projects, { timeoutMs }) {
-  console.log(`\n==> Type-checking ${projects.length} MFE package(s) in parallel`);
-
-  const results = await Promise.allSettled(
-    projects.map((project) => runTypeCheck(project, { buffered: true, timeoutMs })),
+/**
+ * Run the projects with at most `jobs` children at a time. Each child's output
+ * is buffered and printed whole, under a header with its name and outcome, as
+ * soon as it finishes -- so concurrent runs never interleave and a long run
+ * shows progress. Every project runs even after a failure; the failures are
+ * summarised at the end and make the run fail.
+ *
+ * @param {{ cwd: string; name: string }[]} projects
+ * @param {{ timeoutMs: number; jobs: number }} options
+ */
+async function runParallel(projects, { timeoutMs, jobs }) {
+  const width = Math.min(jobs, projects.length);
+  console.log(
+    `\n==> Type-checking ${projects.length} MFE package(s), ${width} at a time`,
   );
 
+  /** @type {{ name: string; reason: unknown }[]} */
   const failures = [];
+  let next = 0;
+  let done = 0;
 
-  results.forEach((result, index) => {
-    const project = projects[index];
-    console.log(`\n==> ${project.name}`);
-
-    if (result.status === 'fulfilled') {
-      if (result.value.output) {
-        process.stdout.write(result.value.output);
+  async function worker() {
+    while (next < projects.length) {
+      const project = projects[next];
+      next += 1;
+      const started = Date.now();
+      let output = '';
+      let failed = false;
+      try {
+        ({ output } = await runTypeCheck(project, { buffered: true, timeoutMs }));
+      } catch (reason) {
+        failed = true;
+        output = typeof reason === 'object' && reason && 'output' in reason
+          ? /** @type {{ output: string }} */ (reason).output
+          : '';
+        failures.push({ name: project.name, reason });
       }
-      return;
+      done += 1;
+      const seconds = ((Date.now() - started) / 1000).toFixed(1);
+      console.log(
+        `\n==> [${done}/${projects.length}] ${project.name}: ${failed ? 'FAILED' : 'ok'} (${seconds}s)`,
+      );
+      if (output) {
+        process.stdout.write(output.endsWith('\n') ? output : `${output}\n`);
+      }
+      if (failed && !output) {
+        const reason = failures[failures.length - 1].reason;
+        console.log(reason instanceof Error ? reason.message : String(reason));
+      }
     }
+  }
 
-    const reason = result.reason;
-    const buffered = typeof reason === 'object' && reason && 'output' in reason
-      ? /** @type {{ output: string }} */ (reason).output
-      : '';
-    if (buffered) {
-      process.stdout.write(buffered);
-    }
-
-    failures.push({ name: project.name, reason });
-  });
+  await Promise.all(Array.from({ length: width }, () => worker()));
 
   if (failures.length > 0) {
     const summary = failures.map((failure) => failure.name).join(', ');
@@ -261,7 +322,7 @@ async function runParallel(projects, { timeoutMs }) {
 }
 
 async function main() {
-  const { parallel, help, timeoutMs } = parseArgs(process.argv.slice(2));
+  const { parallel, help, timeoutMs, jobs } = parseArgs(process.argv.slice(2));
 
   if (help) {
     printUsage();
@@ -282,7 +343,7 @@ async function main() {
   }
 
   if (parallel) {
-    await runParallel(projects, { timeoutMs });
+    await runParallel(projects, { timeoutMs, jobs });
   } else {
     await runSequential(projects, { timeoutMs });
   }
