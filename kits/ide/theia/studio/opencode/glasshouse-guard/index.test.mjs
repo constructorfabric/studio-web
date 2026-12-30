@@ -22,6 +22,11 @@ const LANDLOCK = (() => {
     return python !== undefined && spawnSync(python, [join(import.meta.dirname, 'landlock.py'), '--probe']).status === 0;
 })();
 const NEEDS_LANDLOCK = { skip: !LANDLOCK && 'no Landlock here' };
+// The Landlock ABI here: from 6 a locked process cannot signal one outside its lock.
+const LANDLOCK_ABI = (() => {
+    const python = ['/usr/local/bin/python3', '/usr/bin/python3'].find(path => existsSync(path));
+    return python === undefined ? 0 : Number(spawnSync(python, [join(import.meta.dirname, 'landlock.py'), '--probe'], { encoding: 'utf8' }).stdout.trim()) || 0;
+})();
 
 /** Loads the guard with a policy and returns OpenCode's permission check. */
 async function evaluateWith(protectedPaths) {
@@ -364,6 +369,44 @@ test('under the lock, a process a command detaches is ended with it, so it canno
         assert.ok(Date.now() - started < 900, 'the command ends at once, its leftovers with it');
         await new Promise(resolve => setTimeout(resolve, 1600));
         for (const name of ['src/AGENTS.md', 'src/CLAUDE.md', 'src/late.txt']) assert.equal(existsSync(guarded.at(name)), false, name);
+    });
+
+test('the launcher locks the bash it starts, not itself', () => {
+    const python = ['/usr/local/bin/python3', '/usr/bin/python3'].find(path => existsSync(path));
+    if (!python) return;
+    const check = [
+        'import os, sys',
+        `sys.path.insert(0, ${JSON.stringify(import.meta.dirname)})`,
+        'import landlock as l',
+        'launcher = os.getpid()',
+        'r, w = os.pipe()',
+        'l.abi = lambda: 3',
+        'l.plan = lambda workspace, patterns: ([workspace], [], None)',
+        'def restrict(*args):',
+        '    os.write(w, str(os.getpid()).encode())',
+        'l.restrict = restrict',
+        'os.environ["GLASSHOUSE_LOCK"] = __import__("base64").b64encode(b\'{"workspace": "/tmp", "protectedPaths": []}\').decode()',
+        'code = l.main(["landlock.py", "--shell", "-c", "true"])',
+        'os.close(w)',
+        'locked = int(os.read(r, 32))',
+        'print(code, locked != launcher)',
+    ].join('\n');
+    const run = spawnSync(python, ['-c', check], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout.trim(), '0 True', 'the lock is set in the child that becomes bash');
+});
+
+test('from ABI 6 a command cannot end its launcher, so what it leaves running is still ended',
+    { skip: (!LANDLOCK && 'no Landlock here') || (LANDLOCK_ABI < 6 && `Landlock ABI ${LANDLOCK_ABI} here; signals are scoped from 6`) }, async () => {
+        const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n' });
+        const env = guarded.shellEnv({ PATH: process.env.PATH });
+        const command = 'env -i /bin/sh -c "sleep 1; echo late > src/late.txt" > /dev/null 2>&1 & ' +
+            'if kill -9 $PPID 2>/dev/null; then echo ended; else echo refused; fi';
+        const run = spawnSync(env.SHELL, ['-c', command], { cwd: guarded.at(''), env, encoding: 'utf8' });
+        assert.equal(run.stdout.trim(), 'refused');
+        assert.equal(run.status, 0);
+        await new Promise(resolve => setTimeout(resolve, 1600));
+        assert.equal(existsSync(guarded.at('src/late.txt')), false, 'the process the command left was ended with it');
     });
 
 test('under the lock, the exit code and a signal reach OpenCode as from bash', { skip: !LANDLOCK && 'no Landlock here' }, async () => {
