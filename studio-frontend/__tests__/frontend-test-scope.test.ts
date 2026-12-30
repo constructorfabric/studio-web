@@ -191,6 +191,9 @@ describe('frontend-test-scope.mjs on a git history', () => {
     const env: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: '1' };
     delete env.GITHUB_OUTPUT;
     delete env.GITHUB_STEP_SUMMARY;
+    // A caller's repository-selecting variables (a git hook exports GIT_DIR)
+    // would point these commands at that repository instead of the temp one.
+    for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[key];
     const git = (...a: string[]) =>
       execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: repoDir, env, encoding: 'utf8' });
     const write = (rel: string, text: string) => {

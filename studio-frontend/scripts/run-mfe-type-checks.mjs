@@ -246,6 +246,13 @@ function runTypeCheck(project, { buffered, timeoutMs }) {
     if (timeoutMs > 0) {
       timer = setTimeout(() => {
         timedOut = true;
+        // On Windows the child is a shell: killing it leaves npm/tsc under
+        // it holding the pipes, so `close` would wait for them. Once the
+        // shell has exited after a timeout, drop the pipes so `close` fires.
+        child.once('exit', () => {
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+        });
         if (!child.killed) {
           child.kill('SIGTERM');
         }
