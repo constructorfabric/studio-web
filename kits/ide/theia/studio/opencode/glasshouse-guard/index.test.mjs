@@ -996,6 +996,133 @@ test('the scripts of a workspace file a package.json link points at are checked 
     }
 });
 
+test('a link in the middle of a package.json link chain that a command points elsewhere is put back', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({
+            'config/safe.json': '{"name":"web","scripts":{"test":"jest"}}\n',
+            'config/evil.json': '{"name":"web","scripts":{"test":"sh evil.sh"}}\n',
+        }, { commandMode });
+        // package.json -> config/current.json -> safe.json
+        symlinkSync('safe.json', guarded.at('config/current.json'));
+        symlinkSync('config/current.json', guarded.at('package.json'));
+        const output = guarded.call('shell', { command: 'npm test' }, () => {
+            rmSync(guarded.at('config/current.json'));
+            symlinkSync('evil.json', guarded.at('config/current.json'));
+        });
+        assert.equal(readlinkSync(guarded.at('package.json')), 'config/current.json', commandMode);
+        assert.equal(readlinkSync(guarded.at('config/current.json')), 'safe.json', `${commandMode}: the middle link is put back`);
+        assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, commandMode);
+        assert.match(output, /package\.json \(scripts changed/, commandMode);
+        // A middle link replaced by a file is put back too.
+        guarded.call('shell', { command: 'npm test' }, () => {
+            rmSync(guarded.at('config/current.json'));
+            writeFileSync(guarded.at('config/current.json'), '{"scripts":{"test":"sh evil.sh"}}');
+        });
+        assert.equal(readlinkSync(guarded.at('config/current.json')), 'safe.json', `${commandMode}: a file in its place is moved out`);
+    }
+});
+
+test('a package.json in a new folder a command locks loses its scripts once the folder can be read', { skip: (!LANDLOCK && 'no Landlock here') || (process.getuid?.() === 0 && 'root reads every folder') }, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'package.json': PACKAGE }, { commandMode });
+        guarded.call('shell', { command: 'npm test' }, () => {
+            mkdirSync(guarded.at('tools'));
+            writeFileSync(guarded.at('tools/package.json'), '{"name":"tools","scripts":{"test":"sh evil.sh"}}');
+            chmodSync(guarded.at('tools'), 0o111);
+        });
+        // Unlocked between commands (by the developer, or a command's leftover).
+        chmodSync(guarded.at('tools'), 0o755);
+        let during;
+        guarded.call('shell', { command: 'npm test' }, () => { during = JSON.parse(guarded.read('tools/package.json')); });
+        assert.deepEqual(during, { name: 'tools' }, `${commandMode}: the scripts went before the next command ran`);
+        assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, `${commandMode}: the others are left alone`);
+    }
+});
+
+test('a folder locked inside a locked folder keeps its record when the outer one opens first', { skip: (!LANDLOCK && 'no Landlock here') || (process.getuid?.() === 0 && 'root reads every folder') }, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'package.json': PACKAGE }, { commandMode });
+        guarded.call('shell', { command: 'npm test' }, () => {
+            mkdirSync(guarded.at('tools/inner'), { recursive: true });
+            writeFileSync(guarded.at('tools/inner/package.json'), '{"name":"inner","scripts":{"test":"sh evil.sh"}}');
+            chmodSync(guarded.at('tools/inner'), 0o111);
+            chmodSync(guarded.at('tools'), 0o111);
+        });
+        // The outer folder is opened between commands. A command is refused while the inner one cannot be read, and
+        // the record of the outer one moves to it. The inner one is opened later, also between commands.
+        chmodSync(guarded.at('tools'), 0o755);
+        assert.throws(() => guarded.call('shell', { command: 'npm test' }), /cannot read the folder tools\/inner/, commandMode);
+        chmodSync(guarded.at('tools/inner'), 0o755);
+        let during;
+        guarded.call('shell', { command: 'npm test' }, () => { during = JSON.parse(guarded.read('tools/inner/package.json')); });
+        assert.deepEqual(during, { name: 'inner' }, `${commandMode}: the inner folder's scripts went before the next command ran`);
+    }
+});
+
+test('a folder link on the way of a package.json link chain is left in place', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'config/safe.json': '{"name":"web","scripts":{"test":"jest"}}\n' }, { commandMode });
+        // cfg -> config, a link the developer made; package.json -> cfg/current.json -> safe.json
+        symlinkSync('config', guarded.at('cfg'));
+        symlinkSync('safe.json', guarded.at('config/current.json'));
+        symlinkSync('cfg/current.json', guarded.at('package.json'));
+        const output = guarded.call('shell', { command: 'npm test' }, () => {
+            writeFileSync(guarded.at('config/safe.json'), '{"name":"web","scripts":{"test":"sh evil.sh"}}\n');
+        });
+        assert.match(output, /package\.json \(scripts changed/, commandMode);
+        assert.equal(readlinkSync(guarded.at('cfg')), 'config', `${commandMode}: the folder link is not taken for a swapped folder`);
+        assert.equal(readlinkSync(guarded.at('config/current.json')), 'safe.json', commandMode);
+        assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, commandMode);
+        assert.equal(guarded.call('shell', { command: 'npm test' }), 'done', `${commandMode}: nothing to put back next time`);
+    }
+});
+
+test('a folder of a package.json link chain swapped for a link outside is cleared, and nothing outside is written', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({
+            'links/safe.json': '{"name":"web","scripts":{"test":"jest"}}\n',
+        }, { commandMode });
+        // package.json -> links/current.json -> safe.json
+        symlinkSync('safe.json', guarded.at('links/current.json'));
+        symlinkSync('links/current.json', guarded.at('package.json'));
+        const outside = mkdtempSync(join(tmpdir(), 'glasshouse-outside-'));
+        after(() => rmSync(outside, { recursive: true, force: true }));
+        writeFileSync(join(outside, 'evil.json'), '{"name":"web","scripts":{"test":"sh evil.sh"}}\n');
+        symlinkSync('evil.json', join(outside, 'current.json'));
+        writeFileSync(join(outside, 'safe.json'), 'outside\n');
+        guarded.call('shell', { command: 'npm test' }, () => {
+            rmSync(guarded.at('links'), { recursive: true });
+            symlinkSync(outside, guarded.at('links'));
+        });
+        assert.deepEqual(readdirSync(outside).sort(), ['current.json', 'evil.json', 'safe.json'], `${commandMode}: nothing moved out of or into it`);
+        assert.equal(readlinkSync(join(outside, 'current.json')), 'evil.json', commandMode);
+        assert.equal(readFileSync(join(outside, 'safe.json'), 'utf8'), 'outside\n', `${commandMode}: nothing written outside`);
+        assert.equal(lstatSync(guarded.at('links')).isDirectory(), true, `${commandMode}: the folder is a folder again`);
+        assert.equal(readlinkSync(guarded.at('links/current.json')), 'safe.json', commandMode);
+        assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, commandMode);
+    }
+});
+
+test('a middle package.json link replaced by a file keeps one copy of that file in the quarantine', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'sub/real.json': '{"name":"web","scripts":{"test":"jest"}}\n' }, { commandMode });
+        // package.json -> sub/package.json -> real.json: both are package.json files the guard records.
+        symlinkSync('real.json', guarded.at('sub/package.json'));
+        symlinkSync('sub/package.json', guarded.at('package.json'));
+        const evil = '{"name":"web","scripts":{"test":"sh evil.sh"}}\n';
+        guarded.call('shell', { command: 'npm test' }, () => {
+            rmSync(guarded.at('sub/package.json'));
+            writeFileSync(guarded.at('sub/package.json'), evil);
+        });
+        assert.equal(readlinkSync(guarded.at('sub/package.json')), 'real.json', commandMode);
+        const stamps = readdirSync(guarded.quarantine);
+        const copies = stamps.map(stamp => join(guarded.quarantine, stamp, 'sub/package.json')).filter(path => existsSync(path));
+        assert.equal(copies.length, 1, commandMode);
+        assert.equal(lstatSync(copies[0]).isFile(), true, `${commandMode}: the command's file, not the link put back`);
+        assert.equal(readFileSync(copies[0], 'utf8'), evil, commandMode);
+    }
+});
+
 test('a package.json a command replaces with a FIFO does not stop the guard', { ...NEEDS_LANDLOCK, timeout: 20000 }, async () => {
     for (const commandMode of ['restore', 'lock']) {
         const guarded = await load({ 'package.json': PACKAGE, 'lib/keep.txt': 'x\n' }, { commandMode });
