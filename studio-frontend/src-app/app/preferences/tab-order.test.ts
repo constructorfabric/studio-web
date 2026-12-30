@@ -1,3 +1,4 @@
+// @vitest-environment node
 // From the prototype's src/tab-order.test.ts (00828880), unchanged.
 /* A band somebody reordered is a band they built a habit on, so the two
  * failure shapes worth pinning down are a section that disappears because the

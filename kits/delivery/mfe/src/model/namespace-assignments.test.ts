@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/namespace-assignments.test.ts at 00828880); only the import paths changed.
 import { describe, expect, it } from "vitest";
 import type { DeployEnvironment } from "../api/types";

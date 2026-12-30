@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { ConnectionDto } from '@constructor-studio/mfe-shared';
 import type { ProjectSource } from '@constructor-studio/mfe-shared';

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import type { FrontXApp } from '@gears-frontx/react';
 import { createProjectScope, scopeSubscription } from './projectScope';

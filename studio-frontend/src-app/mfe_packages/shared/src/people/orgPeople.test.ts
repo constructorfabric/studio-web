@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import type { GrantDef } from './access';
 import type { Colleague, OrgMember } from './types';

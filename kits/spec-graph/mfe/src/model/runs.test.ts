@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { Run } from '../api/types';
 import { elapsed, ended, lastSucceeded, progressOf } from './runs';

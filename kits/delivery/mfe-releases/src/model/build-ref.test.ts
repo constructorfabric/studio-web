@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { BuildRefs } from '../api/types';
 import { fetchWarnings, initialRef, isOtherRef, refError, refOptionLabel, refOptions, refToSend } from './build-ref';

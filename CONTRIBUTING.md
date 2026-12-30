@@ -85,8 +85,11 @@ locally for each component you changed:
 Which runner a CI job uses, and what each runner can run, is in
 [`deploy/PIPELINES.md`](deploy/PIPELINES.md#runners).
 
-`npm run test:unit` is the frontend command CI runs. A bare `vitest` reads one
-config and misses the per-package suites.
+`npm run test:unit` (`vitest --run` in `studio-frontend/`) runs every frontend
+suite in one Vitest run: `vitest.config.ts` lists each package's own config as a
+project. `--project <package name>` (or `root`, `shell`) runs some of them; a
+package's own `npm run test:unit` runs its config alone. On a branch, CI runs
+only the projects the change can break (`scripts/frontend-test-scope.mjs`).
 
 A test proves the code; it does not prove the change works. For anything a user
 sees, run it — the Compose stack, or the portal against the `dev` stand — and

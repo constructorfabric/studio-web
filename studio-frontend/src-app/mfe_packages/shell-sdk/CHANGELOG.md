@@ -26,6 +26,10 @@ until a release is cut.
   (ADR-0094 D8, a label only); the shell labels its own requests the same
   way. `@constructor-studio/mfe-shared` exports `STUDIO_CLIENT_HEADER`,
   `STUDIO_CLIENT_PORTAL`, `STUDIO_CHANNEL_HEADER` and `STUDIO_CHANNEL_UI`.
+- `defineKitMfeProject` (`/vitest`) runs a kit's tests in worker threads
+  (`pool: 'threads'`), as the portal's own MFEs do; pass
+  `{ test: { pool: 'forks' } }` as its `overrides` for tests that need a
+  process of their own.
 
 ## [0.2.0]
 

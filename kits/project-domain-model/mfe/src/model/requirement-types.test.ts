@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/requirement-types.test.ts at 00828880); only the import paths changed.
 // What kind of requirement an identifier is, and what the requirements as a
 // whole lack: these pin the reading the Requirements view groups by.

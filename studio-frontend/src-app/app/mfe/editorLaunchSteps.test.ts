@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { EditorSourceClone } from '@/app/slices/editorSessionSlice';
 import { elapsedText, launchProgress, launchStageOf } from './editorLaunchSteps';

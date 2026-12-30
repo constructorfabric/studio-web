@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { EMPTY_DRAFT, type ProjectDraft } from '../model/projectDraft';
 import { creationBody, keyFor } from './wizardEffects';

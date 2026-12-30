@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import type { AppDispatch, FrontXApp } from '@gears-frontx/react';
 import { createProjectScope } from '@constructor-studio/mfe-shared';

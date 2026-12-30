@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { DataGridLoadContext } from '@gears-frontx/ui-kit';
 import type { GearMatch, GearMatchCandidate, GearMatchRequirement } from './gear-match';

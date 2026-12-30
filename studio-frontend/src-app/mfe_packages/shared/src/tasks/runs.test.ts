@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { runCount, runUpdateFromEvent, runUpdateFromRun } from './runs';
 import type { StudioEvent } from './StudioEventsApiService';

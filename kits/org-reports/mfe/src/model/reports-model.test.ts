@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/reports-model.test.ts at 00828880).
 import { describe, expect, it } from "vitest";
 import {

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { RestProtocol } from '@gears-frontx/react';
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios';

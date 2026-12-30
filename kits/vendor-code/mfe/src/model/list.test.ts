@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { TEXT_SEARCH_FILTER_KEY } from '@constructor-studio/mfe-shared/grid';
 import type { VendorSnapshot } from '../api/types';
