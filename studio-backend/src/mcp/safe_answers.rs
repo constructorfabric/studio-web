@@ -305,8 +305,18 @@ fn clean_text_held(
     let yaml = yaml_runs(&lines);
     for (at, line) in lines.iter().copied().enumerate() {
         let t = line.trim();
+        // Inside a hunk's range every line counts against it, whatever it
+        // holds: a key or a fence line taken out here still uses up a line
+        // of the range, or the range would run on into what follows.
+        let open_range = left.is_some_and(|(old, new)| old > 0 || new > 0);
+        let count_in_range = |left: &mut Option<(usize, usize)>| {
+            if let Some((old, new)) = left.as_mut().filter(|(old, new)| *old > 0 || *new > 0) {
+                count_hunk_line(line, old, new);
+            }
+        };
         // A private key goes whole, from its BEGIN line to its END line.
         if in_key {
+            count_in_range(&mut left);
             if t.contains("-----END") {
                 in_key = false;
             }
@@ -314,13 +324,17 @@ fn clean_text_held(
         }
         let lower = t.to_ascii_lowercase();
         if lower.contains("-----begin") && lower.contains("private key") {
+            count_in_range(&mut left);
             removed.secrets += 1;
             out.push(SECRET_MARKER.to_owned());
             marked = false;
             in_key = !lower.contains("-----end");
             continue;
         }
-        if t.starts_with("```") || t.starts_with("~~~") {
+        // A fence line inside a hunk's range is a line of the diff (a context
+        // line of a Markdown file), not the start of a code block: it neither
+        // opens nor closes one, so the next file's headers are still read.
+        if !open_range && (t.starts_with("```") || t.starts_with("~~~")) {
             in_fence = !in_fence;
             removed.code_lines += 1;
             cut(&mut out, &mut marked, CODE_MARKER);
@@ -533,21 +547,36 @@ fn diff_paths(line: &str) -> (Option<&str>, Option<&str>) {
     if let Some(quoted) = line.strip_prefix("--- \"a/") {
         return (quoted.trim_end().strip_suffix('"'), None);
     }
-    if let Some(new) = line
-        .strip_prefix("+++ b/")
-        .or_else(|| line.strip_prefix("rename to "))
-        .or_else(|| line.strip_prefix("copy to "))
-    {
+    if let Some(new) = line.strip_prefix("+++ b/") {
         return (None, Some(new.trim()));
     }
-    if let Some(old) = line
-        .strip_prefix("--- a/")
-        .or_else(|| line.strip_prefix("rename from "))
-        .or_else(|| line.strip_prefix("copy from "))
-    {
+    if let Some(old) = line.strip_prefix("--- a/") {
         return (Some(old.trim()), None);
     }
+    // Rename and copy lines name a path without a/ or b/, quoted as git
+    // quotes one with a blank or an unusual character ("docs/my plan.md").
+    if let Some(new) = line
+        .strip_prefix("rename to ")
+        .or_else(|| line.strip_prefix("copy to "))
+    {
+        return (None, Some(unquoted(new.trim())));
+    }
+    if let Some(old) = line
+        .strip_prefix("rename from ")
+        .or_else(|| line.strip_prefix("copy from "))
+    {
+        return (Some(unquoted(old.trim())), None);
+    }
     (None, None)
+}
+
+/// A path without the quotes git puts around one with a blank or an unusual
+/// character. Escapes inside are left as they are: such a name matches no
+/// file the index reads, so its file goes whole.
+fn unquoted(path: &str) -> &str {
+    path.strip_prefix('"')
+        .and_then(|p| p.strip_suffix('"'))
+        .unwrap_or(path)
 }
 
 /// What a file's diff headers named so far.
@@ -1349,6 +1378,47 @@ mod tests {
             !cleaned.contains("price_with_tax") && !cleaned.contains("base.max"),
             "{cleaned}"
         );
+    }
+
+    /// A document's diff: not a file the index reads, so it goes whole.
+    const DOCUMENT_DIFF: &str = "diff --git a/docs/plan.md b/docs/plan.md\n--- a/docs/plan.md\n+++ b/docs/plan.md\n@@ -1,3 +1,3 @@\n ```\n-The old pricing plan, as the vendor wrote it.\n+The new pricing plan, as the vendor wrote it.\n ```";
+
+    #[test]
+    fn a_private_key_in_a_hunk_uses_up_its_lines_so_the_next_hunk_is_still_read_as_one() {
+        // The vendor's code (a context line the index holds): every diff goes
+        // whole. The first hunk's three new lines are a key; once they are
+        // taken out it has none left, so the second hunk is read as a hunk and
+        // goes too, not as plain text that reads as prose.
+        let keyed = "diff --git a/src/rates.rs b/src/rates.rs\n--- a/src/rates.rs\n+++ b/src/rates.rs\n@@ -1,1 +1,4 @@\n     net * 119 / 100\n+-----BEGIN RSA PRIVATE KEY-----\n+MIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n+-----END RSA PRIVATE KEY-----\n@@ -10,1 +13,2 @@\n Regional rates apply after the first year\n+Rates for the north follow the vendor table";
+        let (cleaned, removed) = clean_text_with(keyed, Some(&vendor()));
+        assert!(removed.all_code_fallback);
+        assert!(!cleaned.contains("Regional rates"), "{cleaned}");
+        assert!(!cleaned.contains("vendor table"), "{cleaned}");
+        assert!(!cleaned.contains("MIIBOg"), "{cleaned}");
+        assert_eq!(removed.secrets, 1);
+    }
+
+    #[test]
+    fn a_fence_line_in_a_hunk_is_a_line_of_the_diff_and_opens_no_code_block() {
+        // A context line of the company's file that reads as a fence.
+        let fenced = "diff --git a/src/doc.rs b/src/doc.rs\n--- a/src/doc.rs\n+++ b/src/doc.rs\n@@ -1,2 +1,3 @@\n const EXAMPLE: &str = r#\"\n ```\n+let total = our_total();";
+        let (cleaned, _) = clean_text_with(&format!("{fenced}\n{DOCUMENT_DIFF}"), Some(&vendor()));
+        assert!(!cleaned.contains("pricing plan"), "{cleaned}");
+        assert!(cleaned.contains("+let total = our_total();"), "{cleaned}");
+    }
+
+    #[test]
+    fn a_rename_whose_names_git_quotes_is_held_to_the_index_when_both_are_code() {
+        let renamed = "diff --git \"a/src/old rates.rs\" \"b/src/new rates.rs\"\nsimilarity index 90%\nrename from \"src/old rates.rs\"\nrename to \"src/new rates.rs\"\n--- \"a/src/old rates.rs\"\n+++ \"b/src/new rates.rs\"\n@@ -1,2 +1,2 @@\n fn our_rate() -> u64 {\n-    7\n+    8";
+        let (cleaned, _) = clean_text_with(renamed, Some(&vendor()));
+        assert!(
+            cleaned.contains("+    8"),
+            "the company's own code stays: {cleaned}"
+        );
+        // Renamed from a document: not both code, so it goes whole.
+        let from_document = renamed.replace("old rates.rs", "old rates.md");
+        let (cleaned, _) = clean_text_with(&from_document, Some(&vendor()));
+        assert!(!cleaned.contains("+    8"), "{cleaned}");
     }
 
     #[test]
