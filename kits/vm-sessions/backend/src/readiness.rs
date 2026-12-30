@@ -12,9 +12,12 @@
 //! session security group, the backend → VM and VM → Studio paths -- each
 //! filling the value it manages in [`Context::settings`].
 //!
-//! `vms` and `both` are chosen only while the report is green for the
-//! settings as they stand ([`guard`]); `vms` also needs it fresh and an
-//! explicit confirmation, since containers then no longer start.
+//! `vms` and `both` are chosen only while the report has no blocking failure
+//! for the settings as they stand ([`guard`]); `vms` also needs it fresh and
+//! an explicit confirmation, since containers then no longer start. A check
+//! that is not ok but only a warning ([`Check::warning`]: the probe VM did not
+//! finish booting in time, a slow cloud rather than a broken one) is shown
+//! with its text and never blocks: a session then just takes longer to start.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -40,6 +43,12 @@ pub struct VmReadinessCheck {
     /// set, a request for the infrastructure team).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix: Option<String>,
+    /// Not ok, but a warning rather than a blocker: the check could not finish
+    /// because the cloud was slow (the probe VM still booting from its image),
+    /// not because something is broken. A warning never refuses `both` or
+    /// `vms` ([`guard`]); sessions may take longer to start.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub warning: bool,
 }
 
 /// [`VmReadinessCheck`] under the name the checks use.
@@ -52,6 +61,7 @@ impl Check {
             ok: true,
             detail: detail.into(),
             fix: None,
+            warning: false,
         }
     }
     pub fn fail(id: &str, detail: impl Into<String>, fix: impl Into<String>) -> Self {
@@ -60,6 +70,40 @@ impl Check {
             ok: false,
             detail: detail.into(),
             fix: Some(fix.into()),
+            warning: false,
+        }
+    }
+    /// Not ok, and not blocking ([`Self::warning`]).
+    pub fn warn(id: &str, detail: impl Into<String>, fix: impl Into<String>) -> Self {
+        Self {
+            warning: true,
+            ..Self::fail(id, detail, fix)
+        }
+    }
+    /// Failed, and refuses `both` and `vms`.
+    pub fn blocks(&self) -> bool {
+        !self.ok && !self.warning
+    }
+}
+
+/// Where a running readiness check is, for the screen while it waits (the
+/// probe VM's boot takes minutes): the run sets it, the readiness `GET`
+/// reads it.
+#[derive(Clone, Debug, Default)]
+pub struct Progress(std::sync::Arc<std::sync::Mutex<Option<String>>>);
+
+impl Progress {
+    pub fn set(&self, phase: impl Into<String>) {
+        if let Ok(mut now) = self.0.lock() {
+            *now = Some(phase.into());
+        }
+    }
+    pub fn get(&self) -> Option<String> {
+        self.0.lock().ok().and_then(|now| now.clone())
+    }
+    pub fn clear(&self) {
+        if let Ok(mut now) = self.0.lock() {
+            *now = None;
         }
     }
 }
@@ -104,6 +148,8 @@ pub struct Context {
     pub more: Vec<Check>,
     /// The request for the infrastructure team ([`Report::request`]).
     pub request: Option<String>,
+    /// Where the run is, for the screen ([`Progress`]).
+    pub progress: Progress,
     /// Tests point the provider's APIs at a stand-in.
     #[cfg(test)]
     pub(crate) local: Option<String>,
@@ -209,6 +255,17 @@ pub(crate) async fn run_with(
     credential: Option<(String, String)>,
     http: Client,
 ) -> Settings {
+    run_reporting(probes, settings, credential, http, Progress::default()).await
+}
+
+/// [`run_with`], saying where it is in `progress`.
+pub(crate) async fn run_reporting(
+    probes: &[&Registration],
+    settings: Settings,
+    credential: Option<(String, String)>,
+    http: Client,
+    progress: Progress,
+) -> Settings {
     let ctx = Context {
         settings,
         credential,
@@ -216,6 +273,7 @@ pub(crate) async fn run_with(
         done: vec![],
         more: vec![],
         request: None,
+        progress,
         #[cfg(test)]
         local: None,
     };
@@ -225,6 +283,8 @@ pub(crate) async fn run_with(
 async fn run_in(probes: &[&Registration], mut ctx: Context) -> Settings {
     for registration in probes {
         if registration.probe.applies(&ctx.settings) {
+            ctx.progress
+                .set(format!("checking {}", registration.probe.id()));
             let before = ctx.settings.clone();
             let check = registration.probe.run(&mut ctx).await;
             if !check.ok {
@@ -234,6 +294,7 @@ async fn run_in(probes: &[&Registration], mut ctx: Context) -> Settings {
             ctx.done.append(&mut ctx.more);
         }
     }
+    ctx.progress.clear();
     let mut settings = ctx.settings;
     settings.readiness = Some(Report {
         checked_at: now(),
@@ -252,11 +313,23 @@ pub struct Refused {
     pub detail: String,
 }
 
+/// The checks of a report that refuse `both` and `vms` ([`Check::blocks`]).
+pub fn blocking(report: &Report) -> Vec<&Check> {
+    report.checks.iter().filter(|c| c.blocks()).collect()
+}
+
+/// Whether a report lets `both` and `vms` be chosen: at least one check ran
+/// and none of them blocks (warnings are shown, never refuse).
+pub fn usable(report: &Report) -> bool {
+    !report.checks.is_empty() && blocking(report).is_empty()
+}
+
 /// Whether `next.runtime` may be saved, coming from `previous`: `pods`
 /// always, an unchanged choice always (an installation keeps running where
-/// it ran); `both` while the stored readiness report is green for these
-/// settings; `vms` also only with a report at most [`VMS_ONLY_FRESH_SECS`]
-/// old and `confirm_vms_only`, since no container starts then.
+/// it ran); `both` while the stored readiness report has no blocking failure
+/// for these settings ([`usable`]: a slow-boot warning does not count); `vms`
+/// also only with a report at most [`VMS_ONLY_FRESH_SECS`] old and
+/// `confirm_vms_only`, since no container starts then.
 pub fn guard(
     previous: SessionRuntime,
     next: &Settings,
@@ -274,13 +347,8 @@ pub fn guard(
                 .into(),
         });
     };
-    if !report.ok {
-        let failing: Vec<&str> = report
-            .checks
-            .iter()
-            .filter(|c| !c.ok)
-            .map(|c| c.id.as_str())
-            .collect();
+    if !usable(report) {
+        let failing: Vec<&str> = blocking(report).iter().map(|c| c.id.as_str()).collect();
         return Err(Refused {
             reason: "VM_READINESS_FAILED",
             detail: format!(
@@ -453,6 +521,49 @@ mod tests {
         let refused = guard(SessionRuntime::Pods, &red, false, 100).unwrap_err();
         assert_eq!(refused.reason, "VM_READINESS_FAILED");
         assert!(refused.detail.contains("image"), "{}", refused.detail);
+    }
+
+    #[test]
+    fn a_slow_boot_warning_does_not_block_both_or_vms() {
+        let mut s = crate::fake::settings();
+        s.runtime = SessionRuntime::Both;
+        let mut warned = green(&s, 100);
+        let report = warned.readiness.as_mut().unwrap();
+        report.ok = false;
+        report.checks.push(Check::warn(
+            "backend_path",
+            "the probe VM did not finish booting within 13 min (boot volume from a 16 GiB image)",
+            "run the check again later",
+        ));
+        report
+            .checks
+            .push(Check::warn("gateway_path", "not tested", "later"));
+        assert!(usable(warned.readiness.as_ref().unwrap()));
+        assert_eq!(guard(SessionRuntime::Pods, &warned, false, 100), Ok(()));
+        warned.runtime = SessionRuntime::Vms;
+        assert_eq!(guard(SessionRuntime::Pods, &warned, true, 100), Ok(()));
+        // A blocking failure beside the warning still refuses, and names only
+        // the blocking check.
+        let report = warned.readiness.as_mut().unwrap();
+        report
+            .checks
+            .push(Check::fail("security_group", "denied", "grant it"));
+        let refused = guard(SessionRuntime::Pods, &warned, true, 100).unwrap_err();
+        assert_eq!(refused.reason, "VM_READINESS_FAILED");
+        assert!(
+            refused.detail.contains("security_group"),
+            "{}",
+            refused.detail
+        );
+        assert!(
+            !refused.detail.contains("backend_path"),
+            "{}",
+            refused.detail
+        );
+        // A warning travels on the wire; a plain check leaves the field out.
+        let wire = serde_json::to_value(&warned.readiness.as_ref().unwrap().checks).unwrap();
+        assert_eq!(wire[1]["warning"], true);
+        assert!(wire[0].get("warning").is_none());
     }
 
     #[test]

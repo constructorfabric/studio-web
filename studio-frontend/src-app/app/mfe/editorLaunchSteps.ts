@@ -18,6 +18,8 @@ export function launchStageOf(phase: string | null | undefined): EditorLaunchSta
       return 'workspace';
     case 'attaching_volume':
       return 'volume';
+    case 'creating_disk':
+      return 'disk';
     case 'booting':
       return 'booting';
     case 'starting_editor':
@@ -27,7 +29,7 @@ export function launchStageOf(phase: string | null | undefined): EditorLaunchSta
   }
 }
 
-export type LaunchStepId = 'workspace' | 'volume' | 'booting' | 'clone' | 'editor' | 'opening';
+export type LaunchStepId = 'workspace' | 'volume' | 'disk' | 'booting' | 'clone' | 'editor' | 'opening';
 export type LaunchStepState = 'done' | 'active' | 'pending';
 
 export interface LaunchStep {
@@ -45,7 +47,7 @@ export interface LaunchProgress {
   fraction: number;
 }
 
-const ORDER: readonly LaunchStepId[] = ['workspace', 'volume', 'booting', 'clone', 'editor', 'opening'];
+const ORDER: readonly LaunchStepId[] = ['workspace', 'volume', 'disk', 'booting', 'clone', 'editor', 'opening'];
 
 /**
  * Where a launch is. The sources are cloned by the session once its container
@@ -60,7 +62,8 @@ export function launchProgress(stage: EditorLaunchStage | null, clones: readonly
   const clonesRunning = ORDER.indexOf('editor') <= atIndex;
 
   const steps: LaunchStep[] = ORDER.filter((id) => {
-    if (id === 'booting') return at === 'booting';
+    // A virtual machine's own steps show while they are under way.
+    if (id === 'booting' || id === 'disk') return at === id;
     return id !== 'clone' || clones.length > 0;
   }).map((id) => {
     if (id === 'clone') {

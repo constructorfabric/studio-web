@@ -232,10 +232,18 @@ export function minutesAgo(report: ReadinessReport, nowMs: number): number {
   return Math.max(0, Math.floor((nowMs / 1000 - report.checked_at) / 60));
 }
 
-/** Why Both or Virtual machines only cannot be chosen now, as a message key; null when they can. */
+/** A check that refuses Both and Virtual machines only: failed, and not a warning (a slow probe boot). */
+export const blocks = (check: ReadinessReport['checks'][number]): boolean => !check.ok && !check.warning;
+
+/** Whether the report lets Both and Virtual machines only be chosen: a check ran and none blocks (the backend's rule). */
+export function usable(report: ReadinessReport | null | undefined): boolean {
+  return !!report && report.checks.length > 0 && !report.checks.some(blocks);
+}
+
+/** Why Both or Virtual machines only cannot be chosen now, as a message key; null when they can (warnings do not block). */
 export function runtimeBlock(report: ReadinessReport | null | undefined): 'readiness_missing' | 'readiness_failed' | null {
   if (!report) return 'readiness_missing';
-  return report.ok ? null : 'readiness_failed';
+  return usable(report) ? null : 'readiness_failed';
 }
 
 /** Whether Virtual machines only needs a new check first. */
@@ -253,7 +261,8 @@ const pathCheck = (id: string) => id === 'backend_path' || id === 'gateway_path'
 export function requestText(report: ReadinessReport, intro: string): string {
   const lines = (checks: ReadinessReport['checks']) =>
     checks.map((c) => `- ${c.id}: ${c.detail}${c.fix ? `\n  ${c.fix}` : ''}`);
-  const failing = report.checks.filter((c) => !c.ok);
+  // A warning (a slow probe boot) asks the infrastructure team for nothing.
+  const failing = report.checks.filter(blocks);
   if (!report.request) return [intro, '', ...lines(failing)].join('\n');
   const others = failing.filter((c) => !pathCheck(c.id));
   return [report.request, ...(others.length ? ['', intro, '', ...lines(others)] : [])].join('\n');
@@ -290,12 +299,14 @@ export function cloudStatus(summary: CloudSummary): StepStatus {
   return summary.connected ? { tone: 'success', key: 'status_connected' } : { tone: 'secondary', key: 'status_not_connected' };
 }
 
-/** Readiness: ready, so many issues, or not checked yet. */
+/** Readiness: ready, so many issues, ready with warnings (a slow probe boot), or not checked yet. */
 export function readinessStatus(report: ReadinessReport | null | undefined): StepStatus {
   if (!report) return { tone: 'secondary', key: 'status_not_checked' };
-  const issues = report.checks.filter((c) => !c.ok).length;
-  if (report.ok || issues === 0) return { tone: 'success', key: 'status_ready' };
-  return { tone: 'danger', key: 'status_issues', values: { count: issues } };
+  const issues = report.checks.filter(blocks).length;
+  const warnings = report.checks.filter((c) => !c.ok && c.warning).length;
+  if (issues > 0 && !report.ok) return { tone: 'danger', key: 'status_issues', values: { count: issues } };
+  if (warnings > 0 && !report.ok) return { tone: 'warning', key: 'status_warnings', values: { count: warnings } };
+  return { tone: 'success', key: 'status_ready' };
 }
 
 export function sizesStatus(rows: SizeRow[]): StepStatus {

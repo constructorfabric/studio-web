@@ -121,6 +121,20 @@ impl CloudApi {
         })
     }
 
+    /// The session server behind a handle (`<server>:<port>`), as Nova shows
+    /// it; `None` once it is gone.
+    async fn server(&self, handle: &str) -> Result<Option<Value>> {
+        let (id, _) = handle
+            .split_once(':')
+            .ok_or_else(|| anyhow!("invalid handle"))?;
+        Ok(self
+            .auth()
+            .await?
+            .call("compute", Method::GET, &format!("servers/{id}"), None)
+            .await?
+            .map(|body| body["server"].clone()))
+    }
+
     /// The settings the client was built with.
     pub(crate) fn settings(&self) -> &Settings {
         &self.settings
@@ -404,6 +418,36 @@ pub(crate) fn root_volume(image: Uuid, gib: u32, volume_type: Option<&str>) -> V
     root
 }
 
+/// Where a session server is on its way up, from Nova's view of it. `BUILD`
+/// in `block_device_mapping` is Cinder making the boot volume from the guest
+/// image (and the workspace volume attaching): with a large image, minutes.
+fn stage_of(server: &Value) -> Result<Option<LaunchStage>> {
+    Ok(match server["status"].as_str() {
+        Some("BUILD") if server["OS-EXT-STS:task_state"] == "block_device_mapping" => {
+            Some(LaunchStage::CreatingDisk)
+        }
+        Some("BUILD") => Some(LaunchStage::Scheduling),
+        Some("ACTIVE") => Some(LaunchStage::Booting),
+        Some("ERROR") => {
+            return Err(NoCapacity {
+                detail: "server placement failed".into(),
+            }
+            .into());
+        }
+        _ => None,
+    })
+}
+
+/// Whether something accepts TCP on `ip:port` within a second.
+async fn listening(ip: std::net::Ipv4Addr, port: u16) -> bool {
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        tokio::net::TcpStream::connect((ip, port)),
+    )
+    .await
+    .is_ok_and(|connected| connected.is_ok())
+}
+
 fn volume_type(provider: &Provider) -> Option<&str> {
     match provider {
         Provider::OpenStack { volume_type, .. } => volume_type.as_deref(),
@@ -622,32 +666,36 @@ impl Cloud for CloudApi {
         Ok(machines)
     }
     async fn state(&self, handle: &str) -> Result<Option<LaunchStage>> {
-        let (id, _) = handle
-            .split_once(':')
-            .ok_or_else(|| anyhow!("invalid handle"))?;
-        let Some(body) = self
+        match self.server(handle).await? {
+            Some(server) => stage_of(&server),
+            None => Ok(None),
+        }
+    }
+    async fn boot_image_gib(&self) -> Result<Option<u64>> {
+        let (image, _) = self.guest_image()?;
+        let info = self
             .auth()
             .await?
-            .call("compute", Method::GET, &format!("servers/{id}"), None)
-            .await?
-        else {
+            .get("image", &format!("images/{image}"))
+            .await?;
+        Ok(Some(crate::boot::image_gib(&info)))
+    }
+    /// An ACTIVE server whose guest already listens on the session port is
+    /// starting its IDE (the session's gate answers before the IDE does).
+    async fn launch_stage(&self, handle: &str, port: u16) -> Result<Option<LaunchStage>> {
+        let Some(server) = self.server(handle).await? else {
             return Ok(None);
         };
-        let server = &body["server"];
-        Ok(match server["status"].as_str() {
-            Some("BUILD") if server["OS-EXT-STS:task_state"] == "block_device_mapping" => {
-                Some(LaunchStage::AttachingVolume)
-            }
-            Some("BUILD") => Some(LaunchStage::Scheduling),
-            Some("ACTIVE") => Some(LaunchStage::Booting),
-            Some("ERROR") => {
-                return Err(NoCapacity {
-                    detail: "server placement failed".into(),
-                }
-                .into());
-            }
-            _ => None,
-        })
+        let stage = stage_of(&server)?;
+        if stage == Some(LaunchStage::Booting)
+            && let Some(ip) = server["metadata"]["cf.studio.fixed_ip"]
+                .as_str()
+                .and_then(|s| s.parse::<std::net::Ipv4Addr>().ok())
+            && listening(ip, port).await
+        {
+            return Ok(Some(LaunchStage::StartingEditor));
+        }
+        Ok(stage)
     }
     async fn delete(&self, handle: &str) -> Result<()> {
         let (id, port) = handle
@@ -670,6 +718,31 @@ impl Cloud for CloudApi {
         }
         anyhow::bail!("server deletion still pending")
     }
+}
+
+#[tokio::test]
+async fn a_session_server_says_its_disk_boot_and_ide_apart() {
+    let stage = |s: Value| stage_of(&s).unwrap();
+    assert_eq!(
+        stage(json!({"status": "BUILD", "OS-EXT-STS:task_state": "block_device_mapping"})),
+        Some(LaunchStage::CreatingDisk)
+    );
+    assert_eq!(
+        stage(json!({"status": "BUILD", "OS-EXT-STS:task_state": "scheduling"})),
+        Some(LaunchStage::Scheduling)
+    );
+    assert_eq!(
+        stage(json!({"status": "ACTIVE"})),
+        Some(LaunchStage::Booting)
+    );
+    assert_eq!(stage(json!({"status": "SHUTOFF"})), None);
+    assert!(stage_of(&json!({"status": "ERROR"})).is_err());
+    // The guest listening on the session port: the IDE is starting.
+    let open = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = open.local_addr().unwrap().port();
+    assert!(listening(std::net::Ipv4Addr::LOCALHOST, port).await);
+    drop(open);
+    assert!(!listening(std::net::Ipv4Addr::LOCALHOST, port).await);
 }
 
 #[test]

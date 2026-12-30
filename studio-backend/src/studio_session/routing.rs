@@ -37,7 +37,7 @@ use uuid::Uuid;
 
 use super::driver::{
     AdoptedSession, DriverConfig, LaunchSpec, LaunchStage, LaunchedSession, RUNTIME_POD,
-    RUNTIME_VM, RuntimeUnavailable, SessionAddress, SessionDriver, SessionSize,
+    RUNTIME_VM, RuntimeUnavailable, SessionAddress, SessionDriver, SessionSize, StartWait,
 };
 
 /// The prefix of a VM session's handle as Studio records it. A Pod name
@@ -500,6 +500,11 @@ impl SessionDriver for Routing {
     async fn launch_stage(&self, handle: &str) -> Option<LaunchStage> {
         let (driver, raw) = self.route(handle)?;
         driver.launch_stage(&raw).await
+    }
+
+    async fn start_wait(&self, handle: &str) -> Option<StartWait> {
+        let (driver, raw) = self.route(handle)?;
+        driver.start_wait(&raw).await
     }
 
     async fn reload(&self) {

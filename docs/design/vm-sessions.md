@@ -398,9 +398,10 @@ at once. The boot is the readiness run's to wait for.
 | Stage | `openstack` sees | `kubevirt` sees | Loader step (`editor_launch_step_*`) |
 |---|---|---|---|
 | `scheduling` | `BUILD`, task state `scheduling` or `networking`, or no status yet | the VMI is `Pending` or `Scheduling`, or does not exist yet | `workspace`: Starting the workspace |
-| `attaching_volume` | `BUILD`, task state `block_device_mapping` | the VMI is `Scheduled`: the node attaches the claim and pulls the `containerDisk` | `volume`: Attaching the workspace volume |
-| `booting` (new) | `BUILD`, task state `spawning`, or `ACTIVE` with the port closed | the VMI is `Running` with the port closed | `machine` (new): Starting the machine |
-| `starting_editor` | the port accepts a connection, the readiness path is not 204 | the same, through the launcher Pod's address | `editor`: Starting the editor |
+| `attaching_volume` | — | the VMI is `Scheduled`: the node attaches the claim and pulls the `containerDisk` | `volume`: Attaching the workspace volume |
+| `creating_disk` | `BUILD`, task state `block_device_mapping`: Cinder makes the boot volume from the guest image (a full copy without the image-volume cache: minutes for a large image) | — | `disk`: Creating the virtual machine's disk from the guest image |
+| `booting` | `BUILD`, task state `spawning`, or `ACTIVE` with the port closed | the VMI is `Running` with the port closed | `booting`: Starting the virtual machine |
+| `starting_editor` | `ACTIVE` and the session port accepts a TCP connection, the readiness path is not 204 | the same, through the launcher Pod's address (not detected yet: stays `booting`) | `editor`: Starting the editor |
 
 - Both orders only move forward. A pooled VM's claim (§12) goes from
   `attaching_volume` to `starting_editor`, with no `booting`.
@@ -413,6 +414,28 @@ at once. The boot is the readiness run's to wait for.
 - On KubeVirt, the first start on a node pulls the `containerDisk`, several
   gigabytes, inside `attaching_volume`. A DaemonSet on the virtualisation
   pool can pull it ahead of time; the warm pool also hides it.
+- `creating_disk` (wire string `creating_disk`) is the portal's `disk` step,
+  between `volume` and `booting`, shown only while it is under way, like
+  `booting`.
+
+#### How long a VM session may take to start
+
+A slow boot is never a failed launch. The `session.await_ready` run watches
+in attempts of three minutes; a container session keeps the queue's default
+of five (about 15 minutes) and fails where it always did. A runtime that
+needs longer says so through `SessionDriver::start_wait`: the OpenStack
+driver answers five minutes plus a minute per 2 GiB of the pinned guest
+image (the larger of its virtual and stored size; what Cinder copies onto
+every boot volume), at most 30 minutes (`kits/vm-sessions/backend/src/boot.rs`,
+the same formula as the readiness probe's). The run then has up to twelve
+attempts, and fails only once the session is older than that wait, with
+"did not start within <n> minutes (boot volume from a <size> GiB image)". A
+16 GiB image gets 13 minutes. KubeVirt answers nothing and keeps the default.
+Nova's own limit on waiting for a boot volume (`block_device_allocate_retries`
+× `block_device_allocate_retries_interval`, 180 s by default) still applies:
+where a cloud keeps the default and the copy takes longer, the server goes
+to `ERROR` and the launch fails with that fault; the image-volume cache or a
+larger Nova setting is the cloud's fix.
 
 ### 7.3 Failures
 
@@ -1036,10 +1059,15 @@ paths (500). The paths' check boots one short-lived probe server:
   (Ubuntu, Debian, Fedora, CentOS, Rocky, AlmaLinux, openSUSE, RHEL; never
   Windows or CirrOS, nor Studio's own images): the script needs only
   cloud-init and Python 3 (cloud-init depends on it), and a small image
-  boots well within the five minutes. Only when the project has none does
-  the probe boot from the guest image the settings pin (when Glance has it
-  active); Cinder copies that image onto the boot volume, which for a large
-  one may outlast the check, and the failure then says so;
+  boots in well under a minute. Only when the project has none does the
+  probe boot from the guest image the settings pin (when Glance has it
+  active); Cinder copies that image onto the boot volume;
+- a wait that fits the image: five minutes plus a minute per 2 GiB of it
+  (the larger of its virtual and stored size), at most 30
+  (`boot::Timing`). While it waits, the readiness `GET` carries `phase`:
+  the probe's boot volume being made from the image (Nova `BUILD`,
+  `block_device_mapping`), the VM booting, the poll on 3003, the probe
+  testing its outbound paths, the probe being deleted;
 - the config drive only, no metadata service: a `#cloud-config` that writes
   the script and its config and starts it as a transient unit;
 - its own group, `studio-vm-probe-<installation>` (tagged like the session
@@ -1053,13 +1081,29 @@ poll, which is the `backend_ip` the session group must admit; it tries the
 gateway URL (any HTTP answer counts) and each `/32` entry of the allow-list
 on each port (TCP connect; UDP only for DNS on 53; a wider network is not
 dialled). The backend polls until the script is done. The server, its port
-and its group are always deleted, after five minutes at most and on error
-too; a check first deletes what an interrupted earlier one left.
+and its group are always deleted, after the wait at most and on error too;
+a check first deletes what an interrupted earlier one left.
+
+**A slow boot is a warning, not a blocker.** When the wait runs out while
+the probe is still building (Cinder still making the boot volume, or Nova
+still in `BUILD`), the network was never tested, and nothing says it is
+broken: `backend_path` is a warning (`warning: true`, not ok) reading "the
+probe VM did not finish booting within <n> min (boot volume from a <size>
+GiB image)", `gateway_path`, `egress_<n>` are "not tested" warnings, and the
+report carries no request for the infrastructure team. Only a probe that is
+`ACTIVE` and still does not answer on 3003 fails `backend_path` with the
+route to ask for. A warning never refuses `both` or `vms`
+(`readiness::usable`: a check ran and none is a blocking failure); the
+blocking ones are the cloud's sign-in, a volume type, the image, the security
+group, quota, a probe that cannot start, and the network paths when the
+probe answers or fails to. The `settings` check still needs `backend_ip`
+(or `backend_cidr`): a first check that only warns cannot detect it, so it
+is set by hand or by a later check.
 
 | Check | Passes when | The fix it offers |
 |---|---|---|
 | `security_group` | the managed group is created or reconciled (its id is recorded), or the named group admits the backend alone and closes egress where the list is set | the credential's Neutron rights, or the named group's rules |
-| `backend_path` | the credential signs in with compute, network, image and volume endpoints and a readable network; the probe server starts; the backend reaches it on 3003; it sees the backend connect from a private address. That detected address is recorded as `backend_ip` (authoritative for the managed group, which follows it at once). An address other than the recorded one is said, with a `backend_cidr` to set (the subnet Neutron shows it in, else its /23), never set by Studio; with `backend_cidr` set, the address must lie in it | quota, a flavor or an image for the probe; a route from the cluster to the subnet on TCP 3003; one fixed private source address (SNAT) for the backend |
+| `backend_path` | (a warning, never blocking, when the probe is still building at the end of its wait) the credential signs in with compute, network, image and volume endpoints and a readable network; the probe server starts; the backend reaches it on 3003; it sees the backend connect from a private address. That detected address is recorded as `backend_ip` (authoritative for the managed group, which follows it at once). An address other than the recorded one is said, with a `backend_cidr` to set (the subnet Neutron shows it in, else its /23), never set by Studio; with `backend_cidr` set, the address must lie in it | quota, a flavor or an image for the probe; a route from the cluster to the subnet on TCP 3003; one fixed private source address (SNAT) for the backend |
 | `gateway_path` | the VM got an HTTP answer from the gateway URL | `backend.sessionApi.vmService`, or a gateway the subnet reaches |
 | `egress_<n>` | the VM reached entry n on its ports | a route to the entry |
 
@@ -1391,7 +1435,7 @@ means Studio manages it:
 | `POST /connect` | `vm_connect` | sign in, discover, fill what has a single answer, propose sizes, save |
 | `GET /readiness` | `vm_setup_status` (with the settings) | the last finished report, and whether a check is running |
 | `POST /readiness` | `vm_check` | start every registered check (`readiness::Probe`, in `order`) in the background, or answer the running one; save what the passed checks derive and the report |
-| `PUT` | `ide_session_settings_set`, `ide_session_runtime_set` | save; `vms`/`both` need a green report for these settings (`409` otherwise); `vms` also needs one under 30 minutes old and `confirm_vms_only: true` |
+| `PUT` | `ide_session_settings_set`, `ide_session_runtime_set` | save; `vms`/`both` need a report without a blocking failure for these settings (`409` otherwise; a slow-boot warning does not block); `vms` also needs one under 30 minutes old and `confirm_vms_only: true` |
 
 The checks, in order:
 
@@ -1431,7 +1475,7 @@ The same for every driver.
 | `ide_session_sizes` | the same | the sizes, whether the organization may use each, and why not | 2 |
 | `ide_session_pools` | platform administrator | each size's pool: `ready`, schedule, VMs by state, hours this week | 4 |
 | `ide_session_pool_set` | platform administrator | set `ready` and the schedule of a size | 4 |
-| `ide_session_runtime_set` | platform administrator | where sessions run: `pods`, `vms` or `both` (§15.1); `vms`/`both` only after a green readiness check, `vms` with `confirm_vms_only` (§15.2); applies at the next launch | amendment |
+| `ide_session_runtime_set` | platform administrator | where sessions run: `pods`, `vms` or `both` (§15.1); `vms`/`both` only after a readiness check without a blocking failure (warnings pass), `vms` with `confirm_vms_only` (§15.2); applies at the next launch | amendment |
 | `vm_setup_status` | platform administrator | whether the cloud is connected, its project, where sessions run, the last readiness report with each fix | amendment 2026-12-29 |
 | `vm_discover` | platform administrator | what the connected project offers: networks, flavors, volume types, quotas | amendment 2026-12-29 |
 | `vm_connect` | platform administrator | connect the cloud with the identity URL and an application credential; Studio picks single choices and proposes sizes | amendment 2026-12-29 |

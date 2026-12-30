@@ -108,6 +108,34 @@ describe('the Virtual machines screen', () => {
     expect(screen.getByRole('button', { name: 'request_copy' })).toBeTruthy();
   });
 
+  it('shows a slow probe boot as a warning with its text, and still lets Both and VMs only be chosen', async () => {
+    const slow: ReadinessReport = {
+      ...report(true),
+      ok: false,
+      checks: [
+        ...report(true).checks,
+        {
+          id: 'backend_path',
+          ok: false,
+          warning: true,
+          detail: 'the probe VM did not finish booting within 13 min (boot volume from a 16 GiB image)',
+          fix: 'Nothing to ask the infrastructure team for',
+        },
+      ],
+    };
+    load({ settings: settings(slow), credential_set: true });
+    render(<SettingsScreen />);
+    await screen.findByText('cloud_summary:OpenStack,studio');
+    expect(stepStatus('vm-readiness')).toBe('status_warnings:1');
+    const path = document.querySelector('[data-check="backend_path"]') as HTMLElement;
+    expect(path.getAttribute('data-warning')).toBe('true');
+    expect(path.textContent).toContain('did not finish booting within 13 min');
+    expect(document.querySelector('[data-runtime-reason]')).toBeNull();
+    expect(isDisabled(option('runtime_vms')) || isDisabled(option('runtime_both'))).toBe(false);
+    // Nothing to send the infrastructure team.
+    expect(screen.queryByRole('button', { name: 'request_copy' })).toBeNull();
+  });
+
   it('shortens a long image reference in a check, and copies it whole', async () => {
     const digest = `sha256:${'a'.repeat(64)}`;
     const writeText = vi.fn().mockResolvedValue(undefined);

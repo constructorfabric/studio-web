@@ -2337,6 +2337,18 @@ impl SessionService {
         self.driver.launch_stage(&handle).await
     }
 
+    /// How long a starting session may take where its runtime says it needs
+    /// longer than the readiness run's default, with when it was launched
+    /// (seconds since the epoch); `None` keeps the default.
+    pub async fn start_wait(&self, id: Uuid) -> Option<(super::driver::StartWait, u64)> {
+        let (handle, created) = {
+            let sessions = self.snapshot().await;
+            let session = sessions.get(&id)?;
+            (session.handle.clone(), session.created_at_epoch_secs)
+        };
+        Some((self.driver.start_wait(&handle).await?, created))
+    }
+
     /// Proxy lookup by session id ALONE. The browser opens the IDE in an
     /// iframe and cannot carry the caller's platform token, so the tenant
     /// check the REST API does is impossible here — the per-session gate token

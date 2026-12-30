@@ -1,5 +1,6 @@
 //! IDE session operations use the caller's access to the session service.
 mod admin;
+pub mod boot;
 mod discovery;
 mod driver;
 pub mod egress;

@@ -26,6 +26,12 @@ describe('launchStageOf', () => {
     expect(launchStageOf('starting_editor')).toBe('editor');
   });
 
+  it("shows a virtual machine's disk being made from its guest image as its own step", () => {
+    expect(launchStageOf('creating_disk')).toBe('disk');
+    expect(states('disk')).toEqual(['workspace:done', 'volume:done', 'disk:active', 'editor:pending', 'opening:pending']);
+    expect(states('volume')).not.toContain('disk:pending');
+  });
+
   it('has no step for a phase it does not know, or none', () => {
     expect(launchStageOf('something_new')).toBeNull();
     expect(launchStageOf(null)).toBeNull();

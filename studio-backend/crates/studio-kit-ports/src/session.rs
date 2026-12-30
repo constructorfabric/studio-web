@@ -302,6 +302,14 @@ pub trait SessionDriver: Send + Sync {
         None
     }
 
+    /// How long the session behind `handle` may take to answer, where its
+    /// runtime knows it needs longer than the default wait (a VM booting
+    /// from a volume made from a large image). `None` (the default) keeps the
+    /// `session.await_ready` run's usual attempts.
+    async fn start_wait(&self, _handle: &str) -> Option<StartWait> {
+        None
+    }
+
     /// Re-read whatever decides where the next launch runs (the platform's
     /// runtime choice and the VM settings), so a change applies without a
     /// restart. Called before sizes are listed and before a launch.
@@ -346,6 +354,15 @@ pub trait SessionDriver: Send + Sync {
     }
 }
 
+/// How long a starting session may take, from its launch, before the wait for
+/// it fails ([`SessionDriver::start_wait`]), and why, for the failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartWait {
+    pub within: std::time::Duration,
+    /// What makes it slow, for a person: `boot volume from a 16 GiB image`.
+    pub why: String,
+}
+
 /// How far a starting session's runtime has come. A wire contract: each one's
 /// [`LaunchStage::as_str`] is the readiness run's `progress`, which the portal
 /// words as the step it shows.
@@ -356,6 +373,9 @@ pub enum LaunchStage {
     /// Placed; the kubelet attaches and mounts the workspace volume and
     /// creates the container (`ContainerCreating`).
     AttachingVolume,
+    /// A virtual machine's disk is being made from its guest image (Cinder
+    /// copying the image onto the boot volume): minutes for a large image.
+    CreatingDisk,
     Booting,
     /// The container runs: the workspace is prepared and the IDE boots
     /// behind the gate until the readiness probe passes.
@@ -367,6 +387,7 @@ impl LaunchStage {
         match self {
             Self::Scheduling => "scheduling",
             Self::AttachingVolume => "attaching_volume",
+            Self::CreatingDisk => "creating_disk",
             Self::Booting => "booting",
             Self::StartingEditor => "starting_editor",
         }
