@@ -17,8 +17,7 @@ pub async fn indexed<S: Storage>(
     run: i64,
 ) {
     let places = graphs(repository, scope, Settings::default()).unwrap();
-    make_way(storage, &places, run).await.unwrap();
-    let names: Vec<String> = places.iter().map(|(name, _)| name.clone()).collect();
+    let kept = make_way(storage, &places, run).await.unwrap();
     for (place, graph) in places {
         index(storage, &place, graph, run).await.unwrap();
     }
@@ -32,7 +31,6 @@ pub async fn indexed<S: Storage>(
     keep_findings(storage, found, &check.graph, &check.registry)
         .await
         .unwrap();
-    let kept: Vec<&str> = names.iter().map(String::as_str).collect();
     clear_others(storage, &kept, run + 1).await.unwrap();
 }
 

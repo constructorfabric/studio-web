@@ -12,7 +12,7 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use common::memory::{Memory, now};
@@ -262,6 +262,48 @@ fn a_batch_too_slow_to_embed_is_sent_in_smaller_ones() {
     let end = now(index(&stuck, &place, graph, 1));
     assert!(matches!(end, Err(StorageError::OutOfTime)));
     assert_eq!(stuck.tables().batches, [100, 50, 25, 12, 10]);
+}
+
+/// The storage has seconds for a batch: a large place is written in parts.
+#[test]
+fn a_large_place_is_written_in_parts_and_divided_anew_as_it_grows() {
+    use std::fmt::Write;
+    let part = |many: usize| {
+        let mut page = "# Start\n\nSee [the last](#part-0) and [nowhere](#gone).\n\n".to_owned();
+        for i in 0..many {
+            write!(page, "# Part {i}\n\nAfter [it](#part-{}).\n\n", i / 2).unwrap();
+        }
+        files(&[("docs/README.md", &page)])
+    };
+    let storage = Memory::default();
+    let mut at = 0;
+    for (many, scopes) in [(20, 1), (2500, 4), (2400, 4), (1500, 2), (20, 1)] {
+        at += 10;
+        let repository = part(many);
+        let time = format!("2026-12-23T09:{at}:00Z");
+        now(indexed(&storage, &repository, &docs(), &time, at));
+        let (_, graph) = graphs(&repository, &docs(), Settings::default())
+            .unwrap()
+            .remove(0);
+        let tables = storage.tables();
+        let of = |r: &&Row| {
+            r.payload
+                .get("scope")
+                .is_some_and(|s| s.as_str().unwrap().starts_with("gear:"))
+        };
+        let written: Vec<&Row> = tables.rows.values().filter(of).collect();
+        assert_eq!(written.len(), graph.nodes.len());
+        let held: BTreeSet<&str> = written
+            .iter()
+            .map(|r| r.payload["scope"].as_str().unwrap())
+            .collect();
+        assert_eq!(held.len(), scopes, "{many}: {held:?}");
+        let stated = tables
+            .links
+            .values()
+            .filter(|(l, _)| l.type_id.contains("static_edge"));
+        assert_eq!(stated.count(), graph.edges.len(), "{many}");
+    }
 }
 
 /// In the Python engine the second took the first one's place.

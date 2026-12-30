@@ -3,8 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::{Value, json};
+use sha1::{Digest, Sha1};
 
-use crate::graph::{GraphView, Payload, number, text};
+use crate::graph::{GraphView, Node, Payload, number, text};
 use crate::ontology::{ANY_NODE, PHANTOM, name, ontology};
 use crate::project::{EXTRACTOR, fields};
 use crate::rules::{Finding, Registry};
@@ -29,7 +30,59 @@ pub async fn index<S: Storage>(
     graph: GraphView,
     generation: i64,
 ) -> Result<(), StorageError> {
-    replace(storage, format!("gear:{place}"), graph, generation).await
+    let scopes = parts(place, graph.nodes.len());
+    let mut each: Vec<GraphView> = scopes.iter().map(|_| GraphView::default()).collect();
+    let part = |key: &str| part_of(key, scopes.len());
+    let mut nodes = Vec::with_capacity(graph.nodes.len());
+    for (key, mut node) in graph.nodes {
+        let at = part(&key);
+        node.payload.insert("scope".to_owned(), json!(scopes[at]));
+        nodes.push(row(key.clone(), node.clone()));
+        each[at].nodes.insert(key, node);
+    }
+    for edge in graph.edges {
+        each[part(&edge.src)].edges.push(edge);
+    }
+    // all of them before any edge: one may end in another part
+    in_chunks(storage, &nodes, |_| Vec::new()).await?;
+    for (scope, graph) in scopes.into_iter().zip(each) {
+        write(storage, scope, graph, generation).await?;
+    }
+    Ok(())
+}
+
+/// Nodes of a place written as one: the storage gives a request ten seconds, and
+/// writes a scope whole or not at all.
+const PART: usize = 1000;
+
+/// The scopes a place of so many nodes is written in: `gear:<place>`, or
+/// `gear:<place>#<part>/<parts>`.
+fn parts(place: &str, nodes: usize) -> Vec<String> {
+    // powers of two, so that a graph that grows is rarely divided anew
+    let of = nodes.div_ceil(PART).next_power_of_two();
+    let scope = |i| match of {
+        1 => format!("{PLACE}{place}"),
+        _ => format!("{PLACE}{place}#{i}/{of}"),
+    };
+    (0..of).map(scope).collect()
+}
+
+/// The part a node is in, with the edges from it. Only the key decides: the
+/// storage does not let an edge pass from one scope to another.
+fn part_of(key: &str, of: usize) -> usize {
+    let digest = Sha1::digest(key);
+    // `of` is a power of two far below 2^16
+    usize::from(u16::from_be_bytes([digest[0], digest[1]])) % of
+}
+
+const PLACE: &str = "gear:";
+
+/// The scopes that hold the graphs of these places.
+fn scopes_of(places: &[(String, GraphView)]) -> Vec<String> {
+    places
+        .iter()
+        .flat_map(|(place, graph)| parts(place, graph.nodes.len()))
+        .collect()
 }
 
 /// Replaces what the storage holds of a scope.
@@ -39,38 +92,45 @@ pub(crate) async fn replace<S: Storage>(
     graph: GraphView,
     generation: i64,
 ) -> Result<(), StorageError> {
-    let types = ontology();
     let nodes: Vec<Row> = graph
         .nodes
-        .into_iter()
-        .map(|(key, n)| Row {
-            key,
-            type_id: types.node(&n.node_type).to_owned(),
-            name: n.name,
-            payload: n.payload,
-        })
+        .iter()
+        .map(|(k, n)| row(k.clone(), n.clone()))
         .collect();
-    let edges = graph
-        .edges
-        .into_iter()
-        .map(|e| NewEdge {
-            type_id: types.edge(&e.edge_type).to_owned(),
-            src: e.src,
-            dst: e.dst,
-            discriminator: e.discriminator,
-            payload: e.payload,
-        })
-        .collect();
-    // The nodes go in first, by parts: the whole batch then has nothing to embed.
+    // The nodes go in first, by chunks: the whole batch then has nothing to embed.
     in_chunks(storage, &nodes, |_| Vec::new()).await?;
-    let replace = Some(Replace { scope, generation });
-    storage
-        .write(Batch {
-            nodes,
-            edges,
-            replace,
-        })
-        .await
+    write(storage, scope, graph, generation).await
+}
+
+fn row(key: String, node: Node) -> Row {
+    Row {
+        key,
+        type_id: ontology().node(&node.node_type).to_owned(),
+        name: node.name,
+        payload: node.payload,
+    }
+}
+
+/// Writes a scope whole, its nodes already there.
+async fn write<S: Storage>(
+    storage: &S,
+    scope: String,
+    graph: GraphView,
+    generation: i64,
+) -> Result<(), StorageError> {
+    let edges = graph.edges.into_iter().map(|e| NewEdge {
+        type_id: ontology().edge(&e.edge_type).to_owned(),
+        src: e.src,
+        dst: e.dst,
+        discriminator: e.discriminator,
+        payload: e.payload,
+    });
+    let batch = Batch {
+        nodes: graph.nodes.into_iter().map(|(k, n)| row(k, n)).collect(),
+        edges: edges.collect(),
+        replace: Some(Replace { scope, generation }),
+    };
+    storage.write(batch).await
 }
 
 /// Where nodes go to be removed.
@@ -80,7 +140,7 @@ const LEAVING: &str = "leaving";
 /// refuse them for. It does not let an edge pass from one place to another, a
 /// node change its type, nor an edge end at a type it is not for: an id a work
 /// item covers as a requirement may get defined by a design, or lose its
-/// definition.
+/// definition. Gives the scopes the places are written in, for [`clear_others`].
 ///
 /// # Errors
 /// The storage's.
@@ -88,8 +148,8 @@ pub async fn make_way<S: Storage>(
     storage: &S,
     places: &[(String, GraphView)],
     generation: i64,
-) -> Result<(), StorageError> {
-    let kept: Vec<&str> = places.iter().map(|(name, _)| name.as_str()).collect();
+) -> Result<Vec<String>, StorageError> {
+    let kept = scopes_of(places);
     clear_others(storage, &kept, generation).await?;
 
     let types = ontology();
@@ -110,7 +170,7 @@ pub async fn make_way<S: Storage>(
         let now = defined.get(row.key.as_str());
         if name(&row.type_id) == PHANTOM {
             undefined.extend(now.map(|_| row.key));
-        } else if text(&row.payload, "scope").starts_with("gear:")
+        } else if text(&row.payload, "scope").starts_with(PLACE)
             && now.map_or(named.contains(row.key.as_str()), |t| *t != row.type_id)
         {
             row.payload.insert("scope".to_owned(), json!(LEAVING));
@@ -127,7 +187,7 @@ pub async fn make_way<S: Storage>(
         }
     }
     if leaving.is_empty() {
-        return Ok(());
+        return Ok(kept);
     }
     // but for what they say of a node that is no more: it would hold the node
     let keys: Vec<String> = leaving.iter().map(|r| r.key.clone()).collect();
@@ -141,7 +201,8 @@ pub async fn make_way<S: Storage>(
         GraphView::default(),
         generation,
     )
-    .await
+    .await?;
+    Ok(kept)
 }
 
 /// This graph's edges at nodes, each once.
@@ -162,25 +223,34 @@ async fn links_at<S: Storage>(storage: &S, keys: &[String]) -> Result<Vec<Link>,
     Ok(out.into_values().collect())
 }
 
-/// Empties what the storage holds of every other place than `kept`: a project
-/// may have been indexed with other documents before. A node a finding is about
-/// stays, so this goes again once the findings are replaced.
+/// Empties the scopes of places that are not `kept`: a project may have been
+/// indexed with other documents before, or in fewer parts. A node a finding is
+/// about stays, so this goes again once the findings are replaced.
 ///
 /// # Errors
 /// The storage's.
 pub async fn clear_others<S: Storage>(
     storage: &S,
-    kept: &[&str],
+    kept: &[String],
     generation: i64,
 ) -> Result<(), StorageError> {
-    let rows = storage.nodes(ANY_NODE).await?;
-    let places: BTreeSet<&str> = rows
-        .iter()
-        .filter_map(|r| text(&r.payload, "scope").strip_prefix("gear:"))
-        .filter(|p| !kept.contains(p))
-        .collect();
-    for place in places {
-        index(storage, place, GraphView::default(), generation).await?;
+    let mut others = BTreeSet::new();
+    for row in storage.nodes(ANY_NODE).await? {
+        let scope = text(&row.payload, "scope");
+        if !scope.starts_with(PLACE) || kept.iter().any(|k| k == scope) {
+            continue;
+        }
+        // a part may hold edges only, so its nodes do not tell of it
+        match scope.rsplit_once('#').zip(scope.rsplit_once('/')) {
+            Some(((place, _), (_, of))) if of.parse::<usize>().is_ok() => {
+                let of = of.parse().unwrap_or(0);
+                others.extend((0..of).map(|i: usize| format!("{place}#{i}/{of}")));
+            }
+            _ => _ = others.insert(scope.to_owned()),
+        }
+    }
+    for scope in others {
+        write(storage, scope, GraphView::default(), generation).await?;
     }
     Ok(())
 }

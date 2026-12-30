@@ -339,7 +339,7 @@ pub async fn indexed<S: Storage + Sync>(
     let names: Vec<String> = places.iter().map(|(name, _)| name.clone()).collect();
     let of = places.len() + 1;
     go_on(follow, "graph", 0, of).await?;
-    make_way(storage, &places, generation).await?;
+    let kept = make_way(storage, &places, generation).await?;
     let (mut nodes, mut edges) = (0, 0);
     for (i, (place, graph)) in places.into_iter().enumerate() {
         go_on(follow, "graph", i + 1, of).await?;
@@ -355,7 +355,6 @@ pub async fn indexed<S: Storage + Sync>(
         at: &written,
     };
     keep_findings(storage, findings, &found.graph, &found.registry).await?;
-    let kept: Vec<&str> = names.iter().map(String::as_str).collect();
     clear_others(storage, &kept, generation + 1).await?;
     let answer = json!({
         "job": "index",
