@@ -112,7 +112,7 @@ pub async fn checked(
     answer: Value,
 ) -> Result<Value, String> {
     let (cleaned, removed) = safe_answers::clean_with(&answer, index);
-    let rule = if index.is_some() {
+    let rule = if index.is_some() && !removed.all_code_fallback {
         Rule::VendorIndex
     } else {
         Rule::AllCode

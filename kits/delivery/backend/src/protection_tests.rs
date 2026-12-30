@@ -457,4 +457,9 @@ fn the_index_answers_the_safe_answers_port_as_it_masks_a_log() {
     assert!(index.holds("  const base = order.items.reduce((s, i) => s + i.price, 0);"));
     assert!(index.holds("return applyLoyaltyRules(base, order.customer);"));
     assert!(!index.holds("const ours = order.items.filter((i) => i.onSale);"));
+    assert!(index.covers("src/pricing.ts"));
+    assert!(
+        !index.covers("docs/pricing.md"),
+        "a document is not read into the index"
+    );
 }

@@ -11,9 +11,17 @@
 //!
 //! For a tool that reads only the named project's own sources, where that
 //! project's protected code can be read ([`VendorLines`], build protection's
-//! index, #1306; the gate in `rest.rs` decides), a line of code is
-//! taken out only when it is one of the vendor's lines, so the company's own
-//! code may leave (its own work, the safe-answers rule). Where it cannot be
+//! index, #1306; the gate in `rest.rs` decides), the index is trusted only
+//! where it knows the vendor's code: in a diff of a code file it indexes
+//! ([`VendorLines::covers`]) that is not a brand-new file (nothing in a new
+//! file shows whose code it is), and only when no diff in the answer touches the
+//! vendor's code (no removed or context line the index holds; a pull request
+//! that changes the vendor's code brings new vendor lines the index has not
+//! synced yet). There a line is taken out only when it is one of the vendor's
+//! lines, so the company's own code may leave (its own work, the safe-answers
+//! rule). A diff of a document or a configuration file, every diff of an
+//! answer that touches the vendor's code, and every line outside a diff go by
+//! the all-code rule, plus any line the index holds. Where the index cannot be
 //! read (no project in the call, a source never synced here, a checkout that
 //! cannot be read), the rules read only the answer's text and take out every
 //! line that reads as code, the developer's own too: the exit fails closed.
@@ -60,6 +68,9 @@ pub struct Removed {
     pub secrets: usize,
     /// Stack-trace lines cut.
     pub trace_lines: usize,
+    /// An index was given, but a diff touched the vendor's code, so every
+    /// diff went whole: the rule was all code, not the index.
+    pub all_code_fallback: bool,
 }
 
 impl Removed {
@@ -71,6 +82,7 @@ impl Removed {
         self.code_lines += other.code_lines;
         self.secrets += other.secrets;
         self.trace_lines += other.trace_lines;
+        self.all_code_fallback |= other.all_code_fallback;
     }
 }
 
@@ -196,30 +208,36 @@ pub fn clean_text(text: &str) -> (String, Removed) {
     clean_text_with(text, None)
 }
 
-/// One text, line by line: without `index`, fenced blocks and diffs go
-/// whole and code-like lines one by one, each run leaving one marker. With
-/// `index`, only the vendor's lines: in a fenced
-/// block, a diff or a code-like line, a line the index holds is taken out
-/// and the rest stay (their secrets masked). The fences and a diff's headers
-/// stay, so what is left reads as it was written.
+/// One text, line by line: fenced blocks and diffs go whole, code-like lines
+/// one by one, each run leaving one marker. With `index`, two things change:
+/// - in a diff, the lines of a file the index reads (a code file) are held
+///   to it: only the vendor's go, the company's own stay, and the diff's
+///   headers stay so what is left reads as written; any other file's lines
+///   (a document, configuration) still go whole. Unless the diff touches the
+///   vendor's code (a removed or unchanged line the index holds): it then
+///   changes the vendor's code, its new lines are the vendor's too though not
+///   in the index yet, and every diff in the text goes whole;
+/// - outside a diff, the rule is the same, and any line or inline quote the
+///   index holds goes as well, though it may not read as code.
 pub fn clean_text_with(text: &str, index: Option<&dyn VendorLines>) -> (String, Removed) {
-    match index {
-        None => clean_all_code(text),
-        Some(index) => clean_vendor_lines(text, index),
-    }
-}
-
-fn clean_all_code(text: &str) -> (String, Removed) {
     let mut removed = Removed::default();
+    let diff_index = index.filter(|i| !touches_vendor(text, *i));
+    removed.all_code_fallback = index.is_some() && diff_index.is_none();
     let mut out: Vec<String> = Vec::new();
     let mut in_fence = false;
     let mut in_hunk = false;
+    let mut covered = false;
+    // A brand-new file in a diff: nothing in it can show whose code it is
+    // (a pull request that adds only new vendor files has no removed or
+    // context line the index holds, and the synced index does not hold its
+    // lines yet), so it goes whole.
+    let mut new_file = false;
     let mut in_key = false;
     let mut trace_run = 0usize;
     let mut marked = false;
-    let cut = |out: &mut Vec<String>, marked: &mut bool| {
+    let cut = |out: &mut Vec<String>, marked: &mut bool, marker: &str| {
         if !*marked {
-            out.push(CODE_MARKER.to_owned());
+            out.push(marker.to_owned());
             *marked = true;
         }
     };
@@ -245,17 +263,32 @@ fn clean_all_code(text: &str) -> (String, Removed) {
         if t.starts_with("```") || t.starts_with("~~~") {
             in_fence = !in_fence;
             removed.code_lines += 1;
-            cut(&mut out, &mut marked);
+            cut(&mut out, &mut marked, CODE_MARKER);
             continue;
         }
         if in_fence {
             removed.code_lines += 1;
             continue;
         }
-        if is_diff_header(line) {
+        if is_diff_header(line) || (in_hunk && is_diff_meta(line)) {
             in_hunk = true;
-            removed.code_lines += 1;
-            cut(&mut out, &mut marked);
+            if line.starts_with("diff --git ") || line.starts_with("--- a/") {
+                new_file = false;
+            }
+            if line.starts_with("new file mode ") || line.trim_end() == "--- /dev/null" {
+                new_file = true;
+                covered = false;
+            }
+            if let Some(path) = diff_path(line) {
+                covered = !new_file && diff_index.is_some_and(|i| i.covers(path));
+            }
+            if covered {
+                marked = false;
+                out.push(line.to_owned());
+            } else {
+                removed.code_lines += 1;
+                cut(&mut out, &mut marked, CODE_MARKER);
+            }
             continue;
         }
         if in_hunk {
@@ -264,10 +297,23 @@ fn clean_all_code(text: &str) -> (String, Removed) {
                 || line.starts_with(' ')
                 || line.starts_with('\\')
             {
-                removed.code_lines += 1;
+                match diff_index.filter(|_| covered) {
+                    Some(i) if !vendor_holds(i, line.get(1..).unwrap_or("")) => {
+                        marked = false;
+                        let (masked, secrets) = mask_secrets(line);
+                        removed.secrets += secrets;
+                        out.push(masked);
+                    }
+                    Some(_) => {
+                        removed.code_lines += 1;
+                        cut(&mut out, &mut marked, VENDOR_MARKER);
+                    }
+                    None => removed.code_lines += 1,
+                }
                 continue;
             }
             in_hunk = false;
+            covered = false;
         }
         if is_trace_line(t) {
             trace_run += 1;
@@ -283,12 +329,24 @@ fn clean_all_code(text: &str) -> (String, Removed) {
         }
         if yaml[at] || is_code_like(t) || without_line_number(t).is_some_and(is_code_like) {
             removed.code_lines += 1;
-            cut(&mut out, &mut marked);
+            cut(&mut out, &mut marked, CODE_MARKER);
+            continue;
+        }
+        if index.is_some_and(|i| vendor_holds(i, line)) {
+            removed.code_lines += 1;
+            cut(&mut out, &mut marked, VENDOR_MARKER);
             continue;
         }
         marked = false;
         let (masked, secrets) = mask_secrets(line);
         removed.secrets += secrets;
+        // The vendor's quotes first, so they are marked as the vendor's; the
+        // all-code rule then takes any other quote that reads as code.
+        let (masked, vendor_quotes) = match index {
+            Some(i) => clean_inline_vendor(&masked, i),
+            None => (masked, 0),
+        };
+        removed.code_lines += vendor_quotes;
         let (masked, quotes) = clean_inline(&masked);
         removed.code_lines += quotes;
         out.push(masked);
@@ -304,83 +362,55 @@ fn clean_all_code(text: &str) -> (String, Removed) {
     }
 }
 
-fn clean_vendor_lines(text: &str, index: &dyn VendorLines) -> (String, Removed) {
-    let mut removed = Removed::default();
-    let mut out: Vec<String> = Vec::new();
-    let mut in_key = false;
+/// Whether a diff in `text` touches the vendor's code: a removed or
+/// unchanged line of a hunk is one the index holds.
+fn touches_vendor(text: &str, index: &dyn VendorLines) -> bool {
     let mut in_hunk = false;
-    let mut trace_run = 0usize;
-    let mut marked = false;
     for line in text.lines() {
-        let t = line.trim();
-        // Secrets and traces as without an index: they are no one's to share.
-        if in_key {
-            if t.contains("-----END") {
-                in_key = false;
-            }
-            continue;
-        }
-        let lower = t.to_ascii_lowercase();
-        if lower.contains("-----begin") && lower.contains("private key") {
-            removed.secrets += 1;
-            out.push(SECRET_MARKER.to_owned());
-            marked = false;
-            in_key = !lower.contains("-----end");
-            continue;
-        }
         if is_diff_header(line) {
             in_hunk = true;
+        } else if in_hunk && (line.starts_with('-') || line.starts_with(' ')) {
+            if vendor_holds(index, line.get(1..).unwrap_or("")) {
+                return true;
+            }
         } else if in_hunk
-            && !(line.starts_with('+')
-                || line.starts_with('-')
-                || line.starts_with(' ')
-                || line.starts_with('\\'))
+            && !(line.starts_with('+') || line.starts_with('\\') || is_diff_meta(line))
         {
             in_hunk = false;
         }
-        if is_trace_line(t) {
-            trace_run += 1;
-            if trace_run == 4 {
-                out.push(TRACE_MARKER.to_owned());
-            }
-            if trace_run >= 4 {
-                removed.trace_lines += 1;
-                continue;
-            }
-        } else {
-            trace_run = 0;
-        }
-        // Every line is read against the index, not only those that read as
-        // code: a vendor's line in prose, a list or a diff is still theirs.
-        let body = if in_hunk && !is_diff_header(line) {
-            line.get(1..).unwrap_or("")
-        } else {
-            line
-        };
-        if vendor_holds(index, body) {
-            removed.code_lines += 1;
-            if !marked {
-                out.push(VENDOR_MARKER.to_owned());
-                marked = true;
-            }
-            continue;
-        }
-        marked = false;
-        let (masked, secrets) = mask_secrets(line);
-        removed.secrets += secrets;
-        let (masked, quotes) = clean_inline_vendor(&masked, index);
-        removed.code_lines += quotes;
-        out.push(masked);
     }
-    let mut cleaned = out.join("\n");
-    if text.ends_with('\n') && !cleaned.is_empty() {
-        cleaned.push('\n');
+    false
+}
+
+/// A git diff's extended header line, between `diff --git` and the hunk.
+fn is_diff_meta(line: &str) -> bool {
+    [
+        "index ",
+        "new file mode ",
+        "deleted file mode ",
+        "old mode ",
+        "new mode ",
+        "similarity index ",
+        "dissimilarity index ",
+        "rename from ",
+        "rename to ",
+        "copy from ",
+        "copy to ",
+        "Binary files ",
+    ]
+    .iter()
+    .any(|start| line.starts_with(start))
+}
+
+/// The file a diff header names (`diff --git a/x b/y`: `y`; `+++ b/y`;
+/// `--- a/x`), if it names one.
+fn diff_path(line: &str) -> Option<&str> {
+    if let Some(rest) = line.strip_prefix("diff --git ") {
+        return rest.rsplit_once(" b/").map(|(_, b)| b.trim());
     }
-    if removed.any() {
-        (cleaned, removed)
-    } else {
-        (text.to_owned(), removed)
-    }
+    line.strip_prefix("+++ b/")
+        .or_else(|| line.strip_prefix("--- a/"))
+        .map(str::trim)
 }
 
 /// Whether `line` is one of the vendor's lines, as an answer may wrap it: a
@@ -441,7 +471,8 @@ fn clean_inline(line: &str) -> (String, usize) {
     let mut count = 0;
     let out = QUOTE.replace_all(line, |c: &regex::Captures| {
         let inner = c[1].trim();
-        if inner.len() >= 12
+        if inner != VENDOR_MARKER
+            && inner.len() >= 12
             && inner.contains(' ')
             && (is_code_like(inner) || is_assignment(inner) || inner.contains("=>"))
         {
@@ -859,6 +890,7 @@ mod tests {
             code_lines: 3,
             secrets: 1,
             trace_lines: 0,
+            all_code_fallback: false,
         });
         assert!(
             n.starts_with("Glasshouse removed 3 lines of source code, 1 secret from this answer")
@@ -939,12 +971,15 @@ mod tests {
     }
 
     /// A project's index, as the delivery kit's would answer: the vendor's
-    /// lines, whitespace aside.
+    /// lines, whitespace aside, read from `.rs` files only.
     struct Vendor(Vec<&'static str>);
 
     impl VendorLines for Vendor {
         fn holds(&self, line: &str) -> bool {
             self.0.iter().any(|l| l.trim() == line.trim())
+        }
+        fn covers(&self, path: &str) -> bool {
+            path.ends_with(".rs")
         }
     }
 
@@ -956,51 +991,102 @@ mod tests {
         ])
     }
 
+    /// A pull request of the company's own: a change to one of its files,
+    /// with a copied vendor line in it.
+    const COMPANY_DIFF: &str = "diff --git a/src/discount.rs b/src/discount.rs\nindex 1a2b3c4..5d6e7f8 100644\n--- a/src/discount.rs\n+++ b/src/discount.rs\n@@ -1,3 +1,4 @@\n fn our_discount(p: u64) -> u64 {\n+    let licence = verify_signature(&key, &blob)?;\n     p * 9 / 10\n }";
+
+    /// A brand-new file: whose code it is cannot be told from the diff.
+    const NEW_FILE_DIFF: &str = "diff --git a/src/rates.rs b/src/rates.rs\nnew file mode 100644\n--- /dev/null\n+++ b/src/rates.rs\n@@ -0,0 +1,3 @@\n+fn regional_rate(region: &str) -> u64 {\n+    lookup_rate_table(region).unwrap_or(19)\n+}";
+
     #[test]
-    fn with_an_index_the_vendors_lines_go_and_the_companys_own_code_stays() {
-        let text = "The vendor's price rule, then ours:\n```rust\nfn price_with_tax(net: u64) -> u64 {\n    net * 119 / 100\n}\nfn our_discount(p: u64) -> u64 {\n    p * 9 / 10\n}\n```";
-        let (cleaned, removed) = clean_text_with(text, Some(&vendor()));
+    fn with_an_index_a_companys_diff_keeps_its_code_and_the_vendors_lines_go() {
+        let (cleaned, removed) = clean_text_with(COMPANY_DIFF, Some(&vendor()));
         assert_eq!(
             cleaned,
             format!(
-                "The vendor's price rule, then ours:\n```rust\n{VENDOR_MARKER}\n}}\nfn our_discount(p: u64) -> u64 {{\n    p * 9 / 10\n}}\n```"
+                "diff --git a/src/discount.rs b/src/discount.rs\nindex 1a2b3c4..5d6e7f8 100644\n--- a/src/discount.rs\n+++ b/src/discount.rs\n@@ -1,3 +1,4 @@\n fn our_discount(p: u64) -> u64 {{\n{VENDOR_MARKER}\n     p * 9 / 10\n }}"
             )
         );
-        assert_eq!(removed.code_lines, 2);
+        assert_eq!(removed.code_lines, 1, "the vendor's line only");
+        assert!(!removed.all_code_fallback);
     }
 
     #[test]
-    fn with_an_index_a_vendors_line_goes_in_a_diff_a_list_a_numbered_read_and_a_quote() {
-        let index = vendor();
-        for text in [
-            "@@ -1,1 +1,1 @@\n-    net * 119 / 100\n+    net * 120 / 100",
-            "- let licence = verify_signature(&key, &blob)?;",
-            "12: let licence = verify_signature(&key, &blob)?;",
-            "> fn price_with_tax(net: u64) -> u64 {",
-        ] {
-            let (cleaned, removed) = clean_text_with(text, Some(&index));
-            assert!(cleaned.contains(VENDOR_MARKER), "{text} -> {cleaned}");
-            assert!(
-                !cleaned.contains("119") && !cleaned.contains("verify_signature"),
-                "{cleaned}"
-            );
-            assert_eq!(removed.code_lines, 1, "{text}");
-        }
-        let (cleaned, removed) = clean_text_with(
-            "It checks with `let licence = verify_signature(&key, &blob)?;` first.",
-            Some(&index),
+    fn with_an_index_a_brand_new_file_in_a_diff_goes_whole() {
+        let text = format!("{NEW_FILE_DIFF}\n{COMPANY_DIFF}");
+        let (cleaned, _) = clean_text_with(&text, Some(&vendor()));
+        assert!(
+            !cleaned.contains("regional_rate") && !cleaned.contains("lookup_rate_table"),
+            "the new file goes: {cleaned}"
         );
-        assert_eq!(cleaned, format!("It checks with `{VENDOR_MARKER}` first."));
-        assert_eq!(removed.code_lines, 1);
+        assert!(
+            cleaned.contains(" fn our_discount(p: u64) -> u64 {"),
+            "the next file, a changed one, is held to the index again: {cleaned}"
+        );
+        // A plain unified diff, without git's header.
+        let plain = "--- /dev/null\n+++ b/src/rates.rs\n@@ -0,0 +1,3 @@\n+fn regional_rate(region: &str) -> u64 {\n+    lookup_rate_table(region).unwrap_or(19)\n+}";
+        let (cleaned, _) = clean_text_with(plain, Some(&vendor()));
+        assert!(!cleaned.contains("regional_rate"), "{cleaned}");
+    }
+
+    #[test]
+    fn a_diff_that_touches_the_vendors_code_goes_whole_new_lines_and_all() {
+        // A pull request that updates the vendor's code: its new lines are not
+        // in the index yet, and its unchanged lines are.
+        let text = "diff --git a/src/tax.rs b/src/tax.rs\n--- a/src/tax.rs\n+++ b/src/tax.rs\n@@ -1,3 +1,4 @@\n fn price_with_tax(net: u64) -> u64 {\n-    net * 119 / 100\n+    let rate = vendor_rate_for(region);\n+    net * rate / 100\n }";
+        let (cleaned, removed) = clean_text_with(text, Some(&vendor()));
+        assert_eq!(cleaned, CODE_MARKER);
+        assert!(removed.all_code_fallback);
+        let both = format!("{COMPANY_DIFF}\n{text}");
+        let (cleaned, _) = clean_text_with(&both, Some(&vendor()));
+        assert!(
+            !cleaned.contains("our_discount") && !cleaned.contains("vendor_rate_for"),
+            "every diff in the text goes: {cleaned}"
+        );
+    }
+
+    #[test]
+    fn with_an_index_a_document_or_configuration_in_a_diff_still_goes_whole() {
+        let text = format!(
+            "diff --git a/docs/pricing.md b/docs/pricing.md\n--- a/docs/pricing.md\n+++ b/docs/pricing.md\n@@ -1 +1 @@\n-Tax is 19 percent of the net price.\n+Tax is 20 percent of the net price, by region.\ndiff --git a/deploy/values.yaml b/deploy/values.yaml\n--- a/deploy/values.yaml\n+++ b/deploy/values.yaml\n@@ -1 +1 @@\n-  taxRate: 19\n+  taxRate: 20\n{COMPANY_DIFF}"
+        );
+        let (cleaned, _) = clean_text_with(&text, Some(&vendor()));
+        assert!(
+            !cleaned.contains("percent") && !cleaned.contains("taxRate"),
+            "{cleaned}"
+        );
+        assert!(
+            cleaned.contains(" fn our_discount(p: u64) -> u64 {"),
+            "the code file is held to the index: {cleaned}"
+        );
+    }
+
+    #[test]
+    fn with_an_index_outside_a_diff_every_code_line_still_goes_and_the_vendors_lines_too() {
+        let text = "Ours:\n```rust\nfn our_discount(p: u64) -> u64 {\n    p * 9 / 10\n}\n```\n> fn price_with_tax(net: u64) -> u64 {\nIt checks with `let licence = verify_signature(&key, &blob)?;` first.";
+        let (cleaned, removed) = clean_text_with(text, Some(&vendor()));
+        assert!(
+            !cleaned.contains("our_discount"),
+            "a fenced block goes as without an index: {cleaned}"
+        );
+        assert!(
+            !cleaned.contains("price_with_tax") && !cleaned.contains("verify_signature"),
+            "{cleaned}"
+        );
+        assert!(
+            cleaned.contains(&format!("It checks with `{VENDOR_MARKER}` first.")),
+            "{cleaned}"
+        );
+        assert!(removed.code_lines >= 7, "{removed:?}");
     }
 
     #[test]
     fn with_an_index_secrets_and_traces_still_go() {
-        let text = "fn our_setup() {\n    let api_key = \"abcd1234efgh5678\";\n}";
+        let text = "diff --git a/src/setup.rs b/src/setup.rs\n--- a/src/setup.rs\n+++ b/src/setup.rs\n@@ -1,2 +1,3 @@\n fn our_setup() {\n+    let api_key = \"abcd1234efgh5678\";\n }";
         let (cleaned, removed) = clean_text_with(text, Some(&vendor()));
         assert!(!cleaned.contains("abcd1234efgh5678"), "{cleaned}");
-        assert!(cleaned.contains("fn our_setup()"), "{cleaned}");
-        assert_eq!((removed.code_lines, removed.secrets), (0, 1));
+        assert!(cleaned.contains(" fn our_setup() {"), "{cleaned}");
+        assert_eq!(removed.secrets, 1);
         let trace = "at a (/x/a.js:1:1)\nat b (/x/b.js:2:2)\nat c (/x/c.js:3:3)\nat d (/x/d.js:4:4)\nat e (/x/e.js:5:5)";
         let (cleaned, removed) = clean_text_with(trace, Some(&vendor()));
         assert!(cleaned.contains(TRACE_MARKER), "{cleaned}");

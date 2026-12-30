@@ -152,6 +152,10 @@ impl studio_kit_ports::session::VendorLines for ProtectedLines {
     fn holds(&self, line: &str) -> bool {
         ProtectedLines::holds(self, line)
     }
+
+    fn covers(&self, path: &str) -> bool {
+        is_code(path)
+    }
 }
 
 /// A text, masked.

@@ -204,8 +204,11 @@ impl protocol::Gate for KitGate {
     /// whose event is not kept is not given (`answer_audit.rs`). For a tool
     /// that reads only the project it names ([`INDEXED_TOOLS`]), where that
     /// project's protected code can be read (the delivery kit's index,
-    /// `ProjectVendorLines`), only the vendor's lines are taken out and the
-    /// company's own code may leave; else every code line is.
+    /// `ProjectVendorLines`), only the vendor's lines are taken out of a
+    /// diff of a code file the index covers (not a brand-new file), so the
+    /// company's own code may leave, unless a diff in the answer touches the
+    /// vendor's code; else, and for new files, documents, configuration and
+    /// text outside a diff, every code line is.
     async fn answer(
         &self,
         tool: &str,

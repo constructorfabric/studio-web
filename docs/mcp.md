@@ -531,8 +531,14 @@ what went and that the code can be seen in the Glasshouse IDE. For the tools
 that read only the named project's own sources (`pull_request_diff`,
 `pull_request_get`, `pull_request_list`), the check reads the answer against
 the project's protected code, the index build protection masks a build's log
-with: only the vendor's lines are taken out (`[vendor code withheld: …]`), and
-the company's own code may leave. Where that index cannot be read (a source
+with. In a diff of a code file the index covers, other than a brand-new file
+(nothing in a new file shows whose code it is), only the vendor's lines are
+taken out (`[vendor code withheld: …]`), and the company's own code may leave,
+but only when no diff in the answer touches the vendor's code (a removed or
+context line the index holds): a pull request that changes the vendor's code
+brings new vendor lines the index has not synced yet, so all its diffs go
+whole. Diffs of documents and configuration, and text outside a diff, go by
+the rule below, plus any line the index holds. Where that index cannot be read (a source
 never synced, a checkout that cannot be read), and for every other tool, the
 check reads only the answer's text and takes out everything that reads as
 code. Either way it is a net, not a guarantee: code retold in words, or a line

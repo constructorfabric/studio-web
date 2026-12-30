@@ -537,9 +537,14 @@ pub trait VendorCodeImports: Send + Sync {
 /// A project's protected code, line by line, as build protection reads it
 /// (#1306): the vendor's code where the project's checkouts hold the
 /// vendor's revisions, else every code file of the checkouts. Asked only
-/// whether a line is one of them; it never hands a line out.
+/// whether a line is one of them, and whether it reads files at a path; it
+/// never hands a line out.
 pub trait VendorLines: Send + Sync {
     fn holds(&self, line: &str) -> bool;
+    /// Whether the index reads the file at repository path `path` (a code
+    /// file): a line of any other file (a document, configuration) is not
+    /// in it, so its absence says nothing.
+    fn covers(&self, path: &str) -> bool;
 }
 
 /// The protected code of a project, for an exit that answers outside
