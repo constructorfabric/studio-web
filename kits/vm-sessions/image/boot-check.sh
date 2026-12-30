@@ -9,7 +9,7 @@
 # network answering, and user-data whose runcmd prints
 #   STUDIO-BOOTCHECK-IPV4 <address> image=<ok|missing>
 # to the serial console, image= telling whether Docker holds the session image
-# of /opt/studio/image-id (bake.sh loaded it at build time). A disk that does
+# tagged as /opt/studio/image-ref names it (bake.sh loaded it at build time). A disk that does
 # not boot, boots without an IPv4 (as one without /etc/machine-id did:
 # systemd-networkd's DHCPv4 failed) or without the session image, fails here,
 # before it is pushed. The run is on a throwaway overlay: the disk
@@ -53,7 +53,7 @@ runcmd:
   - |
     addr=\$(ip -4 -o addr show scope global | awk '{print \$4}' | head -n 1)
     img=missing
-    systemctl start docker.service && docker image inspect "\$(cat /opt/studio/image-id)" >/dev/null 2>&1 && img=ok
+    systemctl start docker.service && docker image inspect "\$(cat /opt/studio/image-ref)" >/dev/null 2>&1 && img=ok
     echo "$marker \${addr:-none} image=\$img" > /dev/ttyS0
 UD
 seed="$work/seed.img"

@@ -574,13 +574,23 @@ KubeVirt.
    the loaded layers) and a NoCloud seed whose user-data writes a script
    into `/run` and starts it as a transient unit after `cloud-final`. The
    script runs `docker load` from that device, checks `docker image
-   inspect` of `/opt/studio/image-id`, removes any `session.tar`, stops
+   inspect` of the local tag in `/opt/studio/image-ref` and that its layer
+   digests equal `/opt/studio/image-layers`, removes any `session.tar`, stops
    Docker, runs `cloud-init clean --logs`, leaves an empty
    `/etc/machine-id` (as `machine-id.sh`), clears `/var/lib/cloud`, the
    DHCP leases, the journal (relinquished to `/run` first), the logs of
    that boot, the random seed and what cloud-init rendered for the seed
    (netplan, SSH host keys), runs `fstrim -av`, prints `STUDIO-BAKE-DONE`
-   on the serial console and powers off. The seed creates no user, keeps
+   on the serial console and powers off. The guest names the image by a
+   fixed local tag (`cf-studio/session:vm`, the tag the archive is saved
+   with), never by its id: an image's id depends on the engine's image
+   store (the config digest in the classic store, the manifest digest in
+   the containerd one), so the build runner's id is not the guest's. On
+   the first real cloud the guest's `docker image inspect` of the runner's
+   id failed after a successful load, so `boot.sh` loaded the archive again
+   on every restart of `studio.service` and the session never started.
+   The layer digests are the same in either store, so they prove the
+   loaded image is the one the build saved. The seed creates no user, keeps
    the hostname and writes no APT sources, and nothing of it stays on the
    disk: the data sources are still `ConfigDrive` and `NoCloud`, and the
    first boot on a cloud finds no instance and runs cloud-init as a new

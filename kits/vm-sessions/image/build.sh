@@ -8,11 +8,22 @@ umask 077
 out=$(mktemp -d ./session-build.XXXXXXXX)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-docker image save "$SESSION_IMAGE" -o "$work/session.tar"
-docker image inspect --format '{{.Id}}' "$SESSION_IMAGE" > "$work/image-id"
+# The guest finds the image by a fixed local tag, never by its id: an image's
+# id depends on the engine's image store (the config digest in the classic
+# store, the manifest digest in the containerd one), so the runner's id is
+# not the guest's. The archive is saved by that tag, so `docker load` tags
+# it; its layer digests, the same in either store, prove it is this image.
+local_ref=cf-studio/session:vm
+docker image tag "$SESSION_IMAGE" "$local_ref"
+docker image save "$local_ref" -o "$work/session.tar"
+printf '%s\n' "$local_ref" > "$work/image-ref"
+docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$local_ref" > "$work/image-layers"
+[[ -s $work/image-layers ]] || { echo "build.sh: $SESSION_IMAGE has no layers" >&2; exit 4; }
 # Opt-in for CI runners short of disk: the archive is all the build needs.
 # By id with --force: every tag the image has goes, not the digest name alone.
-if [[ ${DROP_SESSION_IMAGE:-} == 1 ]]; then docker image rm --force "$(cat "$work/image-id")" >/dev/null; fi
+if [[ ${DROP_SESSION_IMAGE:-} == 1 ]]; then
+  docker image rm --force "$(docker image inspect --format '{{.Id}}' "$local_ref")" >/dev/null
+fi
 # The cloud disk's root holds about 2.4G, far less than the session image's
 # layers: grow it before anything is installed. bake.sh loads the image into
 # the disk's Docker storage (the OS, ~3.5G, and the loaded layers, ~8-10G for
@@ -30,7 +41,8 @@ virt-customize --format qcow2 -a "$work/root.qcow2" \
   --install docker.io,qemu-guest-agent,nftables,cloud-init,e2fsprogs,python3-cryptography,grub-pc-bin \
   --uninstall openssh-server \
   --mkdir /opt/studio \
-  --upload "$work/image-id:/opt/studio/image-id" \
+  --upload "$work/image-ref:/opt/studio/image-ref" \
+  --upload "$work/image-layers:/opt/studio/image-layers" \
   --upload boot.sh:/opt/studio/boot.sh \
   --upload enroll.py:/opt/studio/enroll.py \
   --upload studio.service:/etc/systemd/system/studio.service \
@@ -58,7 +70,7 @@ rm -f "$work/session.tar"
 # What the first real boot must find: the image loaded, no archive, no
 # instance of cloud-init's, an empty machine id, the data sources unchanged.
 baked=$(guestfish --ro --format=qcow2 -a "$work/root.qcow2" -i <<'GF'
-is-dir /var/lib/docker/image
+exists /opt/studio/image-ref
 exists /opt/studio/session.tar
 exists /var/lib/cloud/instance
 filesize /etc/machine-id

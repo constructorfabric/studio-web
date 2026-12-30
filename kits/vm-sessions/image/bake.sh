@@ -18,7 +18,8 @@
 #     and starts it as a transient unit ordered after cloud-final, so it runs
 #     once cloud-init has written everything it writes for an instance.
 # The script in the guest, in order: `docker load` from the archive's device;
-# `docker image inspect` of /opt/studio/image-id; removes
+# `docker image inspect` of the tag in /opt/studio/image-ref, whose layer
+# digests must equal /opt/studio/image-layers; removes
 # /opt/studio/session.tar (absent: the build never uploads it); stops Docker;
 # `cloud-init clean --logs`; leaves an empty /etc/machine-id, as machine-id.sh
 # does; clears /var/lib/cloud, the DHCP leases, the journal, the logs written
@@ -86,12 +87,14 @@ for _ in {1..30}; do
   sleep 1
 done
 [[ -b $dev ]]
-read -r image < /opt/studio/image-id
+read -r image < /opt/studio/image-ref
 systemctl start docker.service
 say "STUDIO-BAKE loading $image from $dev"
 start=$SECONDS
 docker load -i "$dev"
-docker image inspect "$image" > /dev/null
+docker image inspect "$image" > /dev/null || { say "STUDIO-BAKE the archive loaded, but Docker has no $image: $(docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}}' | tr '\n' ' ')"; false; }
+loaded=$(docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$image")
+[[ $loaded == "$(< /opt/studio/image-layers)" ]] || { say "STUDIO-BAKE $image loaded with other layers than the build saved"; false; }
 say "STUDIO-BAKE loaded in $((SECONDS - start))s: $(docker image inspect --format '{{.Size}}' "$image") bytes"
 rm -f /opt/studio/session.tar
 systemctl stop docker.service docker.socket containerd.service
