@@ -2040,7 +2040,7 @@ jobs:
       matrix:
         edition: ${{ fromJSON(github.event_name == 'push' && '["glasshouse"]' || (github.event.inputs.session_vm_images == 'studio,glasshouse' && '["studio","glasshouse"]' || format('["{0}"]', github.event.inputs.session_vm_images))) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     permissions:
       contents: read
       packages: write
@@ -2072,10 +2072,15 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       # The session image and the build's work files take more than a hosted
       # runner leaves free; the preinstalled toolchains are not needed here.
+      # At the peak (the bake) the runner holds the session image's archive
+      # (~8G; the pulled image itself is dropped once saved:
+      # DROP_SESSION_IMAGE), the guest disk with the loaded layers (~13G) and
+      # then its compressed copy and containerDisk (~4G each).
       - name: Free disk space, enable KVM, install libguestfs
         run: |
           set -euo pipefail
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/.ghcup /usr/share/swift
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -2141,34 +2146,46 @@ jobs:
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro aquasec/trivy:0.77.0 image \
             --image-src docker --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
             "$SESSION_IMAGE"
-      - name: Build the guest disk and its containerDisk
+      # build.sh customises the disk, then bakes the session image into its
+      # Docker storage (bake.sh: one UEFI boot under KVM that runs
+      # `docker load`, cleans every trace of that boot and powers off), then
+      # compresses it and wraps it as a containerDisk. The step summary gets
+      # the sizes: the archive, the disk without and with the loaded image.
+      - name: Build the guest disk, bake the session image into it, wrap it as a containerDisk
         working-directory: kits/vm-sessions/image
+        env:
+          DROP_SESSION_IMAGE: '1'
         run: |
           set -euo pipefail
+          echo "### Guest disk sizes (${{ matrix.edition }})" >> "$GITHUB_STEP_SUMMARY"
           bash build.sh
           out=$(ls -d session-build.*)
           echo "VM_OUT=$PWD/$out" >> "$GITHUB_ENV"
+          df -h /
       # The disk boots and takes an address: QEMU starts it under BIOS
       # (SeaBIOS, a cloud's default) and under UEFI (OVMF on q35, what the
       # Glance image's hw_firmware_type/hw_machine_type ask for), with KVM
       # and a NoCloud seed asking for DHCPv4, and waits for the guest to
-      # print its IPv4 on the serial console. A disk that fails under either
-      # fails the job before anything is pushed: an OpenStack server of it
-      # would go ACTIVE with an empty console, or with no IPv4.
-      - name: Boot the guest disk under BIOS and UEFI to a DHCP address
+      # print its IPv4, and whether Docker holds the session image, on the
+      # serial console. A disk that fails under either fails the job before
+      # anything is pushed: an OpenStack server of it would go ACTIVE with an
+      # empty console, with no IPv4, or with no session image to start.
+      - name: Boot the guest disk under BIOS and UEFI to a DHCP address and the session image
         working-directory: kits/vm-sessions/image
         run: bash boot-check.sh "$VM_OUT/session.qcow2" bios uefi
       # The guest's root filesystem, read out of the disk and scanned with
       # the gate the session image's findings are held to: no fixable
       # CRITICAL. A finding fails the job before anything is pushed. The
-      # session image's tar inside is left out: that image is scanned as
-      # itself, in the step above.
+      # session image's layers in the guest's Docker storage are left out:
+      # that image is scanned as itself, in the step above (and the layers
+      # would double the extraction's disk and the scan's time).
       - name: Scan the guest's root filesystem
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/guest-root"
           mkdir -p "$root"
-          sudo virt-tar-out -a "$VM_OUT/session.qcow2" / - | sudo tar -x -C "$root" --exclude='./opt/studio/session.tar'
+          sudo virt-tar-out -a "$VM_OUT/session.qcow2" / - \
+            | sudo tar -x -C "$root" --exclude='./var/lib/docker/overlay2' --exclude='./var/lib/containerd'
           docker run --rm -v "$root:/scan:ro" aquasec/trivy:0.77.0 rootfs \
             --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress /scan
           sudo rm -rf "$root"
