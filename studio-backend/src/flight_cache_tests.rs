@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use super::FlightCache;
 
-#[tokio::test]
+/// On tokio's paused clock: the read's 50 ms pass only once every caller is
+/// parked on it, so all eight have arrived by then however loaded the runner.
+#[tokio::test(start_paused = true)]
 async fn concurrent_reads_of_one_key_share_one_read() {
     let cache = Arc::new(FlightCache::<u32, String>::new(Duration::from_secs(10)));
     let reads = Arc::new(AtomicUsize::new(0));
@@ -108,20 +110,26 @@ async fn a_forgotten_key_is_read_again_and_others_stay() {
 #[tokio::test]
 async fn a_key_forgotten_while_read_is_read_again_after() {
     let cache = Arc::new(FlightCache::<u32, u32>::new(Duration::from_secs(10)));
+    // The read says when it has started and finishes when it is told to: the
+    // write below lands while it is in flight, by construction.
+    let (started_tx, started) = tokio::sync::oneshot::channel::<()>();
+    let (finish, finish_rx) = tokio::sync::oneshot::channel::<()>();
     let first = {
         let cache = Arc::clone(&cache);
         tokio::spawn(async move {
             cache
-                .get_or_read(1, || async {
-                    tokio::time::sleep(Duration::from_millis(50)).await;
+                .get_or_read(1, || async move {
+                    let _ = started_tx.send(());
+                    let _ = finish_rx.await;
                     Ok::<_, ()>(1)
                 })
                 .await
         })
     };
     // A write lands while the first read is still in flight.
-    tokio::time::sleep(Duration::from_millis(10)).await;
+    started.await.expect("the read starts");
     cache.forget(|key| *key == 1);
+    finish.send(()).expect("the read waits");
     assert_eq!(*first.await.unwrap().unwrap(), 1);
     let after = cache
         .get_or_read(1, || async { Ok::<_, ()>(2) })

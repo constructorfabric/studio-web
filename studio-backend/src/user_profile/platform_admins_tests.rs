@@ -295,7 +295,9 @@ async fn a_merged_persons_id_makes_the_person_it_was_merged_into_one() {
 
 /// A realm user who never opened Studio is provisioned only once the grant's
 /// attempt is kept.
-#[tokio::test]
+// On tokio's paused clock: the guaranteed audit retries against its 2 s
+// deadline (`studio_kit_ports::audit`), which then takes no real time.
+#[tokio::test(start_paused = true)]
 async fn nobody_is_provisioned_before_the_guaranteed_audit_keeps_the_grant() {
     const FRESH: &str = "00000000-0000-0000-0000-0000000000f0";
     let records = records();
@@ -453,7 +455,9 @@ async fn a_revoke_is_done_when_only_its_grant_record_stays_behind() {
 
 /// ADR-0092 D2: where the edition guarantees the audit, a change whose attempt
 /// is not kept is refused and changes nothing.
-#[tokio::test]
+// On tokio's paused clock: the guaranteed audit retries against its 2 s
+// deadline (`studio_kit_ports::audit`), which then takes no real time.
+#[tokio::test(start_paused = true)]
 async fn a_grant_or_revoke_the_guaranteed_audit_cannot_keep_changes_nothing() {
     let records = records();
     let open = admins(&records, Audit::fixed(Arc::new(All::default())));

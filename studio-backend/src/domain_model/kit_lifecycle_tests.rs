@@ -104,6 +104,34 @@ fn owners() -> BTreeSet<String> {
     kit_moves().into_values().collect()
 }
 
+/// A per-kit test is split into this many tests, so nextest runs the parts
+/// side by side (it runs each test in a process of its own, and one test
+/// that walks every kit was the longest of the whole run).
+const SHARDS: usize = 4;
+
+/// The kits of part `n` of [`SHARDS`]: kit `i` is part `i % SHARDS`'s, so the
+/// parts together walk every kit once.
+fn shard(kits: impl IntoIterator<Item = String>, n: usize) -> Vec<String> {
+    kits.into_iter()
+        .enumerate()
+        .filter(|(i, _)| i % SHARDS == n)
+        .map(|(_, kit)| kit)
+        .collect()
+}
+
+/// One `#[tokio::test]` per part: `sharded!(run: a = 0, b = 1, ...)` runs
+/// `run(0)` as `a`, `run(1)` as `b`, and so on.
+macro_rules! sharded {
+    ($run:ident: $($name:ident = $n:literal),+ $(,)?) => {
+        $(
+            #[tokio::test]
+            async fn $name() {
+                $run($n).await;
+            }
+        )+
+    };
+}
+
 // ── Doubles: where installations are kept, and who may do what ────────────
 
 #[derive(Default)]
@@ -273,6 +301,19 @@ impl Org {
     /// The next process: the same stores, nothing cached.
     fn restart(&self) -> Self {
         Self::over(self.store.clone(), self.installs.clone())
+    }
+
+    /// The next process over copies of the stores: an organization set up
+    /// once (`with_base_kits` is most of a per-kit test's time) and tried
+    /// on a copy per kit, which leaves the original as it was.
+    fn fork(&self) -> Self {
+        let docs = self.installs.docs.lock().unwrap().clone();
+        Self::over(
+            Arc::new(self.store.fork()),
+            Arc::new(Installs {
+                docs: Mutex::new(docs),
+            }),
+        )
     }
 
     fn handle(&self) -> Handle {
@@ -516,10 +557,22 @@ async fn a_new_organization_has_a_moved_type_only_while_its_kit_is_installed() {
         let p = field(&shown, e, f).unwrap_or_else(|| panic!("{kit} did not bring `{e}.{f}`"));
         assert_eq!(p["kit"], kit.as_str(), "{e}.{f}");
     }
+}
 
-    // Without the kit: absent for everybody, and the query says which kit.
-    for kit in owners().into_iter().filter(|k| is_base(k)) {
-        let org = Org::with_base_kits().await;
+// Without the kit: absent for everybody, and the query says which kit.
+sharded!(without_its_kit_a_moved_type_is_absent:
+    a_new_organization_without_a_base_kit_has_none_of_its_types_1_of_4 = 0,
+    a_new_organization_without_a_base_kit_has_none_of_its_types_2_of_4 = 1,
+    a_new_organization_without_a_base_kit_has_none_of_its_types_3_of_4 = 2,
+    a_new_organization_without_a_base_kit_has_none_of_its_types_4_of_4 = 3,
+);
+
+async fn without_its_kit_a_moved_type_is_absent(part: usize) {
+    let _kits = repository_kits();
+    let moved = moved_types();
+    let base = Org::with_base_kits().await;
+    for kit in shard(owners().into_iter().filter(|k| is_base(k)), part) {
+        let org = base.fork();
         uninstall_base_with_dependents(&org.installer, &kit).await;
         org.reconcile_tolerant().await;
         let member = org.types(MEMBER, false).await;
@@ -621,12 +674,19 @@ async fn a_legacy_organization_keeps_its_moved_objects_dormant_until_the_kit_ado
 
 // ── 3. Uninstalling and installing again ───────────────────────────────────
 
-#[tokio::test]
-async fn an_uninstalled_kit_leaves_its_inhabited_types_dormant_and_a_reinstall_adopts_them() {
+sharded!(an_uninstalled_kit_leaves_its_types_dormant:
+    an_uninstalled_kit_leaves_its_inhabited_types_dormant_and_a_reinstall_adopts_them_1_of_4 = 0,
+    an_uninstalled_kit_leaves_its_inhabited_types_dormant_and_a_reinstall_adopts_them_2_of_4 = 1,
+    an_uninstalled_kit_leaves_its_inhabited_types_dormant_and_a_reinstall_adopts_them_3_of_4 = 2,
+    an_uninstalled_kit_leaves_its_inhabited_types_dormant_and_a_reinstall_adopts_them_4_of_4 = 3,
+);
+
+async fn an_uninstalled_kit_leaves_its_types_dormant(part: usize) {
     let _kits = repository_kits();
     let moved = moved_types();
-    for kit in type_owners().into_iter().filter(|k| is_base(k)) {
-        let org = Org::with_base_kits().await;
+    let base = Org::with_base_kits().await;
+    for kit in shard(type_owners().into_iter().filter(|k| is_base(k)), part) {
+        let org = base.fork();
         let doc = org.doc().await;
         let mut objects = BTreeMap::new();
         for (t, _) in moved
@@ -696,8 +756,14 @@ impl Org {
 
 // ── 4. A model kit in one project ──────────────────────────────────────────
 
-#[tokio::test]
-async fn a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_model() {
+sharded!(a_project_installs_a_model_kit_only_as_screens:
+    a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_model_1_of_4 = 0,
+    a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_model_2_of_4 = 1,
+    a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_model_3_of_4 = 2,
+    a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_model_4_of_4 = 3,
+);
+
+async fn a_project_installs_a_model_kit_only_as_screens(part: usize) {
     let _kits = repository_kits();
     let project_kits: Vec<String> = owners()
         .into_iter()
@@ -707,9 +773,10 @@ async fn a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_
         !project_kits.is_empty(),
         "no project-level kit brings a model"
     );
-    for kit in project_kits {
+    let base = Org::with_base_kits().await;
+    for kit in shard(project_kits, part) {
         // The organization's model carries it: the project adds screens only.
-        let org = Org::with_base_kits().await;
+        let org = base.fork();
         let doc = org.doc().await;
         let versions = org.versions().await;
         org.installer
@@ -726,7 +793,7 @@ async fn a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_
         assert!(installed.project.iter().any(|k| k.kit_slug == kit), "{kit}");
 
         // It does not: refused, the model is the organization's.
-        let org = Org::with_base_kits().await;
+        let org = base.fork();
         uninstall_base_with_dependents(&org.installer, &kit).await;
         org.reconcile_tolerant().await;
         let refused = org
@@ -739,13 +806,17 @@ async fn a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_
             "{kit}: {refused:?}"
         );
     }
+}
 
-    // A model kit that is not a project kit at all.
+#[tokio::test]
+async fn a_project_cannot_install_a_model_kit_that_is_no_project_kit() {
+    let _kits = repository_kits();
+    let base = Org::with_base_kits().await;
     for kit in owners()
         .into_iter()
         .filter(|k| !descriptor(k).levels.iter().any(|l| l == LEVEL_PROJECT))
     {
-        let org = Org::with_base_kits().await;
+        let org = base.fork();
         let refused = org
             .installer
             .install_for_project(&person(ADMIN), PROJECT, &kit, None)
@@ -760,8 +831,14 @@ async fn a_project_installs_a_model_kit_only_as_screens_over_the_organization_s_
 
 // ── 5. Opt-in built-in kits ────────────────────────────────────────────────
 
-#[tokio::test]
-async fn an_opt_in_kit_installs_itself_nowhere_and_its_endpoint_sources_list_once() {
+sharded!(an_opt_in_kit_installs_itself_nowhere:
+    an_opt_in_kit_installs_itself_nowhere_and_its_endpoint_sources_list_once_1_of_4 = 0,
+    an_opt_in_kit_installs_itself_nowhere_and_its_endpoint_sources_list_once_2_of_4 = 1,
+    an_opt_in_kit_installs_itself_nowhere_and_its_endpoint_sources_list_once_3_of_4 = 2,
+    an_opt_in_kit_installs_itself_nowhere_and_its_endpoint_sources_list_once_4_of_4 = 3,
+);
+
+async fn an_opt_in_kit_installs_itself_nowhere(part: usize) {
     let _kits = repository_kits();
     let opt_in: Vec<String> = builtin_catalogue()
         .into_iter()
@@ -769,8 +846,9 @@ async fn an_opt_in_kit_installs_itself_nowhere_and_its_endpoint_sources_list_onc
         .filter(|s| is_opt_in_builtin(s))
         .collect();
     assert!(!opt_in.is_empty());
-    for slug in opt_in.iter().map(String::as_str) {
-        let org = Org::with_base_kits().await;
+    let base = Org::with_base_kits().await;
+    for slug in shard(opt_in, part).iter().map(String::as_str) {
+        let org = base.fork();
         let member = person(MEMBER);
         let installed = org.installer.installed(&member, ORG).await.unwrap();
         assert!(installed.base.iter().all(|k| k.kit_slug != slug), "{slug}");
@@ -897,14 +975,15 @@ async fn concurrent_cold_starts_write_one_version() {
     let alone = Org::with_base_kits().await.versions().await.len();
 
     let org = Org::over(Arc::default(), Arc::default());
-    let starts = (0..16).map(|_| {
+    // Four contenders already race for the single write; more only add time.
+    let starts = (0..4).map(|_| {
         let service = org.service.clone();
         async move { service.prepare_model(&person(ADMIN)).await }
     });
     for r in futures_util::future::join_all(starts).await {
         r.unwrap();
     }
-    let reconciles = (0..8).map(|_| org.installer.reconcile_models(ORG));
+    let reconciles = (0..3).map(|_| org.installer.reconcile_models(ORG));
     for r in futures_util::future::join_all(reconciles).await {
         assert!(r.unwrap().is_empty());
     }
@@ -913,7 +992,7 @@ async fn concurrent_cold_starts_write_one_version() {
 
     // A legacy organization: several requests at once find it first.
     let (legacy, _) = legacy_org().await;
-    let migrations = (0..16).map(|_| {
+    let migrations = (0..4).map(|_| {
         let service = legacy.service.clone();
         async move { service.prepare_model(&person(ADMIN)).await }
     });

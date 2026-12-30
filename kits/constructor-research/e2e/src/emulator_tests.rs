@@ -813,8 +813,20 @@ async fn the_images_of_a_build_that_stopped_following_them_deploy_once_built_on_
     assert_ne!(api.image(&id).await.unwrap().build_status, "done");
     let builds = uploads_and_builds(&emu).1;
 
-    tokio::time::sleep(Duration::from_millis(800)).await;
-    assert_eq!(api.image(&id).await.unwrap().build_status, "done");
+    // Research goes on building it: wait for that, with a deadline, rather
+    // than a fixed sleep that a loaded runner can outlast.
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let status = api.image(&id).await.unwrap().build_status;
+        if status == "done" {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the image is still {status:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let small = smallest(&api.hardware(&p).await.unwrap()).unwrap().clone();
     let app = api
         .put_application(

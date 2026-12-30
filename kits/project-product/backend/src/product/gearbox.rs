@@ -6882,14 +6882,18 @@ mod tests {
         git(&["init", "-q"]);
         git(&["add", "."]);
         git(&["commit", "-q", "-m", "gears"]);
-        // An engine that takes its time, and counts its runs.
+        // An engine that counts its runs and answers only once the test lets
+        // it (the file `release`): the first read is cut off while it runs,
+        // by construction rather than by a sleep outlasting a timeout.
         let runs = scratch.join("runs");
+        let release = scratch.join("release");
         let bin = scratch.join("gearbox");
         std::fs::write(
             &bin,
             format!(
-                "#!/bin/sh\necho run >> '{}'\nsleep 1\necho '{{\"gears\":{{}}}}'\n",
-                runs.display()
+                "#!/bin/sh\necho run >> '{}'\nwhile [ ! -e '{}' ]; do sleep 0.02; done\necho '{{\"gears\":{{}}}}'\n",
+                runs.display(),
+                release.display()
             ),
         )
         .unwrap();
@@ -6904,10 +6908,12 @@ mod tests {
         });
 
         let cut_off =
-            tokio::time::timeout(Duration::from_millis(300), gearbox.catalogue_json(None)).await;
+            tokio::time::timeout(Duration::from_millis(50), gearbox.catalogue_json(None)).await;
         assert!(cut_off.is_err(), "the first read outlasts its request");
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        let next = tokio::time::timeout(Duration::from_millis(500), gearbox.catalogue_json(None))
+        std::fs::write(&release, "").unwrap();
+        // The cut-off read goes on and stores the catalogue; the next request
+        // reads that (or waits for it), and never runs the engine again.
+        let next = tokio::time::timeout(Duration::from_secs(10), gearbox.catalogue_json(None))
             .await
             .expect("the next request reads what the cut-off read stored");
         let ran = std::fs::read_to_string(&runs).unwrap_or_default();

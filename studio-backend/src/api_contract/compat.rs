@@ -998,10 +998,14 @@ mod tests {
 
     /// The gate: nothing Studio already published was taken away unrecorded,
     /// and everything it publishes now is in the accepted file.
+    ///
+    /// The canary first, on the same scan (nextest runs every test in a
+    /// process of its own, so a second test would scan the source again).
     #[test]
     fn the_published_contracts_stay_backward_compatible() {
         let root = crate_root();
         let current = facts(&root).unwrap_or_else(|e| panic!("{e}"));
+        the_facts_reach_into_dtos_and_the_catalogue(&current);
         let recorded = read_breaks(&root).unwrap_or_else(|e| panic!("{e}"));
         let Some(accepted) = read_accepted(&root).unwrap_or_else(|e| panic!("{e}")) else {
             panic!(
@@ -1023,10 +1027,8 @@ mod tests {
     }
 
     /// The canary: if the scan stopped seeing DTO fields or the catalogue,
-    /// every check above would pass on an empty set.
-    #[test]
-    fn the_facts_reach_into_dtos_and_the_catalogue() {
-        let facts = facts(&crate_root()).unwrap_or_else(|e| panic!("{e}"));
+    /// every check of the gate would pass on an empty set.
+    fn the_facts_reach_into_dtos_and_the_catalogue(facts: &BTreeSet<Fact>) {
         let lines: BTreeSet<String> = facts.iter().map(Fact::line).collect();
         for expected in [
             "route\tGET /studio-events/v1/stream",

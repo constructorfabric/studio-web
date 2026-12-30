@@ -319,14 +319,20 @@ impl GitHostDriver for OneIssue {
 
 /// A database of the test's own, migrated: every test here uses the same
 /// tenants, and the index keys its rows (and its fill) by tenant alone.
-async fn db(name: &str) -> Db {
-    let dsn = crate::test_pg::fresh_database(name).await;
+async fn db() -> Db {
+    // Every test's own copy of one migrated template.
+    let dsn = crate::test_pg::migrated_database("artifact_org", |dsn| async move {
+        let conn = connect_db(&dsn, ConnectOpts::default())
+            .await
+            .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
+        run_migrations_for_testing(&conn, Migrator::migrations())
+            .await
+            .expect("run migrations");
+    })
+    .await;
     let conn = connect_db(&dsn, ConnectOpts::default())
         .await
         .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
-    run_migrations_for_testing(&conn, Migrator::migrations())
-        .await
-        .expect("run migrations");
     DBProvider::<anyhow::Error>::new(conn).db()
 }
 
@@ -403,7 +409,7 @@ async fn sync_as(svc: &IngestService, ctx: &SecurityContext) -> anyhow::Result<(
 
 #[tokio::test]
 async fn a_platform_administrators_sync_of_an_organizations_project_lands_in_the_organization() {
-    let db = db("artifact_org_admin_sync").await;
+    let db = db().await;
     let (svc, graph) = service(&db).await;
 
     sync_as(&svc, &admin()).await.expect("the sync runs");
@@ -452,7 +458,7 @@ async fn a_platform_administrators_sync_of_an_organizations_project_lands_in_the
 
 #[tokio::test]
 async fn a_caller_who_does_not_reach_the_project_neither_syncs_nor_reads_it() {
-    let db = db("artifact_org_stranger").await;
+    let db = db().await;
     let (svc, graph) = service(&db).await;
     sync_as(&svc, &admin()).await.expect("the sync runs");
 
@@ -470,7 +476,7 @@ async fn a_caller_who_does_not_reach_the_project_neither_syncs_nor_reads_it() {
 
 #[tokio::test]
 async fn a_run_for_an_organizations_project_is_filed_under_the_organization() {
-    let db = db("artifact_org_run_tenant").await;
+    let db = db().await;
     let (svc, _) = service(&db).await;
     let project = PROJECT.to_string();
     let workspace = WS.to_string();
@@ -515,7 +521,7 @@ async fn a_run_for_an_organizations_project_is_filed_under_the_organization() {
 /// root: the sync still writes where the project lives.
 #[tokio::test]
 async fn a_run_left_in_the_root_still_writes_in_the_organization() {
-    let db = db("artifact_org_root_run").await;
+    let db = db().await;
     let (svc, graph) = service(&db).await;
     let worker = SecurityContext::builder()
         .subject_id(Uuid::from_u128(0x7a5c))
@@ -532,7 +538,7 @@ async fn a_run_left_in_the_root_still_writes_in_the_organization() {
 /// Pruning a detached source forgets it where the sync wrote it.
 #[tokio::test]
 async fn detaching_as_the_administrator_forgets_in_the_organization() {
-    let db = db("artifact_org_detach").await;
+    let db = db().await;
     let (svc, graph) = service(&db).await;
     sync_as(&svc, &admin()).await.expect("the sync runs");
 
