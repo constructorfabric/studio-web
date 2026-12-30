@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { OpenPullRequest } from '@constructor-studio/mfe-shared';
 import { pullQueues } from './pullQueues';

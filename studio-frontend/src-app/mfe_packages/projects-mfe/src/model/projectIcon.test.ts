@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROJECT_ICON, PROJECT_COLORS, PROJECT_GLYPHS, projectIcon } from './projectIcon';
 

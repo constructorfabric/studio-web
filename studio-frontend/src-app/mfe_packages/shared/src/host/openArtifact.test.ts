@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import type { ChildMfeBridge } from '@gears-frontx/react';
 import { STUDIO_ACTION_ARTIFACT_OPEN } from './hostActions';

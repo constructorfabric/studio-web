@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/domain-layers.test.ts at 00828880); only the import paths changed.
 // The map shows the product's entities by layer, as a diagram that is read:
 // these pin what is left out, which layer a thing lands in, the verbs on a

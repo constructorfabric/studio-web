@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { CatalogPage, InstalledKit, InstalledKits } from '../api/ProjectSettingsApiService';
 import { projectKitRows } from './projectKits';

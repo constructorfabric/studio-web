@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { GitSpaceRequestDto, GitSpaceStatusDto } from '@constructor-studio/mfe-shared';
 import { gitSpaceView, mayAsk, stillMoving } from './gitSpace';

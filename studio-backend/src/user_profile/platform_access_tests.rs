@@ -97,7 +97,9 @@ async fn a_change_is_written_ahead_and_its_outcome_refers_to_it() {
 
 /// ADR-0092 D2: under the guarantee a change whose attempt is not kept is
 /// refused and changes nothing; without it the change goes on.
-#[tokio::test]
+// On tokio's paused clock: the guaranteed audit retries against its 2 s
+// deadline (`studio_kit_ports::audit`), which then takes no real time.
+#[tokio::test(start_paused = true)]
 async fn a_change_the_guaranteed_audit_cannot_keep_is_refused() {
     let store = Arc::new(MemoryStore::default());
     let someone = person(7);

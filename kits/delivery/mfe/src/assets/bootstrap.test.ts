@@ -1,3 +1,4 @@
+// @vitest-environment node
 /// <reference types="node" />
 /**
  * "Connect a cluster" shows the manifest a cluster's administrator applies

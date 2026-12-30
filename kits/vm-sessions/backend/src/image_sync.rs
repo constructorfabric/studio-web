@@ -34,6 +34,13 @@
 //!   5. prunes this repository's images of releases older than the previous
 //!      two that no server boots from and no setting names.
 //!
+//! The image a launch boots ([`effective_image`]) never waits on a sync: the
+//! settings keep the last image that synced and verified
+//! (`last_good_image`), which launches boot while this release's is still
+//! syncing, unpublished or failed, and the readiness check then warns
+//! instead of failing. An administrator may instead choose the image
+//! (`image_mode: pinned`, [`choice`]); pruning keeps both.
+//!
 //! The job runs in the background, one at a time per backend (the backend
 //! runs one replica while sessions are on), with progress, three attempts
 //! and cancellation. It starts when the driver is configured with cloud
@@ -68,7 +75,7 @@ use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
 use crate::readiness::{Check, Context, Probe, Registration};
-use crate::settings::{Provider, Settings};
+use crate::settings::{GuestImage, ImageMode, Provider, Settings};
 
 /// The containerDisk to publish, whole (`<registry>/<path>/cf-studio-session-vm…:<tag>`
 /// or `…@sha256:<digest>`): the chart's `backend.vmSessions.guestImage`.
@@ -360,7 +367,27 @@ fn permanent(message: impl Into<String>) -> anyhow::Error {
 }
 
 fn is_permanent(error: &anyhow::Error) -> bool {
-    error.chain().any(|c| c.is::<Permanent>())
+    error
+        .chain()
+        .any(|c| c.is::<Permanent>() || c.is::<NotPublished>())
+}
+
+/// The registry has no image under the reference: this release's guest
+/// image was never published (or is gone). Permanent, and the readiness
+/// check words it as such.
+#[derive(Debug)]
+struct NotPublished(String);
+
+impl std::fmt::Display for NotPublished {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotPublished {}
+
+fn is_not_published(error: &anyhow::Error) -> bool {
+    error.chain().any(|c| c.is::<NotPublished>())
 }
 
 // ---------------------------------------------------------------- registry
@@ -454,11 +481,11 @@ impl Registry {
             match reply.status() {
                 s if s.is_success() => return Ok(reply),
                 StatusCode::NOT_FOUND => {
-                    return Err(permanent(format!(
+                    return Err(anyhow::Error::new(NotPublished(format!(
                         "the registry has no {}/{path}: this release's guest image is not \
                          published (the delivery workflow's session_vm_images)",
                         self.repository
-                    )));
+                    ))));
                 }
                 s => bail!("the image registry answered HTTP {s} for {path}"),
             }
@@ -1358,6 +1385,65 @@ fn cloud_key(cloud: &CloudSettings) -> String {
     )
 }
 
+/// Whether a recorded image's cloud is `key`'s: the same identity URL, and
+/// the same project where both name one (the project is derived after the
+/// first sign-in). A record without a cloud is taken as this one's.
+fn same_cloud(recorded: Option<&str>, key: &str) -> bool {
+    let Some(recorded) = recorded else {
+        return true;
+    };
+    let (url_a, project_a) = recorded.split_once('#').unwrap_or((recorded, ""));
+    let (url_b, project_b) = key.split_once('#').unwrap_or((key, ""));
+    url_a == url_b && (project_a.is_empty() || project_b.is_empty() || project_a == project_b)
+}
+
+/// The last good image the settings keep, where it is this cloud's.
+fn last_good(settings: &Settings, key: &str) -> Option<GuestImage> {
+    settings
+        .last_good_image
+        .clone()
+        .filter(|g| same_cloud(g.cloud.as_deref(), key))
+}
+
+/// A Glance image as a [`GuestImage`] with `sha512`, its release read from
+/// its `cf_studio_*` properties.
+fn guest_image(id: Uuid, sha512: &str, info: &Value, key: &str) -> GuestImage {
+    let text = |k: &str| {
+        info[k]
+            .as_str()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    GuestImage {
+        image: id,
+        sha512: sha512.to_owned(),
+        artifact: text("cf_studio_artifact"),
+        revision: text("cf_studio_revision"),
+        cloud: Some(key.to_owned()),
+    }
+}
+
+/// Active in Glance with `sha512` as Glance's own hash.
+fn verified(info: &Value, sha512: &str) -> bool {
+    info["status"] == "active" && hash_matches(info, sha512)
+}
+
+/// A release reference's name for a person: its tag (`sha-<commit>`), else
+/// its digest.
+fn release_label(reference: &Reference) -> String {
+    reference
+        .tag
+        .clone()
+        .or_else(|| {
+            reference
+                .digest
+                .as_deref()
+                .map(|d| d.chars().take(19).collect())
+        })
+        .unwrap_or_else(|| reference.repo())
+}
+
 // ---------------------------------------------------------------- sync
 
 /// What one sync did.
@@ -1388,7 +1474,21 @@ pub struct Pinned {
     pub image: Uuid,
     pub sha512: String,
     pub artifact: String,
+    /// The release's commit (`cf_studio_revision`), where known.
+    pub revision: Option<String>,
     cloud: String,
+}
+
+impl Pinned {
+    fn guest(&self) -> GuestImage {
+        GuestImage {
+            image: self.image,
+            sha512: self.sha512.clone(),
+            artifact: Some(self.artifact.clone()).filter(|a| !a.is_empty()),
+            revision: self.revision.clone(),
+            cloud: Some(self.cloud.clone()),
+        }
+    }
 }
 
 /// The sync, once, in the foreground: for a caller that wants the answer
@@ -1745,9 +1845,12 @@ pub fn installation() -> &'static Arc<ImageSync> {
     ONE.get_or_init(|| Arc::new(ImageSync::new(env_from_process)))
 }
 
-/// The image and SHA-512 a launch boots: the administrator's own image,
-/// else the one this backend synced for the same cloud (also where the
-/// settings record a Studio guest image, possibly of an earlier release).
+/// The image and SHA-512 a launch boots (§9.3). With `image_mode: pinned`,
+/// the chosen image, always. Following the release: the administrator's own
+/// image, else the one this backend synced for the same cloud (also where
+/// the settings record a Studio guest image, possibly of an earlier
+/// release), else the last good image the settings keep, so a release whose
+/// image is still syncing, unpublished or failed boots the previous one.
 /// `None`: no image yet.
 pub fn effective_image(settings: &Settings) -> Option<(Uuid, String)> {
     installation().effective(settings)
@@ -1761,6 +1864,16 @@ fn studio_image(info: &Value, repo: &str) -> bool {
         .as_str()
         .and_then(|a| a.split_once('@'))
         .is_some_and(|(r, _)| r == repo)
+}
+
+/// The images settings keep out of pruning beside what launches boot: the
+/// chosen one and the last good one.
+fn kept_images(settings: &Settings) -> Vec<Uuid> {
+    [&settings.pinned_image, &settings.last_good_image]
+        .into_iter()
+        .flatten()
+        .map(|g| g.image)
+        .collect()
 }
 
 fn now() -> u64 {
@@ -1795,12 +1908,13 @@ impl ImageSync {
     }
 
     /// Record the pin in the stored settings (`provider.image` and
-    /// `provider.sha512`, as the readiness check records them), so a backend
-    /// restart (every deploy) finds the image instead of syncing from
-    /// nothing; the artifact stays on the Glance image (`cf_studio_artifact`).
-    /// Only where the stored settings are for this cloud and leave the image
-    /// to Studio (none set, or a Studio guest image), and only while they
-    /// are what was read: an administrator's save in between wins.
+    /// `provider.sha512`, as the readiness check records them, and
+    /// `last_good_image` with its release), so a backend restart (every
+    /// deploy) finds the image instead of syncing from nothing, and launches
+    /// keep booting it while a later release's image is not there yet. Only
+    /// where the stored settings are for this cloud and leave the image to
+    /// Studio (none set, or a Studio guest image), and only while they are
+    /// what was read: an administrator's save in between wins.
     async fn persist(&self, outcome: &SyncOutcome, cloud: &CloudSettings) -> Result<bool> {
         let Some(store) = lock(&self.store).clone() else {
             return Ok(false);
@@ -1819,14 +1933,26 @@ impl ImageSync {
             if cloud_key(&stored) != cloud_key(cloud) || stored.explicit.is_some() {
                 return Ok(false);
             }
+            let good = GuestImage {
+                image: outcome.image_id,
+                sha512: outcome.sha512.clone(),
+                artifact: Some(outcome.artifact.clone()),
+                revision: Some(outcome.revision.clone()).filter(|r| !r.is_empty()),
+                cloud: Some(cloud_key(cloud)),
+            };
+            let recorded_good = settings.last_good_image.as_ref() == Some(&good);
             let Provider::OpenStack { image, sha512, .. } = &mut settings.provider else {
                 return Ok(false);
             };
-            if *image == Some(outcome.image_id) && sha512.as_deref() == Some(&outcome.sha512) {
+            if *image == Some(outcome.image_id)
+                && sha512.as_deref() == Some(&outcome.sha512)
+                && recorded_good
+            {
                 return Ok(false);
             }
             *image = Some(outcome.image_id);
             *sha512 = Some(outcome.sha512.clone());
+            settings.last_good_image = Some(good);
             if store.record(&raw, serde_json::to_value(&settings)?).await? {
                 return Ok(true);
             }
@@ -1850,12 +1976,23 @@ impl ImageSync {
 
     fn effective(&self, settings: &Settings) -> Option<(Uuid, String)> {
         let cloud = self.cloud_of(settings)?;
-        cloud.explicit.clone().or_else(|| {
-            lock(&self.pinned)
+        if settings.image_mode == ImageMode::Pinned {
+            return settings
+                .pinned_image
                 .as_ref()
-                .filter(|p| p.cloud == cloud_key(&cloud))
-                .map(|p| (p.image, p.sha512.clone()))
-        })
+                .map(|p| (p.image, p.sha512.clone()));
+        }
+        let key = cloud_key(&cloud);
+        cloud
+            .explicit
+            .clone()
+            .or_else(|| {
+                lock(&self.pinned)
+                    .as_ref()
+                    .filter(|p| p.cloud == key)
+                    .map(|p| (p.image, p.sha512.clone()))
+            })
+            .or_else(|| last_good(settings, &key).map(|g| (g.image, g.sha512)))
     }
 
     fn env(&self) -> Result<Env> {
@@ -1956,6 +2093,10 @@ impl ImageSync {
                             .as_str()
                             .unwrap_or_default()
                             .to_owned(),
+                        revision: info["cf_studio_revision"]
+                            .as_str()
+                            .filter(|r| !r.is_empty())
+                            .map(str::to_owned),
                         cloud: cloud_key(cloud),
                     });
                 }
@@ -2058,6 +2199,7 @@ impl ImageSync {
                         image: outcome.image_id,
                         sha512: outcome.sha512.clone(),
                         artifact: outcome.artifact.clone(),
+                        revision: Some(outcome.revision.clone()).filter(|r| !r.is_empty()),
                         cloud: cloud_key(&cloud),
                     });
                     // Kept across restarts, not only by a readiness run.
@@ -2100,6 +2242,17 @@ impl ImageSync {
             .into_iter()
             .collect();
         keep.extend(lock(&self.pinned).as_ref().map(|p| p.image));
+        // The chosen image and the last good one are never pruned: those the
+        // driver was configured with, and those stored now (a choice made
+        // since).
+        keep.extend(kept_images(&config.settings));
+        let store = lock(&self.store).clone();
+        if let Some(store) = store
+            && let Ok(Some(raw)) = store.settings().await
+            && let Ok(stored) = serde_json::from_value::<Settings>(raw)
+        {
+            keep.extend(kept_images(&stored));
+        }
         let outcome = publish(
             &env,
             cloud,
@@ -2130,11 +2283,19 @@ impl ImageSync {
         Ok(art)
     }
 
-    /// The readiness check `image` for `settings`: this release's guest image
-    /// active in Glance with the build's SHA-512, and the image and checksum
-    /// to record in the settings. Where it is not there yet the sync starts
-    /// (or goes on) and the check fails with its progress. An image of the
-    /// administrator's own (not a Studio guest image) is only checked.
+    /// The readiness check `image` for `settings` (§9.3).
+    ///
+    /// Following the release: this release's guest image active in Glance
+    /// with the build's SHA-512, and the image and checksum to record in the
+    /// settings. Where it is not there yet the sync starts (or goes on); the
+    /// check is then a warning while a last good image is usable (launches
+    /// boot it: "syncing <release>; launches use <previous>'s image", or
+    /// "<release>'s guest image is not published; …"), and a failure only
+    /// where no image can boot at all. An image of the administrator's own
+    /// (not a Studio guest image) is only checked.
+    ///
+    /// With `image_mode: pinned`: the chosen image is active with its
+    /// SHA-512, and whether this release's image is there besides.
     pub(crate) async fn readiness(
         self: &Arc<Self>,
         settings: &Settings,
@@ -2156,6 +2317,9 @@ impl ImageSync {
                 "Connect an OpenStack cloud",
             );
         };
+        if settings.image_mode == ImageMode::Pinned {
+            return self.chosen_readiness(settings, &cloud, credential).await;
+        }
         let env = match self.env() {
             Ok(env) => env,
             Err(e) => {
@@ -2168,28 +2332,11 @@ impl ImageSync {
                 );
             }
         };
-        let art = match self.release_artifact(&env).await {
-            Ok(art) => art,
-            Err(e) => {
-                return fail(
-                    format!(
-                        "this release's guest image {} cannot be read: {e:#}",
-                        env.reference
-                    ),
-                    "Point the chart value backend.vmSessions.guestImageRepository at a \
-                     repository that has this release's guest image (ghcr.io/constructorfabric/\
-                     studio-web, or a pull-through proxy of it), let the backend reach that \
-                     registry or give it a pull credential (appSecrets key \
-                     vm_guest_registry_auth), or publish the guest image with the delivery \
-                     workflow's session_vm_images",
-                );
-            }
+        let reference = match Reference::parse(&env.reference) {
+            Ok(reference) => reference,
+            Err(e) => return fail(format!("the guest image reference is invalid: {e:#}"), ""),
         };
-        let repo = art
-            .artifact
-            .split_once('@')
-            .map_or(art.artifact.as_str(), |(r, _)| r)
-            .to_owned();
+        let (repo, release) = (reference.repo(), release_label(&reference));
         let api = match Cloud::open(&cloud, credential, &env).await {
             Ok(api) => api,
             Err(e) => return fail(format!("the cloud cannot be reached: {e:#}"), reached),
@@ -2199,7 +2346,7 @@ impl ImageSync {
                 Err(e) => return fail(format!("Glance cannot be read: {e:#}"), reached),
                 Ok(Some(info)) if !studio_image(&info, &repo) => {
                     // The administrator's own image: launches boot it as it is.
-                    return if info["status"] == "active" && hash_matches(&info, &sha512) {
+                    return if verified(&info, &sha512) {
                         let detail = format!(
                             "image {image} the settings name is active with its SHA-512 \
                              (not a Studio guest image: Studio leaves it as it is)"
@@ -2224,21 +2371,51 @@ impl ImageSync {
             }
         }
         let key = cloud_key(&cloud);
+        let art = match self.release_artifact(&env).await {
+            Ok(art) => art,
+            Err(e) => {
+                let (detail, fix) = if is_not_published(&e) {
+                    (
+                        format!("{release}'s guest image is not published"),
+                        "Publish this release's guest image (the delivery workflow's \
+                         session_vm_images), or choose an image to boot (Image, or \
+                         vm_image_choose)",
+                    )
+                } else {
+                    (
+                        format!(
+                            "{release}'s guest image {} cannot be read: {e:#}",
+                            env.reference
+                        ),
+                        "Point the chart value backend.vmSessions.guestImageRepository at a \
+                         repository that has this release's guest image (ghcr.io/\
+                         constructorfabric/studio-web, or a pull-through proxy of it), let the \
+                         backend reach that registry or give it a pull credential (appSecrets \
+                         key vm_guest_registry_auth), or publish the guest image with the \
+                         delivery workflow's session_vm_images",
+                    )
+                };
+                return self
+                    .fallback_or_fail(&api, settings, &key, detail, fix)
+                    .await;
+            }
+        };
         let pinned = lock(&self.pinned)
             .clone()
             .filter(|p| p.cloud == key && p.artifact == art.artifact);
         if let Some(pin) = pinned {
             match api.image(pin.image).await {
-                Ok(Some(mut info))
-                    if info["status"] == "active" && hash_matches(&info, &pin.sha512) =>
-                {
+                Ok(Some(mut info)) if verified(&info, &pin.sha512) => {
                     // Pinned before Studio set the firmware hints: set now.
                     if lacks_boot_hints(&info) && api.hint_boot(pin.image).await.is_ok() {
                         for (key, value) in BOOT_HINTS {
                             info[key] = json!(value);
                         }
                     }
-                    let detail = format!("image {} of {} is active", pin.image, art.artifact);
+                    let detail = format!(
+                        "image {} of {release} ({}) is active",
+                        pin.image, art.artifact
+                    );
                     return (
                         firmware_warning(Check::pass(ID, detail), &info),
                         Some((pin.image, pin.sha512)),
@@ -2276,16 +2453,173 @@ impl ImageSync {
         let detail = match (last.state, last.error) {
             (JobState::Failed, Some(e)) => {
                 format!(
-                    "the last image sync failed ({e}); syncing {} again{progress}",
+                    "the last sync of {release} failed ({e}); syncing {} again{progress}",
                     art.artifact
                 )
             }
-            _ => format!("syncing {} into Glance{progress}", art.artifact),
+            _ => format!("syncing {release} ({}) into Glance{progress}", art.artifact),
         };
-        fail(
+        self.fallback_or_fail(
+            &api,
+            settings,
+            &key,
             detail,
             "Wait for the sync to finish (vm_image_sync shows its progress), then check again",
         )
+        .await
+    }
+
+    /// The image launches boot while this release's is not in place: the
+    /// image this backend pinned, the last good one the settings keep, or a
+    /// Studio guest image the settings record; the first active in Glance
+    /// with its SHA-512.
+    async fn fallback(&self, api: &Cloud, settings: &Settings, key: &str) -> Option<GuestImage> {
+        let mut candidates: Vec<GuestImage> = vec![];
+        candidates.extend(
+            lock(&self.pinned)
+                .as_ref()
+                .filter(|p| p.cloud == key)
+                .map(Pinned::guest),
+        );
+        candidates.extend(last_good(settings, key));
+        if let Some((image, sha512)) = cloud_settings(settings).and_then(|c| c.explicit)
+            && lock(&self.studio).contains(&image)
+        {
+            candidates.push(GuestImage {
+                image,
+                sha512,
+                artifact: None,
+                revision: None,
+                cloud: Some(key.to_owned()),
+            });
+        }
+        for candidate in candidates {
+            if let Ok(Some(info)) = api.image(candidate.image).await
+                && verified(&info, &candidate.sha512)
+            {
+                return Some(guest_image(candidate.image, &candidate.sha512, &info, key));
+            }
+        }
+        None
+    }
+
+    /// A warning that launches boot the last good image, where one is
+    /// usable; else the failure `detail` and `fix` describe.
+    async fn fallback_or_fail(
+        &self,
+        api: &Cloud,
+        settings: &Settings,
+        key: &str,
+        detail: String,
+        fix: &str,
+    ) -> (Check, Option<(Uuid, String)>) {
+        const ID: &str = "image";
+        match self.fallback(api, settings, key).await {
+            Some(good) => (
+                Check::warn(
+                    ID,
+                    format!(
+                        "{detail}; launches use {}'s image ({})",
+                        good.release(),
+                        good.image
+                    ),
+                    fix,
+                ),
+                None,
+            ),
+            None => (Check::fail(ID, detail, fix), None),
+        }
+    }
+
+    /// The check for `image_mode: pinned`: the chosen image active with its
+    /// SHA-512, and this release's image beside it, if Glance has it.
+    async fn chosen_readiness(
+        &self,
+        settings: &Settings,
+        cloud: &CloudSettings,
+        credential: &(String, String),
+    ) -> (Check, Option<(Uuid, String)>) {
+        const ID: &str = "image";
+        let choose = "Choose another image, or follow this Studio version (Image on the Virtual \
+                      machines screen, or vm_image_choose)";
+        let Some(chosen) = settings.pinned_image.clone() else {
+            return (
+                Check::fail(
+                    ID,
+                    "sessions boot a chosen image, but none is chosen",
+                    choose,
+                ),
+                None,
+            );
+        };
+        let env = self.env().unwrap_or_default();
+        let api = match Cloud::open(cloud, credential, &env).await {
+            Ok(api) => api,
+            Err(e) => {
+                return (
+                    Check::fail(
+                        ID,
+                        format!("the cloud cannot be reached: {e:#}"),
+                        "Check the identity URL and the application credential (Cloud, or \
+                         vm_connect)",
+                    ),
+                    None,
+                );
+            }
+        };
+        let info = match api.image(chosen.image).await {
+            Ok(Some(info)) if verified(&info, &chosen.sha512) => info,
+            Ok(_) => {
+                return (
+                    Check::fail(
+                        ID,
+                        format!(
+                            "the chosen image {} ({}) is not active in Glance with its SHA-512",
+                            chosen.image,
+                            chosen.release()
+                        ),
+                        choose,
+                    ),
+                    None,
+                );
+            }
+            Err(e) => {
+                return (
+                    Check::fail(ID, format!("Glance cannot be read: {e:#}"), choose),
+                    None,
+                );
+            }
+        };
+        let mut detail = format!(
+            "image {} ({}) is chosen: launches boot it whatever the Studio version",
+            chosen.image,
+            chosen.release()
+        );
+        if let Ok(env) = self.env()
+            && let Ok(reference) = Reference::parse(&env.reference)
+            && let Ok(art) = self.release_artifact(&env).await
+        {
+            let release = release_label(&reference);
+            if chosen.artifact.as_deref() == Some(art.artifact.as_str()) {
+                detail.push_str("; it is this Studio version's image");
+            } else {
+                let newer = published(&api, &art.artifact)
+                    .await
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|i| i["status"] == "active");
+                match newer.as_ref().map(|i| i["id"].as_str().unwrap_or_default()) {
+                    Some(id) => detail.push_str(&format!(
+                        "; this Studio version's image {release} is available (image {id}): \
+                         choose it, or follow this Studio version"
+                    )),
+                    None => detail.push_str(&format!(
+                        "; this Studio version's image {release} is not in Glance yet"
+                    )),
+                }
+            }
+        }
+        (firmware_warning(Check::pass(ID, detail), &info), None)
     }
 }
 
@@ -2501,6 +2835,9 @@ impl KitRoutes for SyncRoutes {
 
 #[path = "image_import_volume.rs"]
 mod import_volume;
+
+#[path = "image_choice.rs"]
+pub mod choice;
 
 #[cfg(test)]
 #[path = "image_sync_tests.rs"]

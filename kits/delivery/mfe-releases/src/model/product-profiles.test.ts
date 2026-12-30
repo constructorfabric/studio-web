@@ -1,3 +1,4 @@
+// @vitest-environment node
 // The profile part of the prototype's src/product.test.ts (at 00828880), copied unchanged.
 import { describe, expect, it } from "vitest";
 

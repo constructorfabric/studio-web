@@ -622,19 +622,22 @@ fn hold_to_allowlist(found: &Hits, file: &str, side: &str) {
     );
 }
 
+/// The core's production code and its tests name no kit beyond their
+/// allowlists, over a vocabulary read from the kits.
+///
+/// One test, not three: the scan reads and tokenizes all of `src/`, and
+/// nextest runs every test in a process of its own, so a scan shared by
+/// three tests through a `OnceLock` was made three times.
 #[test]
-fn the_core_names_no_kit_beyond_its_allowlist() {
+fn the_core_and_its_tests_name_no_kit_beyond_their_allowlists() {
+    // First, the guard against an empty reading passing everything below.
+    the_vocabulary_is_read_from_the_kits();
     hold_to_allowlist(&scan().production, PRODUCTION_ALLOWLIST, "production code");
-}
-
-#[test]
-fn the_core_tests_name_no_kit_beyond_their_allowlist() {
     hold_to_allowlist(&scan().tests, TESTS_ALLOWLIST, "test code");
 }
 
-/// Guard against an empty reading passing everything above: the vocabulary
+/// Guard against an empty reading passing the allowlists: the vocabulary
 /// has every form, and a kit crate's names, read from the crate.
-#[test]
 fn the_vocabulary_is_read_from_the_kits() {
     let v = &scan().vocabulary;
     let has = |text: &str, form: Form| v.needles.iter().any(|n| n.text == text && n.form == form);

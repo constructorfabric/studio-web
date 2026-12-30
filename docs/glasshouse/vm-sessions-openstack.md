@@ -49,7 +49,11 @@ The same credential serves the publish script below and the backend.
 ## 2. Build the guest image
 
 The guest image is the edition's session image baked into an Ubuntu LTS cloud
-disk (§9 of the design), shipped as a `containerDisk` OCI image.
+disk (§9 of the design), shipped as a `containerDisk` OCI image. The session
+image is already loaded into the guest's Docker at build time: a session's
+first boot runs no `docker load` (on a real cloud that load of the ~8 GB
+archive took longer than the 15 minutes a session start waited). The disk is
+24 GiB virtual, so keep `boot_gib` at 24 or more (40 by default).
 
 For the Glasshouse edition there is usually nothing to do: every push to
 `main` and every `v*` tag publishes
@@ -65,11 +69,15 @@ push) and for the studio edition:
    summary the containerDisk by digest,
    `<registry>/<repo>/cf-studio-session-vm[-<edition>]@sha256:<digest>`, the
    session image it holds and the disk's SHA-512, and scans it with the
-   session image's severity gate. Before pushing, the job boots the disk in
-   QEMU under BIOS and under UEFI and waits for the guest to report the
-   IPv4 it took by DHCP on the serial console
+   session image's severity gate. The job first bakes the session image
+   into the disk (`kits/vm-sessions/image/bake.sh`: one boot that loads it
+   and cleans every trace of that boot) and reports the disk's size without
+   and with it. Before pushing, it boots the disk in QEMU under BIOS and
+   under UEFI and waits for the guest to report on the serial console the
+   IPv4 it took by DHCP and that Docker holds the session image
    (`kits/vm-sessions/image/boot-check.sh`): a guest image that does not
-   boot to an address under both is never published.
+   boot to an address with its session image under both is never
+   published.
 
 The base disk is pinned in `kits/vm-sessions/image/base-image.env`; a newer
 Ubuntu release is a reviewed change of that file. The guest has no network
@@ -158,6 +166,15 @@ for each volume. Optionally, ask the infrastructure team to enable Cinder's
 image-volume cache (`image_volume_cache_enabled` on the volume backend):
 every later boot volume of the same image is then a fast clone. **Copy
 request** includes this as an optional line.
+
+A VM session waits for that copy: its start may take five minutes plus a
+minute per 2 GiB of the guest image (at most 30; 17 minutes for the
+24 GiB Glasshouse guest image) before it fails, and the loader says *Creating the virtual
+machine's disk from the guest image*, then *Starting the virtual machine*,
+then *Starting the editor*. Nova has its own limit on waiting for a boot
+volume (`block_device_allocate_retries`, 180 s by default): a cloud that
+keeps it and copies more slowly fails the server with that fault, which
+the image-volume cache or a larger Nova setting fixes.
 
 The readiness check (**Check** on the Virtual machines screen, `vm_check`)
 starts it when this release's image is missing and records the image and
@@ -254,13 +271,29 @@ machines**, or through MCP:
    as Nova's error), this release's guest image in Glance (synced when missing), the
    Studio-managed security group, and the network paths a short-lived probe
    VM tests (backend → VM on 3003, VM → Studio's gateway, each egress
-   entry), then whether every value a launch needs is set. The probe boots
+   entry), then, on this edition, **closed egress** (`closed_egress`: the
+   session API listener is on, `egress_allow` is set, `gateway_url` lies
+   inside it, and the session security group lets out nothing more; it
+   names the rule that does, typically Neutron's default open egress rule,
+   and gives an example `egress_allow` from the subnet's DNS servers and
+   `gateway_url`), then whether every value a launch needs is set. The probe boots
    from the smallest Ubuntu, Debian or other cloud-init image the project
-   has, and from the Studio guest image only when there is none (then the
-   check may not finish within its five minutes, and says so). It takes
-   a few minutes; the screen follows it (`vm_check` waits 90 seconds, then
-   call it again with `result_only`). Each check comes back with a fix when
-   it fails. **Copy request** puts the network check's request and the
+   has, and from the Studio guest image only when there is none. It waits
+   five minutes plus a minute per 2 GiB of the image it boots (at most 30),
+   since Cinder copies the image onto the boot volume; the screen follows
+   it and shows where the probe is (its boot volume being made from the
+   image, the VM booting, the wait on 3003). `vm_check` waits 90 seconds,
+   then call it again with `result_only`; `vm_setup_status` shows `phase`.
+   Each check comes back with a fix when it fails.
+   **A slow boot is a warning.** If the probe is still building when its
+   wait ends, `backend_path` says *the probe VM did not finish booting
+   within &lt;n&gt; min (boot volume from a &lt;size&gt; GiB image)* as a
+   warning (amber), the paths after it are *not tested*, and there is
+   nothing to ask the infrastructure team for: it is the cloud's pace, not
+   the network. A warning does not block Both or VMs only; sessions then
+   just take longer to start. Run the check again later to test the paths.
+   Only a probe that is up and still does not answer on 3003 fails with the
+   route to request. **Copy request** puts the network check's request and the
    other failing checks into a text you can send to the infrastructure
    team. The guest image (with its checksum), the security group and the
    backend address are values Studio manages, and passed checks fill them
@@ -270,7 +303,8 @@ machines**, or through MCP:
 3. **Sizes.** Edit the sizes as rows: a name, and a flavor picked from the
    list, which fills in vCPUs and memory.
 4. **Where sessions run.** Containers, Both, or VMs only. Both and VMs only
-   unlock once the check is green. VMs only also needs a check that is less
+   unlock once the check has no failure (warnings, such as a slow probe
+   boot, do not count). VMs only also needs a check that is less
    than 30 minutes old, and an explicit confirmation, because containers no
    longer start after that (`confirm_vms_only: true` on
    `ide_session_runtime_set`).
@@ -366,13 +400,53 @@ Points that catch an installation out:
 ## When a new release comes
 
 With the image left to Studio, the backend syncs the new release's image by
-itself and records the pin (`provider.image`, `provider.sha512`) in the
-settings when the sync ends, whether or not a check ran. A backend restart
+itself and records the pin (`provider.image`, `provider.sha512`, and
+`last_good_image` with its release) in the settings when the sync ends,
+whether or not a check ran. A backend restart
 (each deploy) finds that image again: it boots it at once, and the sync
 takes the image already active in Glance with the build's SHA-512 instead
 of downloading it again. An upload a restart cut short is deleted before
 the next one starts. `vm_image_sync` shows the sync from the moment the
-backend starts. By hand:
+backend starts.
+
+### Nightly promotions
+
+An installation redeployed from `main` every night gets a new release, and
+so a new guest image, each time. Sessions do not wait for it: until the new
+image is synced (several GB), or when that commit's image was never built
+or its sync failed, launches boot the last good image, the last one Studio
+synced and verified. The readiness check `image` says so as a warning,
+which blocks neither `both` nor `vms`:
+
+- `syncing sha-<new> (…) into Glance, …; launches use sha-<previous>'s image (<id>)`;
+- `sha-<new>'s guest image is not published; launches use sha-<previous>'s image (<id>)`:
+  run the delivery workflow's `session_vm_images` for that commit, or
+  choose an image (below);
+- `the last sync of sha-<new> failed (…); …; launches use …`: the sync's
+  error is in `vm_image_sync`.
+
+It fails only when no image can boot at all (a new cloud whose first sync
+has not finished). Pruning never deletes the last good image or a chosen
+one.
+
+### Choosing an image
+
+On the Virtual machines screen, **Guest image** lists this repository's
+guest images in the project's Glance (release, date, size, format, status;
+the one in use, the chosen one, this version's and the last good one
+marked) and your own image if the settings name one. *Follow this Studio
+version* is the default. *Use a chosen image* and **Use** on a row pin that
+image: every new session boots it whatever the release, until you follow
+the release again. Studio checks it first: active, with a SHA-512, and for
+a Studio image the SHA-512 its build records, where the registry still has
+it. The release's image keeps syncing in the background; the check `image`
+says which image is chosen and when this version's is available. Running
+sessions keep the image they started on. An agent does the same with
+`vm_images` and `vm_image_choose` (`mode: pinned`, `image_id`), or REST
+`GET /studio-kits/v1/session-images` and
+`PUT /studio-kits/v1/session-images/choice`.
+
+### By hand
 
 Build (step 2) with the release's `source_ref`, publish (step 3), put the new
 `image` and `sha512` into the settings (step 4), then prune with `--prune`

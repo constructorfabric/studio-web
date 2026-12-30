@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
+import { LIVE_REFRESH_DELAY_MS } from '@constructor-studio/mfe-shared';
 import type { TaskRun } from '../../background/types';
 
 // The kit's DataGrid measures its header.
@@ -121,13 +122,30 @@ describe('BackgroundScreen', () => {
   });
 
   it('does not read again for an event about something else', async () => {
-    const view = render(<BackgroundScreen />);
-    expect(await screen.findByText('the token was refused')).toBeTruthy();
-    const before = calls.length;
-    live.value = { seq: 8, at_ms: 1, kind: 'workspace.created', subject_type: 'workspace', subject_id: 'w', source: 'x', payload: {} };
-    view.rerender(<BackgroundScreen />);
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(calls.length).toBe(before);
+    // On a fake clock the refresh delay passes when the test says so, and the
+    // running run's poll (every few seconds) cannot land in between.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      const view = render(<BackgroundScreen />);
+      await vi.waitFor(() => expect(screen.getByText('the token was refused')).toBeTruthy());
+      const before = calls.length;
+      live.value = { seq: 8, at_ms: 1, kind: 'workspace.created', subject_type: 'workspace', subject_id: 'w', source: 'x', payload: {} };
+      view.rerender(<BackgroundScreen />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LIVE_REFRESH_DELAY_MS + 1);
+      });
+      expect(calls.length).toBe(before);
+
+      // The same wait does read again for a run transition: the quiet above was not the clock's.
+      live.value = { seq: 9, at_ms: 1, kind: 'task.succeeded', subject_type: 'task_run', subject_id: 'r', source: 'studio-tasks', payload: {} };
+      view.rerender(<BackgroundScreen />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LIVE_REFRESH_DELAY_MS + 1);
+      });
+      expect(calls.length).toBeGreaterThan(before);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('lists the runs through the grid: the search narrows them and says when nothing matched', async () => {

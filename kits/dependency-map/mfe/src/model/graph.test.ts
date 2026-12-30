@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { DependencyMap, MapEdge, MapNode } from '../api/types';
 import {

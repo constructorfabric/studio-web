@@ -44,4 +44,27 @@ describe('OrganizationRoot', () => {
     render(<OrganizationRoot bridge={{} as never} />);
     expect(screen.getByText('overview: o1')).toBeTruthy();
   });
+
+  // Was lifecycle.test.tsx's, which rendered the whole MFE for it.
+  it('opens the screen of the section the shell relays', () => {
+    for (const [relayed, shown] of [
+      ['workspaces', 'workspaces'],
+      ['settings', 'settings'],
+      ['inbox', 'inbox'],
+    ]) {
+      section.value = relayed;
+      const view = render(<OrganizationRoot bridge={{} as never} />);
+      expect(screen.getByText(`${shown}: o1`)).toBeTruthy();
+      view.unmount();
+    }
+  });
+
+  it('falls back to the overview, the entry point, when no section or an unknown one is relayed', () => {
+    for (const relayed of [undefined, 'no-such-section']) {
+      section.value = relayed;
+      const view = render(<OrganizationRoot bridge={{} as never} />);
+      expect(screen.getByText('overview: o1')).toBeTruthy();
+      view.unmount();
+    }
+  });
 });

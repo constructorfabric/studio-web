@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { ReadinessReport, Settings } from './SettingsApi';
+import type { GuestImage, GuestImagesView, ReadinessReport, Settings } from './SettingsApi';
 import {
   backendProblem,
+  canUse,
+  imageDate,
+  imageNotice,
   cidrProblem,
   cloudSummary,
   detailLine,
@@ -18,6 +21,7 @@ import {
   suggestedCidr,
   syncProgress,
   updateOf,
+  usable,
   withFlavor,
 } from './model';
 
@@ -116,6 +120,26 @@ describe('readiness on the screen', () => {
     expect(runtimeBlock(null)).toBe('readiness_missing');
     expect(runtimeBlock(report(false))).toBe('readiness_failed');
     expect(runtimeBlock(report(true))).toBeNull();
+  });
+  it('lets a slow probe boot through: a warning shows, it does not block', () => {
+    const slow: ReadinessReport = {
+      ...report(true),
+      ok: false,
+      checks: [
+        ...report(true).checks,
+        { id: 'backend_path', ok: false, warning: true, detail: 'the probe VM did not finish booting within 13 min', fix: 'Run the check again later' },
+      ],
+    };
+    expect(usable(slow)).toBe(true);
+    expect(runtimeBlock(slow)).toBeNull();
+    expect(readinessStatus(slow)).toEqual({ tone: 'warning', key: 'status_warnings', values: { count: 1 } });
+    // Nothing for the infrastructure team in a warning.
+    expect(requestText(slow, 'Please:')).not.toContain('backend_path');
+    // A blocking failure beside it still blocks.
+    const red: ReadinessReport = { ...slow, checks: [...slow.checks, { id: 'image', ok: false, detail: 'missing' }] };
+    expect(usable(red)).toBe(false);
+    expect(runtimeBlock(red)).toBe('readiness_failed');
+    expect(readinessStatus(red)).toEqual({ tone: 'danger', key: 'status_issues', values: { count: 1 } });
   });
   it('says how long ago it was checked, and when VMs only checks again first', () => {
     expect(minutesAgo(report(true, 1_000), 1_000_000 + 125_000)).toBe(2);
@@ -229,14 +253,34 @@ describe('the backend address and network', () => {
     expect(cidrProblem('10.0.31.0/23')).toEqual({ kind: 'host_bits', network: '10.0.30.0/23' });
     expect(cidrProblem('192.0.2.0/23')).toEqual({ kind: 'private' });
     expect(cidrProblem('172.31.255.0/16')).toEqual({ kind: 'host_bits', network: '172.31.0.0/16' });
+    // Prefix spellings the backend reads (digits only, a u8): never refused for their spelling.
+    expect(cidrProblem('10.0.30.0/023')).toBeNull();
+    expect(cidrProblem('10.0.30.0/0023')).toBeNull();
+    expect(cidrProblem('10.0.30.0/255')).toEqual({ kind: 'prefix' });
+    expect(cidrProblem('10.0.30.0/256')).toEqual({ kind: 'form' });
+    expect(cidrProblem('10.0.30.0/+23')).toEqual({ kind: 'form' });
   });
 
-  it('always sends backend_cidr, "" clearing it, and refuses a wrong one', () => {
-    expect(updateOf(stateOf(cloud)).settings.backend_cidr).toBe('');
-    const set = stateOf({ ...cloud, backend_cidr: '10.0.30.0/23' });
-    expect(set.backend_cidr).toBe('10.0.30.0/23');
-    expect(updateOf(set).settings.backend_cidr).toBe('10.0.30.0/23');
-    expect(() => updateOf({ ...set, backend_cidr: '10.0.31.0/23' })).toThrow('backend_cidr');
+  it('sends backend_cidr only when changed in the form, "" clearing it, and refuses a wrong one', () => {
+    const stored = stateOf({ ...cloud, backend_cidr: '10.0.30.0/23' });
+    expect(stored.backend_cidr).toBe('10.0.30.0/23');
+    // Unchanged: absent, so a value set elsewhere since (MCP) stays.
+    expect('backend_cidr' in updateOf({ ...stored, workspace_gib: 30 }, { initial: stored }).settings).toBe(false);
+    expect(updateOf({ ...stored, backend_cidr: '10.0.40.0/24' }, { initial: stored }).settings.backend_cidr).toBe('10.0.40.0/24');
+    expect(updateOf({ ...stored, backend_cidr: '  ' }, { initial: stored }).settings.backend_cidr).toBe('');
+    expect(() => updateOf({ ...stored, backend_cidr: '10.0.31.0/23' }, { initial: stored })).toThrow('backend_cidr');
+    // A stored value in a spelling the backend took never blocks an unrelated save.
+    const spelled = stateOf({ ...cloud, backend_cidr: '10.0.30.0/023' });
+    expect('backend_cidr' in updateOf({ ...spelled, workspace_gib: 30 }, { initial: spelled }).settings).toBe(false);
+    // Nothing loaded: a typed network is new.
+    expect(updateOf({ ...stateOf(cloud), backend_cidr: '10.0.30.0/23' }).settings.backend_cidr).toBe('10.0.30.0/23');
+  });
+
+  it('sends backend_ip only when changed in the form, so the check\'s newer address stays', () => {
+    const stored = stateOf(cloud);
+    expect('backend_ip' in updateOf(stored, { initial: stored }).settings).toBe(false);
+    expect(updateOf({ ...stored, backend_ip: '10.0.0.2' }, { initial: stored }).settings.backend_ip).toBe('10.0.0.2');
+    expect('backend_ip' in updateOf({ ...stored, backend_ip: '' }, { initial: stored }).settings).toBe(false);
   });
 
   it('reads the backend_cidr a readiness check suggests, and nothing from a check without one', () => {
@@ -245,5 +289,38 @@ describe('the backend address and network', () => {
     expect(suggestedCidr({ detail: `the address changed from 10.0.30.4: … ${fix}` })).toBe('10.0.30.0/23');
     expect(suggestedCidr({ detail: 'x', fix: 'Set backend_cidr to the network the backend\'s traffic leaves from (it holds 10.0.30.4; at most a /16)' })).toBeNull();
     expect(suggestedCidr({ detail: 'reached from 10.0.0.1' })).toBeNull();
+  });
+});
+
+describe('the guest image choice', () => {
+  const image = (id: string, extra: Partial<GuestImage> = {}): GuestImage => ({
+    id, name: id, release: `sha-${id}`, status: 'active', firmware_hints: true, studio: true,
+    this_release: false, chosen: false, last_good: false, booted: false, ...extra,
+  });
+  const view = (extra: Partial<GuestImagesView>): GuestImagesView => ({ image_mode: 'follow_release', release: 'sha-new', items: [], total: 0, ...extra });
+
+  it('warns while an earlier release image boots in place of this version\'s', () => {
+    const fallback = view({ effective_image: 'old', items: [image('new', { this_release: true, status: 'saving' }), image('old', { booted: true })] });
+    expect(imageNotice(fallback)).toEqual({ key: 'image_fallback', tone: 'warning', values: { release: 'sha-new', previous: 'sha-old' } });
+    // This version's image boots, or the administrator's own: nothing to say.
+    expect(imageNotice(view({ effective_image: 'new', items: [image('new', { this_release: true, booted: true })] }))).toBeNull();
+    expect(imageNotice(view({ effective_image: 'own', items: [image('own', { studio: false, release: undefined, booted: true })] }))).toBeNull();
+    expect(imageNotice(view({}))?.key).toBe('image_none');
+  });
+
+  it('names the chosen image and this version\'s when it is there to take', () => {
+    const chosen = image('old', { chosen: true, booted: true });
+    expect(imageNotice(view({ image_mode: 'pinned', pinned_image: 'old', items: [chosen] }))).toEqual({ key: 'image_pinned', tone: 'muted', values: { image: 'sha-old' } });
+    expect(imageNotice(view({ image_mode: 'pinned', pinned_image: 'old', items: [image('new', { this_release: true }), chosen] }))?.values)
+      .toEqual({ image: 'sha-old', release: 'sha-new' });
+  });
+
+  it('offers Use for an active image that is not already the one pinned, and dates it without the clock', () => {
+    const pinned = view({ image_mode: 'pinned' });
+    expect(canUse(pinned, image('a', { chosen: true }))).toBe(false);
+    expect(canUse(view({}), image('a', { chosen: true }))).toBe(true);
+    expect(canUse(pinned, image('b', { status: 'queued' }))).toBe(false);
+    expect(imageDate(image('a', { created_at: '2026-12-29T03:00:00Z' }))).toBe('2026-12-29');
+    expect(imageDate(image('a'))).toBe('');
   });
 });

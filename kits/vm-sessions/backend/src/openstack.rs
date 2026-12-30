@@ -121,6 +121,32 @@ impl CloudApi {
         })
     }
 
+    /// Whether `image` is active in Glance with `sha512` as its own hash.
+    async fn verified(&self, image: Uuid, sha512: &str) -> Result<bool> {
+        let info = self
+            .auth()
+            .await?
+            .get("image", &format!("images/{image}"))
+            .await?;
+        Ok(info["status"] == "active"
+            && info["os_hash_algo"] == "sha512"
+            && info["os_hash_value"] == sha512)
+    }
+
+    /// The session server behind a handle (`<server>:<port>`), as Nova shows
+    /// it; `None` once it is gone.
+    async fn server(&self, handle: &str) -> Result<Option<Value>> {
+        let (id, _) = handle
+            .split_once(':')
+            .ok_or_else(|| anyhow!("invalid handle"))?;
+        Ok(self
+            .auth()
+            .await?
+            .call("compute", Method::GET, &format!("servers/{id}"), None)
+            .await?
+            .map(|body| body["server"].clone()))
+    }
+
     /// The settings the client was built with.
     pub(crate) fn settings(&self) -> &Settings {
         &self.settings
@@ -250,6 +276,42 @@ impl CloudApi {
         Ok(())
     }
 
+    /// What a session group (`security_group` of Neutron's answer, `None`
+    /// when there is none) says of closed egress: ingress the backend's
+    /// alone, and every egress rule inside the installation's allow-list.
+    /// The one evaluation behind [`Cloud::egress_closed`] and the readiness
+    /// check `closed_egress`. An error when the backend address is unknown.
+    pub(crate) fn group_egress(&self, group: Option<&Value>) -> Result<GroupEgress> {
+        let Some(allow) = &self.settings.egress_allow else {
+            return Ok(GroupEgress::NoList);
+        };
+        let backend_ip = self.settings.backend()?;
+        let Some(group) = group else {
+            return Ok(GroupEgress::NoGroup);
+        };
+        let rules = &group["security_group_rules"];
+        let backend = self.settings.backend_source()?;
+        let wider = rules
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["direction"] == "ingress")
+            .find(|r| {
+                !(r["protocol"] == "tcp"
+                    && r["remote_ip_prefix"] == backend.as_str()
+                    && r["remote_group_id"].is_null()
+                    && r["port_range_min"] == r["port_range_max"])
+            });
+        if let Some(rule) = wider {
+            return Ok(GroupEgress::IngressBeyondBackend(rule.clone()));
+        }
+        Ok(match crate::egress::open_rules(rules, backend_ip, allow) {
+            None => GroupEgress::Unreadable,
+            Some(open) if open.is_empty() => GroupEgress::Closed,
+            Some(open) => GroupEgress::Opens(open.into_iter().cloned().collect()),
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn local(settings: Settings, url: String) -> Self {
         Self {
@@ -259,6 +321,23 @@ impl CloudApi {
             local: Some(url),
         }
     }
+}
+
+/// What a session group says of closed egress ([`CloudApi::group_egress`]).
+#[derive(Debug, PartialEq)]
+pub(crate) enum GroupEgress {
+    /// The settings name no allow-list: egress is not closed.
+    NoList,
+    /// There is no session group yet.
+    NoGroup,
+    /// An ingress rule admits more than the backend (the rule).
+    IngressBeyondBackend(Value),
+    /// The group's rules are not a list.
+    Unreadable,
+    /// These egress rules let out more than the list.
+    Opens(Vec<Value>),
+    /// Ingress the backend's alone, egress inside the list.
+    Closed,
 }
 
 pub(crate) fn uuid(v: &Value) -> Result<Uuid> {
@@ -404,6 +483,36 @@ pub(crate) fn root_volume(image: Uuid, gib: u32, volume_type: Option<&str>) -> V
     root
 }
 
+/// Where a session server is on its way up, from Nova's view of it. `BUILD`
+/// in `block_device_mapping` is Cinder making the boot volume from the guest
+/// image (and the workspace volume attaching): with a large image, minutes.
+fn stage_of(server: &Value) -> Result<Option<LaunchStage>> {
+    Ok(match server["status"].as_str() {
+        Some("BUILD") if server["OS-EXT-STS:task_state"] == "block_device_mapping" => {
+            Some(LaunchStage::CreatingDisk)
+        }
+        Some("BUILD") => Some(LaunchStage::Scheduling),
+        Some("ACTIVE") => Some(LaunchStage::Booting),
+        Some("ERROR") => {
+            return Err(NoCapacity {
+                detail: "server placement failed".into(),
+            }
+            .into());
+        }
+        _ => None,
+    })
+}
+
+/// Whether something accepts TCP on `ip:port` within a second.
+async fn listening(ip: std::net::Ipv4Addr, port: u16) -> bool {
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        tokio::net::TcpStream::connect((ip, port)),
+    )
+    .await
+    .is_ok_and(|connected| connected.is_ok())
+}
+
 fn volume_type(provider: &Provider) -> Option<&str> {
     match provider {
         Provider::OpenStack { volume_type, .. } => volume_type.as_deref(),
@@ -453,28 +562,13 @@ impl Cloud for CloudApi {
     /// every egress rule inside the installation's allow-list. Without a list
     /// the installation has not closed egress, so the answer is `false`.
     async fn egress_closed(&self) -> Result<bool> {
-        let Some(allow) = &self.settings.egress_allow else {
+        if self.settings.egress_allow.is_none() {
             return Ok(false);
-        };
-        let backend_ip = self.settings.backend()?;
+        }
+        self.settings.backend()?;
         let api = self.auth().await?;
-        let Some(group) = self.read_session_group(&api).await? else {
-            return Ok(false);
-        };
-        let rules = &group["security_group_rules"];
-        let backend = self.settings.backend_source()?;
-        let ingress_backend_only = rules
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|r| r["direction"] == "ingress")
-            .all(|r| {
-                r["protocol"] == "tcp"
-                    && r["remote_ip_prefix"] == backend.as_str()
-                    && r["remote_group_id"].is_null()
-                    && r["port_range_min"] == r["port_range_max"]
-            });
-        Ok(ingress_backend_only && crate::egress::group_closes(rules, backend_ip, allow))
+        let group = self.read_session_group(&api).await?;
+        Ok(self.group_egress(group.as_ref())? == GroupEgress::Closed)
     }
     /// On a settings change: the managed session group follows them now
     /// rather than at the next launch.
@@ -487,14 +581,7 @@ impl Cloud for CloudApi {
             return Ok(false);
         };
         let (image, sha512) = self.guest_image()?;
-        let info = self
-            .auth()
-            .await?
-            .get("image", &format!("images/{image}"))
-            .await?;
-        Ok(info["status"] == "active"
-            && info["os_hash_algo"] == "sha512"
-            && info["os_hash_value"] == sha512)
+        self.verified(image, &sha512).await
     }
     async fn create(&self, spec: &LaunchSpec, size: &Size, launch: Uuid) -> Result<Machine> {
         let Provider::OpenStack {
@@ -506,9 +593,10 @@ impl Cloud for CloudApi {
             anyhow::bail!("expected cloud settings")
         };
         let network = self.settings.provider.cloud()?.network;
-        let (image, _) = self.guest_image()?;
+        // Picked once: the image checked is the image booted.
+        let (image, sha512) = self.guest_image()?;
         ensure!(
-            self.available().await?,
+            self.verified(image, &sha512).await?,
             "image unavailable or checksum mismatch"
         );
         let api = self.auth().await?;
@@ -552,7 +640,7 @@ impl Cloud for CloudApi {
             let server=api.post("compute","servers",json!({"server":{
                 "name":name,"flavorRef":size.flavor,"networks":[{"port":port_id}],
                 "config_drive":true,"user_data":STANDARD.encode(data),"tags":["cf-studio-session"],
-                "metadata":{"cf.studio.launch_id":launch,"cf.studio.port_id":port_id,"cf.studio.fixed_ip":fixed,
+                "metadata":{"cf.studio.launch_id":launch,"cf.studio.port_id":port_id,"cf.studio.fixed_ip":fixed,"cf.studio.image":image,
                     "cf.studio.workspace_id":spec.labels["cf.studio.workspace_id"],"cf.studio.owner":spec.labels["cf.studio.owner"]},
                 "block_device_mapping_v2":mapping
             }})).await?;
@@ -622,32 +710,48 @@ impl Cloud for CloudApi {
         Ok(machines)
     }
     async fn state(&self, handle: &str) -> Result<Option<LaunchStage>> {
-        let (id, _) = handle
-            .split_once(':')
-            .ok_or_else(|| anyhow!("invalid handle"))?;
-        let Some(body) = self
+        match self.server(handle).await? {
+            Some(server) => stage_of(&server),
+            None => Ok(None),
+        }
+    }
+    async fn booted_image(&self, handle: &str) -> Result<Option<String>> {
+        // Recorded at creation; a server from before the record boots what a
+        // launch would pick.
+        let recorded = self
+            .server(handle)
+            .await?
+            .and_then(|s| s["metadata"]["cf.studio.image"].as_str().map(str::to_owned));
+        match recorded {
+            Some(image) => Ok(Some(image)),
+            None => Ok(Some(self.guest_image()?.0.to_string())),
+        }
+    }
+    async fn image_gib(&self, image: &str) -> Result<Option<u64>> {
+        let id: Uuid = image.parse()?;
+        let info = self
             .auth()
             .await?
-            .call("compute", Method::GET, &format!("servers/{id}"), None)
-            .await?
-        else {
+            .get("image", &format!("images/{id}"))
+            .await?;
+        Ok(Some(crate::boot::image_gib(&info)))
+    }
+    /// An ACTIVE server whose guest already listens on the session port is
+    /// starting its IDE (the session's gate answers before the IDE does).
+    async fn launch_stage(&self, handle: &str, port: u16) -> Result<Option<LaunchStage>> {
+        let Some(server) = self.server(handle).await? else {
             return Ok(None);
         };
-        let server = &body["server"];
-        Ok(match server["status"].as_str() {
-            Some("BUILD") if server["OS-EXT-STS:task_state"] == "block_device_mapping" => {
-                Some(LaunchStage::AttachingVolume)
-            }
-            Some("BUILD") => Some(LaunchStage::Scheduling),
-            Some("ACTIVE") => Some(LaunchStage::Booting),
-            Some("ERROR") => {
-                return Err(NoCapacity {
-                    detail: "server placement failed".into(),
-                }
-                .into());
-            }
-            _ => None,
-        })
+        let stage = stage_of(&server)?;
+        if stage == Some(LaunchStage::Booting)
+            && let Some(ip) = server["metadata"]["cf.studio.fixed_ip"]
+                .as_str()
+                .and_then(|s| s.parse::<std::net::Ipv4Addr>().ok())
+            && listening(ip, port).await
+        {
+            return Ok(Some(LaunchStage::StartingEditor));
+        }
+        Ok(stage)
     }
     async fn delete(&self, handle: &str) -> Result<()> {
         let (id, port) = handle
@@ -670,6 +774,31 @@ impl Cloud for CloudApi {
         }
         anyhow::bail!("server deletion still pending")
     }
+}
+
+#[tokio::test]
+async fn a_session_server_says_its_disk_boot_and_ide_apart() {
+    let stage = |s: Value| stage_of(&s).unwrap();
+    assert_eq!(
+        stage(json!({"status": "BUILD", "OS-EXT-STS:task_state": "block_device_mapping"})),
+        Some(LaunchStage::CreatingDisk)
+    );
+    assert_eq!(
+        stage(json!({"status": "BUILD", "OS-EXT-STS:task_state": "scheduling"})),
+        Some(LaunchStage::Scheduling)
+    );
+    assert_eq!(
+        stage(json!({"status": "ACTIVE"})),
+        Some(LaunchStage::Booting)
+    );
+    assert_eq!(stage(json!({"status": "SHUTOFF"})), None);
+    assert!(stage_of(&json!({"status": "ERROR"})).is_err());
+    // The guest listening on the session port: the IDE is starting.
+    let open = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = open.local_addr().unwrap().port();
+    assert!(listening(std::net::Ipv4Addr::LOCALHOST, port).await);
+    drop(open);
+    assert!(!listening(std::net::Ipv4Addr::LOCALHOST, port).await);
 }
 
 #[test]

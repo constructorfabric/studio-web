@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/review-summary.test.ts at 00828880); only the import of the API types moved.
 import { describe, expect, it } from "vitest";
 import { reviewCounts, reviewOf, type ReviewPart } from "./review-summary";

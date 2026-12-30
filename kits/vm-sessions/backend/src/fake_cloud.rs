@@ -30,6 +30,9 @@ pub struct State {
     pub log: Vec<(Method, String, Value)>,
     /// A server's status once created (`ACTIVE` unless a test says `ERROR`).
     pub server_status: Option<String>,
+    /// A server's `OS-EXT-STS:task_state` once created, where a test names
+    /// one (`block_device_mapping`: Cinder still making its boot volume).
+    pub server_task: Option<String>,
     pub volumes: BTreeMap<String, Value>,
     /// Glance refuses `PUT /v2/images/{id}/file` with 403, as a policy
     /// without `upload_image` for the project's roles does.
@@ -338,6 +341,9 @@ pub async fn start() -> (String, Shared) {
                     server["status"] =
                         json!(s.server_status.clone().unwrap_or_else(|| "ACTIVE".into()));
                     server["fault"] = json!({"message": "No valid host was found."});
+                    if let Some(task) = &s.server_task {
+                        server["OS-EXT-STS:task_state"] = json!(task);
+                    }
                     for disk in server["block_device_mapping_v2"].as_array().into_iter().flatten() {
                         if disk["source_type"] == "volume"
                             && let Some(v) = s.volumes.get_mut(disk["uuid"].as_str().unwrap_or_default())

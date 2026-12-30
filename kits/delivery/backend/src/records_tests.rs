@@ -18,14 +18,15 @@ static DSN: OnceCell<String> = OnceCell::const_new();
 async fn records() -> Arc<Records> {
     let dsn = DSN
         .get_or_init(|| async {
-            let dsn = crate::test_pg::fresh_database("environments_records").await;
-            let conn = connect_db(&dsn, ConnectOpts::default())
-                .await
-                .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
-            run_migrations_for_testing(&conn, Migrator::migrations())
-                .await
-                .expect("run migrations");
-            dsn
+            crate::test_pg::migrated_database("environments_records", |dsn| async move {
+                let conn = connect_db(&dsn, ConnectOpts::default())
+                    .await
+                    .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
+                run_migrations_for_testing(&conn, Migrator::migrations())
+                    .await
+                    .expect("run migrations");
+            })
+            .await
         })
         .await;
     let conn = connect_db(dsn, ConnectOpts::default())

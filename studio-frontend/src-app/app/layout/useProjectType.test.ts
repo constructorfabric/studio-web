@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { StudioScreenExtension } from '@/app/mfe/screenLevels';
 import { projectTypeFits } from './useProjectType';

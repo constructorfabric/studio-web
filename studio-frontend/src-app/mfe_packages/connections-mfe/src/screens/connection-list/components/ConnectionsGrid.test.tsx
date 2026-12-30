@@ -1,4 +1,5 @@
 import { withOwnQueryCache } from '@frontx-test-utils/withOwnQueryCache';
+import { createTestApp } from '@frontx-test-utils/createTestApp';
 import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +8,7 @@ import { CONNECTION_LIST_NAMESPACE } from '../../../i18n';
 import en from '../i18n/en.json';
 import { ConnectionsGrid } from './ConnectionsGrid';
 import type { ConnectionRow } from '../../../shared/useConnectionList';
+
 
 /**
  * The list on the kit's DataGrid (#1076), without any HTTP. The health cell is
@@ -46,12 +48,14 @@ function connectionRow(id: string, label: string, account = 'constructorfabric')
 
 const ROW = connectionRow('c-1', 'Platform GitHub');
 
+/** A light app for the provider: the component calls no API service here, so `./init`'s are not needed. */
+const app = createTestApp();
+
 async function mount(rows: ConnectionRow[], tenantId = 'org-1') {
-  const { mfeApp } = await import('../../../init');
   i18nRegistry.register(CONNECTION_LIST_NAMESPACE, 'en' as never, en);
 
   render(
-    <FrontXProvider app={mfeApp}>
+    <FrontXProvider app={app}>
       <ConnectionsGrid rows={rows} tenantId={tenantId} />
     </FrontXProvider>
   );

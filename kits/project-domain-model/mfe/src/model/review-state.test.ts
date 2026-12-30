@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/review-state.test.ts at 00828880); only the import paths changed.
 // A fact's review key and how reviews lay over the model: these pin that a
 // reading keeps its review across line moves and loses it when its words change.

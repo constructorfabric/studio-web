@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { CatalogNode, RegistryEntry } from '../../api/types';
 import { CATALOGUE_FILTERS, catalogueRows } from './CatalogueGrid';

@@ -23,10 +23,13 @@ use serde_json::{Value, json};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-/// An organization of the shape the slow stand had: 19 projects in three
+/// An organization of the shape the slow stand had: projects in three
 /// workspaces, each with a repository and a history of pull requests,
-/// comments and findings, most of it long past.
-const PROJECTS: usize = 19;
+/// comments and findings, most of it long past. The stand had 19 projects;
+/// every bound below is per project (or per page), so six -- two a workspace
+/// -- prove the same and seed a third of the rows. Each test seeds its own,
+/// and seeding was most of these tests' time.
+const PROJECTS: usize = 6;
 const PULLS: usize = 120;
 /// The one row a measured read may add beyond the objects it folds: the
 /// organization's fill row. The process remembers a tenant as filled for
@@ -232,8 +235,8 @@ async fn the_projects_rows_read_what_they_fold_not_every_object() {
     // window's, the findings that count, the newest comment and finding,
     // the repository), not the organization's history.
     assert!(after.statements <= 12, "statements: {after}");
-    // 418 on this fixture: 22 a project, and the 57 groups of the three
-    // aggregates.
+    // 22 a project, and three groups a project of the three aggregates (418
+    // on the stand's 19 projects).
     assert!(after.rows <= (PROJECTS * 25) as u64, "rows: {after}");
     assert!(
         after.rows * 10 <= before.rows,
@@ -287,7 +290,7 @@ async fn the_open_pull_requests_are_read_not_every_pull_request() {
         .await;
     println!("inbox read whole (before #1077): {before}");
     println!("inbox read narrowed: {after}");
-    // Seven of the projects are the first workspace's, each with its few
+    // A third of the projects are the first workspace's, each with its few
     // open pull requests, among every one it ever had.
     let in_scope = (0..PROJECTS).filter(|i| i % 3 == 0).count();
     assert_eq!(narrowed.len(), in_scope * PULLS.div_ceil(20));

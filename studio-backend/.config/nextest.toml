@@ -5,10 +5,11 @@
 # runs. Doc tests are not nextest's: CI runs them with `cargo test --doc`.
 
 # Two suites share one database rather than taking one each (`shared_dsn` in
-# src/test_pg.rs and in each kit's copy): they migrate it on first use, behind
-# a `OnceCell` that only orders the threads of one process. With a process per
-# test and one PostgreSQL for the run (STUDIO_TEST_PG_DSN in CI), two of their
-# processes would migrate the same tables at once, so they take turns.
+# the workspace's test harness, crates/studio-test-support): they migrate it on
+# first use. A `OnceCell` orders the threads of one process, and an advisory
+# lock on the server (`shared_migration_lock`) orders the processes; with a
+# process per test and one PostgreSQL for the run (STUDIO_TEST_PG_DSN in CI),
+# their tests also take turns here, as they did before the lock.
 [test-groups]
 shared-test-pg = { max-threads = 1 }
 
@@ -16,13 +17,14 @@ shared-test-pg = { max-threads = 1 }
 filter = 'package(cf-studio-backend) & test(/^studio_events::store_tests::/)'
 test-group = 'shared-test-pg'
 
-# project-specs' documents suites reach the shared database through
-# `documents::repo_tests::repo()` from several files (confirm_types_tests,
-# data_tests, process_store's tests, ...), so the whole module takes turns --
-# a new file that calls it is covered without editing this list. Its other
-# tests are milliseconds each.
+# project-specs' documents suites that reach the shared database through
+# `documents::repo_tests::repo()`: the files that call it (64 tests). The
+# module's other ~460 tests touch no database and run beside everything else;
+# they used to take turns too, one at a time at the end of the run. A new file
+# that calls `repo()` is still safe without a line here -- the migration lock
+# orders the processes -- but add it, so its tests keep to the group.
 [[profile.default.overrides]]
-filter = 'package(project-specs-kit) & test(/^documents::/)'
+filter = 'package(project-specs-kit) & test(/^documents::(confirm_types_tests|data_tests|process_store::|repo_tests|sync_analysis_tests)/)'
 test-group = 'shared-test-pg'
 
 [profile.ci]

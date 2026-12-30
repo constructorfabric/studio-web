@@ -6,6 +6,7 @@
   "editor_runtime_vm": "Виртуальная машина",
   "editor_launch_step_booting": "Запускаем виртуальную машину",
   "editor_launch_step_volume": "Подключаем том рабочего пространства",
+  "editor_launch_step_disk": "Создаём диск виртуальной машины из гостевого образа (большой образ — несколько минут)",
   "editor_launch_step_clone": "Клонируем исходники",
   "editor_launch_step_cloning": "Клонируем {repository} ({index} из {total})",
   "editor_launch_step_editor": "Запускаем редактор",

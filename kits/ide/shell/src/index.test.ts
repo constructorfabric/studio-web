@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * What the ide kit's shell module fills: the shell runs it once at start and
  * reads each port where it needs it.

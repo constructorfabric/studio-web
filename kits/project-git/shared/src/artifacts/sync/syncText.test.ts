@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { screenText } from '@constructor-studio/mfe-shared';
 import { syncReasonText } from './syncText';

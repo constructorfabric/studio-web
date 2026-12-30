@@ -1,4 +1,4 @@
-import type { CloudFlavor, ImageSyncStatus, ReadinessReport, SessionRuntime, Settings, SizeSettings, Update, View } from './SettingsApi';
+import type { CloudFlavor, GuestImage, GuestImagesView, ImageSyncStatus, ReadinessReport, SessionRuntime, Settings, SizeSettings, Update, View } from './SettingsApi';
 
 export type Driver = 'openstack' | 'kubevirt';
 
@@ -114,10 +114,11 @@ const toNumber = (ip: string): number => ip.split('.').reduce((n, octet) => n * 
 const toIp = (n: number): string => [24, 16, 8, 0].map((shift) => Math.floor(n / 2 ** shift) % 256).join('.');
 const isPrivate = (n: number) => PRIVATE.some(([first, last]) => n >= first && n <= last);
 
-/** Whether a value typed as one address is a network instead (`192.0.2.0/23`). */
+/** Whether a value typed as one address is a network instead (`10.0.30.0/23`). */
 export function isNetwork(value: string): boolean {
   const [ip, bits, ...rest] = value.trim().split('/');
-  return !rest.length && bits !== undefined && isIpv4(ip ?? '') && /^\d{1,2}$/.test(bits);
+  // The prefix as the backend reads it: digits only, any number of them that fits a u8 (`/023` is a /23).
+  return !rest.length && bits !== undefined && isIpv4(ip ?? '') && /^\d+$/.test(bits) && Number(bits) <= 255;
 }
 
 /** What is wrong with a `backend_cidr`, as the backend checks it; null when it is right (or empty, which clears it). */
@@ -145,7 +146,7 @@ export function backendProblem(value: string): 'network' | 'address' | null {
   return isNetwork(trimmed) ? 'network' : 'address';
 }
 
-/** The `backend_cidr` a readiness check suggests ("Set backend_cidr to 192.0.2.0/23 …"), if it names one. */
+/** The `backend_cidr` a readiness check suggests ("Set backend_cidr to 10.0.30.0/23 …"), if it names one. */
 export function suggestedCidr(check: { detail: string; fix?: string }): string | null {
   const found = /backend_cidr to (\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2})\b/.exec(`${check.fix ?? ''}\n${check.detail}`);
   return found && !cidrProblem(found[1] as string) ? (found[1] as string) : null;
@@ -158,12 +159,24 @@ export function suggestedCidr(check: { detail: string; fix?: string }): string |
  */
 export function updateOf(
   state: FormState,
-  options: { credential?: { id: string; secret: string }; confirmVmsOnly?: boolean } = {},
+  options: {
+    credential?: { id: string; secret: string };
+    confirmVmsOnly?: boolean;
+    /** The form as loaded: an address field the person left as it was is not sent, so a change made elsewhere since (MCP, the check) stays. */
+    initial?: FormState;
+  } = {},
 ): Update {
   const { credential } = options;
-  const backend = backendProblem(state.backend_ip);
-  if (backend) throw new Error(backend === 'network' ? 'backend_network' : 'backend');
-  if (cidrProblem(state.backend_cidr)) throw new Error('backend_cidr');
+  const initial = options.initial ?? stateOf(null);
+  const backendIp = state.backend_ip.trim();
+  const backendCidr = state.backend_cidr.trim();
+  const ipChanged = backendIp !== initial.backend_ip.trim();
+  const cidrChanged = backendCidr !== initial.backend_cidr.trim();
+  if (ipChanged) {
+    const backend = backendProblem(backendIp);
+    if (backend) throw new Error(backend === 'network' ? 'backend_network' : 'backend');
+  }
+  if (cidrChanged && cidrProblem(backendCidr)) throw new Error('backend_cidr');
   const names = state.rows.map((r) => r.name.trim());
   if (!names.length || names.some((n) => !n) || new Set(names).size !== names.length || !names.includes(state.default_size)) {
     throw new Error('size');
@@ -198,9 +211,10 @@ export function updateOf(
       workspace_gib: Number(state.workspace_gib) || 20,
       gpu_organizations: state.gpu_organizations.split(/\s+/).filter(Boolean),
       ...egressOf(state.egress_allow),
-      ...(state.backend_ip.trim() ? { backend_ip: state.backend_ip.trim() } : {}),
-      // The administrator's own: always sent, and "" clears it (absent would keep the stored one).
-      backend_cidr: state.backend_cidr.trim(),
+      // Absent keeps the stored value: each is sent only when changed here, and an emptied
+      // backend_cidr goes as "", which clears it (an emptied backend_ip is left to the check).
+      ...(ipChanged && backendIp ? { backend_ip: backendIp } : {}),
+      ...(cidrChanged ? { backend_cidr: backendCidr } : {}),
       ...(state.gateway_url.trim() ? { gateway_url: state.gateway_url.trim() } : {}),
       runtime: state.runtime,
     },
@@ -218,10 +232,18 @@ export function minutesAgo(report: ReadinessReport, nowMs: number): number {
   return Math.max(0, Math.floor((nowMs / 1000 - report.checked_at) / 60));
 }
 
-/** Why Both or Virtual machines only cannot be chosen now, as a message key; null when they can. */
+/** A check that refuses Both and Virtual machines only: failed, and not a warning (a slow probe boot). */
+export const blocks = (check: ReadinessReport['checks'][number]): boolean => !check.ok && !check.warning;
+
+/** Whether the report lets Both and Virtual machines only be chosen: a check ran and none blocks (the backend's rule). */
+export function usable(report: ReadinessReport | null | undefined): boolean {
+  return !!report && report.checks.length > 0 && !report.checks.some(blocks);
+}
+
+/** Why Both or Virtual machines only cannot be chosen now, as a message key; null when they can (warnings do not block). */
 export function runtimeBlock(report: ReadinessReport | null | undefined): 'readiness_missing' | 'readiness_failed' | null {
   if (!report) return 'readiness_missing';
-  return report.ok ? null : 'readiness_failed';
+  return usable(report) ? null : 'readiness_failed';
 }
 
 /** Whether Virtual machines only needs a new check first. */
@@ -239,7 +261,8 @@ const pathCheck = (id: string) => id === 'backend_path' || id === 'gateway_path'
 export function requestText(report: ReadinessReport, intro: string): string {
   const lines = (checks: ReadinessReport['checks']) =>
     checks.map((c) => `- ${c.id}: ${c.detail}${c.fix ? `\n  ${c.fix}` : ''}`);
-  const failing = report.checks.filter((c) => !c.ok);
+  // A warning (a slow probe boot) asks the infrastructure team for nothing.
+  const failing = report.checks.filter(blocks);
   if (!report.request) return [intro, '', ...lines(failing)].join('\n');
   const others = failing.filter((c) => !pathCheck(c.id));
   return [report.request, ...(others.length ? ['', intro, '', ...lines(others)] : [])].join('\n');
@@ -276,12 +299,14 @@ export function cloudStatus(summary: CloudSummary): StepStatus {
   return summary.connected ? { tone: 'success', key: 'status_connected' } : { tone: 'secondary', key: 'status_not_connected' };
 }
 
-/** Readiness: ready, so many issues, or not checked yet. */
+/** Readiness: ready, so many issues, ready with warnings (a slow probe boot), or not checked yet. */
 export function readinessStatus(report: ReadinessReport | null | undefined): StepStatus {
   if (!report) return { tone: 'secondary', key: 'status_not_checked' };
-  const issues = report.checks.filter((c) => !c.ok).length;
-  if (report.ok || issues === 0) return { tone: 'success', key: 'status_ready' };
-  return { tone: 'danger', key: 'status_issues', values: { count: issues } };
+  const issues = report.checks.filter(blocks).length;
+  const warnings = report.checks.filter((c) => !c.ok && c.warning).length;
+  if (issues > 0 && !report.ok) return { tone: 'danger', key: 'status_issues', values: { count: issues } };
+  if (warnings > 0 && !report.ok) return { tone: 'warning', key: 'status_warnings', values: { count: warnings } };
+  return { tone: 'success', key: 'status_ready' };
 }
 
 export function sizesStatus(rows: SizeRow[]): StepStatus {
@@ -351,4 +376,51 @@ export function syncProgress(sync: ImageSyncStatus): { percent: number | null; d
     done: formatBytes(sync.bytes_done),
     total: total ? formatBytes(total) : null,
   };
+}
+
+// ---------------------------------------------------------------- the guest image choice
+
+/** An image's release for a person: its release, else its name, else its id. */
+export function imageLabel(image: GuestImage | undefined, id?: string): string {
+  return image?.release ?? (image?.name || image?.id || id || '');
+}
+
+/** The day Glance created an image (`2026-12-29`), without reading the clock. */
+export function imageDate(image: GuestImage): string {
+  return image.created_at?.slice(0, 10) ?? '';
+}
+
+/** Whether the "Use" action is offered for an image: active, and not the one already chosen and booted. */
+export function canUse(view: GuestImagesView, image: GuestImage): boolean {
+  return image.status === 'active' && !(view.image_mode === 'pinned' && image.chosen);
+}
+
+export interface ImageNotice {
+  key: 'image_fallback' | 'image_none' | 'image_pinned' | 'image_pinned_newer';
+  tone: 'warning' | 'muted' | 'danger';
+  values: Record<string, string>;
+}
+
+/**
+ * What the Image section says above its table: following the release while
+ * an older image boots (this version's is still syncing, unpublished or
+ * failed), nothing to boot at all, or which image is chosen and whether this
+ * version's own image is there to take.
+ */
+export function imageNotice(view: GuestImagesView): ImageNotice | null {
+  const booted = view.items.find((i) => i.booted) ?? view.items.find((i) => i.id === view.effective_image);
+  const current = view.release ?? '';
+  if (view.image_mode === 'pinned') {
+    const chosen = view.items.find((i) => i.chosen);
+    const label = imageLabel(chosen, view.pinned_image);
+    const newer = view.items.find((i) => i.this_release && i.status === 'active' && !i.chosen);
+    return newer
+      ? { key: 'image_pinned_newer', tone: 'muted', values: { image: label, release: imageLabel(newer) } }
+      : { key: 'image_pinned', tone: 'muted', values: { image: label } };
+  }
+  if (!view.effective_image) return { key: 'image_none', tone: 'danger', values: { release: current } };
+  if (booted && booted.studio && !booted.this_release) {
+    return { key: 'image_fallback', tone: 'warning', values: { release: current, previous: imageLabel(booted, view.effective_image) } };
+  }
+  return null;
 }

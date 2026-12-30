@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/saved-entities.test.ts at 00828880); only the import paths changed.
 // A saved entity shows at once, before a build reads it: these pin what it
 // replaces, what it leaves, and when it goes.

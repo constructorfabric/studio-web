@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { STUDIO_SESSION_API_BASE_URL, StudioSessionApiService } from './StudioSessionApiService';
 

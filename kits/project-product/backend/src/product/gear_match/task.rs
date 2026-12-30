@@ -43,11 +43,25 @@ pub struct Payload {
 
 pub struct GearMatchTask {
     matches: Arc<GearMatches>,
+    /// How long to wait before the first poll of the matcher's run, and the
+    /// longest wait it doubles up to: [`POLL_FIRST`] and [`POLL_MAX`], or a
+    /// test's milliseconds ([`Self::with_poll`]).
+    poll: (Duration, Duration),
 }
 
 impl GearMatchTask {
     pub fn new(matches: Arc<GearMatches>) -> Self {
-        Self { matches }
+        Self {
+            matches,
+            poll: (POLL_FIRST, POLL_MAX),
+        }
+    }
+
+    /// Poll the matcher at this pace: the first wait, and the longest.
+    #[cfg(test)]
+    pub(crate) fn with_poll(mut self, first: Duration, max: Duration) -> Self {
+        self.poll = (first, max);
+        self
     }
 }
 
@@ -175,7 +189,7 @@ impl TaskHandler for GearMatchTask {
 
         // 2. Follow it.
         let started = Instant::now();
-        let mut pause = POLL_FIRST;
+        let (mut pause, poll_max) = self.poll;
         let mut unanswered = 0u32;
         let mut last_progress = String::new();
         loop {
@@ -257,7 +271,7 @@ impl TaskHandler for GearMatchTask {
                 () = tokio::time::sleep(pause) => {}
                 () = ctx.cancel.cancelled() => {}
             }
-            pause = (pause * 2).min(POLL_MAX);
+            pause = (pause * 2).min(poll_max);
         }
     }
 }

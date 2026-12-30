@@ -7,10 +7,12 @@
 # The guest gets a NoCloud seed (the image's cloud-init reads ConfigDrive and
 # NoCloud): network-config v2 with DHCPv4 on the virtio NIC, QEMU's user
 # network answering, and user-data whose runcmd prints
-#   STUDIO-BOOTCHECK-IPV4 <address>
-# to the serial console. A disk that does not boot, or boots without an IPv4
-# (as one without /etc/machine-id did: systemd-networkd's DHCPv4 failed),
-# fails here, before it is pushed. The run is on a throwaway overlay: the disk
+#   STUDIO-BOOTCHECK-IPV4 <address> image=<ok|missing>
+# to the serial console, image= telling whether Docker holds the session image
+# of /opt/studio/image-id (bake.sh loaded it at build time). A disk that does
+# not boot, boots without an IPv4 (as one without /etc/machine-id did:
+# systemd-networkd's DHCPv4 failed) or without the session image, fails here,
+# before it is pushed. The run is on a throwaway overlay: the disk
 # itself is not written.
 #
 #   boot-check.sh <session.qcow2> [bios] [uefi]     (both when none is named)
@@ -50,7 +52,9 @@ cat > "$work/user-data" <<UD
 runcmd:
   - |
     addr=\$(ip -4 -o addr show scope global | awk '{print \$4}' | head -n 1)
-    echo "$marker \${addr:-none}" > /dev/ttyS0
+    img=missing
+    systemctl start docker.service && docker image inspect "\$(cat /opt/studio/image-id)" >/dev/null 2>&1 && img=ok
+    echo "$marker \${addr:-none} image=\$img" > /dev/ttyS0
 UD
 seed="$work/seed.img"
 if command -v cloud-localds >/dev/null; then
@@ -92,15 +96,16 @@ for fw in "$@"; do
   start=$SECONDS
   result="timed out"
   while (( SECONDS - start < timeout )); do
-    if grep -qaE "$marker [0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]+)?" "$log"; then result=ok; break; fi
+    if grep -qaE "$marker [0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]+)? image=ok" "$log"; then result=ok; break; fi
+    if grep -qaE "$marker [0-9./]+ image=missing" "$log"; then result="it booted without the session image in Docker"; break; fi
     if grep -qa "$marker none" "$log"; then result="it booted with no IPv4 (DHCPv4 failed)"; break; fi
     if ! kill -0 "$pid" 2>/dev/null; then result="QEMU exited (a panic or a reboot)"; break; fi
     sleep 2
   done
   stop
   if [[ $result == ok ]]; then
-    printf 'boot-check: %s boots and takes an IPv4 by DHCP in %ss: %s\n' "$fw" "$((SECONDS - start))" \
-      "$(grep -aoE "$marker [0-9./]+" "$log" | head -n 1)"
+    printf 'boot-check: %s boots, takes an IPv4 by DHCP and has the session image in %ss: %s\n' "$fw" "$((SECONDS - start))" \
+      "$(grep -aoE "$marker [0-9./]+ image=ok" "$log" | head -n 1)"
     continue
   fi
   failed+=("$fw")
@@ -114,4 +119,4 @@ for fw in "$@"; do
     printf '\n' >&2
   fi
 done
-(( ${#failed[@]} == 0 )) || { printf 'boot-check: the disk does not boot to an IPv4 under: %s\n' "${failed[*]}" >&2; exit 1; }
+(( ${#failed[@]} == 0 )) || { printf 'boot-check: the disk does not boot to an IPv4 with the session image under: %s\n' "${failed[*]}" >&2; exit 1; }

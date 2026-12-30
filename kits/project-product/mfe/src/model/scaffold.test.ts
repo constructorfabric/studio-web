@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/scaffold.test.ts at 00828880); only the import paths changed.
 /* What is left in the browser after the skeleton moved to the server: the two
  * functions a form needs to show the path it is about to write.

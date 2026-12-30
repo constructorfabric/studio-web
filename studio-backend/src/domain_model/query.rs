@@ -55,6 +55,7 @@
 //! the read model goes. `offset` still works while screens move over.
 
 use async_trait::async_trait;
+use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::cmp::Ordering;
@@ -95,6 +96,12 @@ pub const MAX_DEPTH: usize = 3;
 
 /// How many projects one request's `project_ids` may name.
 pub const MAX_PROJECT_IDS: usize = 200;
+
+/// How many projects the graph is read for at once when the read model cannot
+/// answer a query naming several. One after another, a hundred projects were
+/// a hundred scans in a row (studio-web#1350); all at once they would take
+/// every connection of graph-storage's pool of eight.
+const GRAPH_SCOPES_AT_ONCE: usize = 4;
 
 /// The `where` key that tests an object's concrete type rather than a field.
 pub const TYPE_KEY: &str = "_type";
@@ -2221,13 +2228,14 @@ async fn run_with(
         let owners = if access.is_unconstrained() {
             None
         } else {
-            let mut admitted = Vec::new();
-            for owner in mirror.owners(tenant, &type_ids, scopes.as_deref()).await? {
-                if access.admits_owner(ctx, owner).await {
-                    admitted.push(owner);
-                }
-            }
-            Some(admitted)
+            let owners = mirror.owners(tenant, &type_ids, scopes.as_deref()).await?;
+            let admitted = access.admitted_owners(ctx, owners.iter().copied()).await;
+            Some(
+                owners
+                    .into_iter()
+                    .filter(|o| admitted.contains(o))
+                    .collect(),
+            )
         };
         // A filter on related objects reads only those the caller may read,
         // or it would say whether a hidden object matches: each related
@@ -2254,13 +2262,16 @@ async fn run_with(
                         continue;
                     }
                     narrowed = true;
-                    let mut admitted = Vec::new();
-                    for owner in owners {
-                        if a.admits_owner(ctx, owner).await {
-                            admitted.push(owner);
-                        }
-                    }
-                    readable.push((type_id, Some(admitted)));
+                    let admitted = a.admitted_owners(ctx, owners.iter().copied()).await;
+                    readable.push((
+                        type_id,
+                        Some(
+                            owners
+                                .into_iter()
+                                .filter(|o| admitted.contains(o))
+                                .collect(),
+                        ),
+                    ));
                 }
                 narrowed.then_some(readable)
             }
@@ -2358,8 +2369,9 @@ async fn run_with(
     }
 
     // One over the bound: if it comes back, the read did not see everything.
-    // Several scopes are read one by one, each narrowed in the graph the way
-    // a single scope is, and each under the same bound.
+    // Several scopes are read a few at a time ([`GRAPH_SCOPES_AT_ONCE`]), each
+    // narrowed in the graph the way a single scope is, each under the same
+    // bound, and put together in the order they were named.
     let (found, complete) = match &scopes {
         None => {
             let mut found = store
@@ -2370,12 +2382,21 @@ async fn run_with(
             (found, complete)
         }
         Some(list) => {
+            // The reads made before they are streamed: a closure over the
+            // list's iterator inside the stream is not `Send` for every
+            // lifetime, which the REST handler needs.
+            let reads: Vec<_> = list
+                .iter()
+                .map(|s| store.list_objects(ctx, &type_ids, Some(s.as_str()), Some(scan_limit + 1)))
+                .collect();
+            let reads: Vec<anyhow::Result<Vec<ObjectNode>>> = futures_util::stream::iter(reads)
+                .buffered(GRAPH_SCOPES_AT_ONCE)
+                .collect()
+                .await;
             let mut all = Vec::new();
             let mut complete = true;
-            for s in list {
-                let mut found = store
-                    .list_objects(ctx, &type_ids, Some(s), Some(scan_limit + 1))
-                    .await?;
+            for found in reads {
+                let mut found = found?;
                 complete &= found.len() <= scan_limit;
                 found.truncate(scan_limit);
                 all.extend(found);

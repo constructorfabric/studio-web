@@ -13,9 +13,17 @@ change raises is the README's "Versions"; how a kit installs the SDK is
 
 ## [Unreleased]
 
-Additions only (a patch while the version is 0.x); `version` is unchanged
-until a release is cut.
+A minor while the version is 0.x (README "Versions"): the threads pool of
+`defineKitMfeProject` below is a change a kit's tests may break on; the rest
+are additions. `version` is unchanged until a release is cut.
 
+- `@constructor-studio/shell-sdk/testing` carries the checks every MFE's
+  `init.test.ts` and `lifecycle.test.tsx` repeated: `frontxInitDouble` (a
+  `@gears-frontx/react` double for `init.ts`), `expectMfeInit` (services
+  registered and initialized before `build()`, the plugins in order with
+  `authShared` last, `mfeApp` exported), `withFakeStudioMfeLifecycle`,
+  `expectLifecycleApp` and `lifecycleContent` (what `renderContent` draws,
+  without rendering). Test helpers only; nothing a bundle loads.
 - `KitContentSlotName` names `organization.workspaces.content`, the anchor
   Organization › Workspaces draws above its list (its shell slot domain
   `…shell.slots.organization_workspaces_content.v1`). A kit contributes to it
@@ -26,6 +34,11 @@ until a release is cut.
   (ADR-0094 D8, a label only); the shell labels its own requests the same
   way. `@constructor-studio/mfe-shared` exports `STUDIO_CLIENT_HEADER`,
   `STUDIO_CLIENT_PORTAL`, `STUDIO_CHANNEL_HEADER` and `STUDIO_CHANNEL_UI`.
+- **May break a kit's tests:** `defineKitMfeProject` (`/vitest`) runs a
+  kit's tests in worker threads (`pool: 'threads'`), as the portal's own MFEs
+  do. A test that calls `process.chdir()` (not available in a worker thread)
+  or loads a native addon that is not thread-safe fails there; such a kit
+  passes `{ test: { pool: 'forks' } }` as its `overrides`.
 
 ## [0.2.0]
 

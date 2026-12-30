@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { bytesLabel, numberLabel, overallShare, researchProgressOf, stepShare } from "./research-progress";
 

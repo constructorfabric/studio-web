@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/behaviour.test.ts at 00828880); only the import paths changed.
 // Bounded behaviour coverage: these pin that a question is asked for each
 // action in each state, and is answered only by a passage that names both.

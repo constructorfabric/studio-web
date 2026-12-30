@@ -748,6 +748,11 @@ gears:
         acquire_timeout: "10s"
         idle_timeout: "5m"
         max_lifetime: "30m"
+        # No `SELECT 1` before each statement (studio-web#1358): sqlx
+        # pings on every acquire by default, a round trip per read on a
+        # pool that answers every query's fill check. `max_lifetime` bounds
+        # how long a dead connection can hide; its first use fails once.
+        test_before_acquire: false
     config: {}
 
   # ── studio-scheduler (cron/interval schedules) ──
@@ -1016,10 +1021,18 @@ gears:
         acquire_timeout: "10s"
         idle_timeout: "5m"
         max_lifetime: "30m"
+        # No `SELECT 1` before each statement (studio-web#1358). The gear
+        # holds no connection between statements, so one `get_node` acquired
+        # six times and pinged six times; the gear README says to turn it off
+        # for a remote database.
+        test_before_acquire: false
       params:
-        # Embedding and graph traversal are legitimately slower than a REST
-        # read, so the shared 30s would abort work that is doing its job.
-        statement_timeout: "120s"
+        # Was 120s (studio-web#1359). The gear gives every operation 10 s
+        # (`deadline_interactive_secs`) and cannot cancel a statement already
+        # sent, so a statement abandoned at 9.9 s held one of the eight
+        # connections for up to two minutes. 30s is the shared bound, three
+        # times the gear's own deadline.
+        statement_timeout: "30s"
         lock_timeout: "5s"
         idle_in_transaction_session_timeout: "60s"
         # Vector search. pgvector filters AFTER the approximate HNSW scan, and

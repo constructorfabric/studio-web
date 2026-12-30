@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it } from 'vitest';
 import { chooseFilter, pullSlice } from './filter';
 it('keeps the filter scoped to the project', () => {

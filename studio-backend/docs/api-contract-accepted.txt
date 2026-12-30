@@ -1595,6 +1595,8 @@ request	PUT /studio-kits/v1/organization-kits/{}	version	String	optional
 request	PUT /studio-kits/v1/project-kits/{}	version	String	optional
 request	PUT /studio-kits/v1/project-phase	owner	String	optional
 request	PUT /studio-kits/v1/project-phase	phase	String	required
+request	PUT /studio-kits/v1/session-images/choice	image_id	String	optional
+request	PUT /studio-kits/v1/session-images/choice	mode	String	required
 request	PUT /studio-kits/v1/session-settings	application_credential_id	String	optional
 request	PUT /studio-kits/v1/session-settings	application_credential_secret	String	optional
 request	PUT /studio-kits/v1/session-settings	confirm_vms_only	bool	optional
@@ -6394,6 +6396,31 @@ response	GET /studio-kits/v1/projects/{}/repositories	items.repository_id	String
 response	GET /studio-kits/v1/projects/{}/repositories	total	u32	always
 response	GET /studio-kits/v1/session-image-sync	pinned	Value	optional
 response	GET /studio-kits/v1/session-image-sync	sync	Value	always
+response	GET /studio-kits/v1/session-images	effective_image	String	optional
+response	GET /studio-kits/v1/session-images	error	String	optional
+response	GET /studio-kits/v1/session-images	image_mode	String	always
+response	GET /studio-kits/v1/session-images	items	Vec<{}>	always
+response	GET /studio-kits/v1/session-images	items.artifact	String	optional
+response	GET /studio-kits/v1/session-images	items.booted	bool	always
+response	GET /studio-kits/v1/session-images	items.chosen	bool	always
+response	GET /studio-kits/v1/session-images	items.created_at	String	optional
+response	GET /studio-kits/v1/session-images	items.disk_format	String	optional
+response	GET /studio-kits/v1/session-images	items.firmware_hints	bool	always
+response	GET /studio-kits/v1/session-images	items.id	String	always
+response	GET /studio-kits/v1/session-images	items.last_good	bool	always
+response	GET /studio-kits/v1/session-images	items.name	String	always
+response	GET /studio-kits/v1/session-images	items.release	String	optional
+response	GET /studio-kits/v1/session-images	items.revision	String	optional
+response	GET /studio-kits/v1/session-images	items.size	u64	optional
+response	GET /studio-kits/v1/session-images	items.status	String	always
+response	GET /studio-kits/v1/session-images	items.studio	bool	always
+response	GET /studio-kits/v1/session-images	items.this_release	bool	always
+response	GET /studio-kits/v1/session-images	last_good_image	String	optional
+response	GET /studio-kits/v1/session-images	last_good_release	String	optional
+response	GET /studio-kits/v1/session-images	pinned_image	String	optional
+response	GET /studio-kits/v1/session-images	release	String	optional
+response	GET /studio-kits/v1/session-images	total	u32	always
+response	GET /studio-kits/v1/session-images	verified_by	String	optional
 response	GET /studio-kits/v1/session-settings	credential_set	bool	always
 response	GET /studio-kits/v1/session-settings	settings	Value	optional
 response	GET /studio-kits/v1/session-settings/discovery	flavors	Vec<{}>	always
@@ -6427,6 +6454,7 @@ response	GET /studio-kits/v1/session-settings/discovery	volume_types.gib_left	i6
 response	GET /studio-kits/v1/session-settings/discovery	volume_types.id	String	always
 response	GET /studio-kits/v1/session-settings/discovery	volume_types.name	String	always
 response	GET /studio-kits/v1/session-settings/readiness	error	String	optional
+response	GET /studio-kits/v1/session-settings/readiness	phase	String	optional
 response	GET /studio-kits/v1/session-settings/readiness	report	{}	optional
 response	GET /studio-kits/v1/session-settings/readiness	report.checked_at	u64	optional
 response	GET /studio-kits/v1/session-settings/readiness	report.checks	Vec<{}>	optional
@@ -6434,6 +6462,7 @@ response	GET /studio-kits/v1/session-settings/readiness	report.checks.detail	Str
 response	GET /studio-kits/v1/session-settings/readiness	report.checks.fix	String	optional
 response	GET /studio-kits/v1/session-settings/readiness	report.checks.id	String	optional
 response	GET /studio-kits/v1/session-settings/readiness	report.checks.ok	bool	optional
+response	GET /studio-kits/v1/session-settings/readiness	report.checks.warning	bool	optional
 response	GET /studio-kits/v1/session-settings/readiness	report.fingerprint	String	optional
 response	GET /studio-kits/v1/session-settings/readiness	report.ok	bool	optional
 response	GET /studio-kits/v1/session-settings/readiness	report.request	String	optional
@@ -10930,6 +10959,7 @@ response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.id
 response	POST /studio-kits/v1/session-settings/connect	discovery.volume_types.name	String	always
 response	POST /studio-kits/v1/session-settings/connect	settings	Value	always
 response	POST /studio-kits/v1/session-settings/readiness	error	String	optional
+response	POST /studio-kits/v1/session-settings/readiness	phase	String	optional
 response	POST /studio-kits/v1/session-settings/readiness	report	{}	optional
 response	POST /studio-kits/v1/session-settings/readiness	report.checked_at	u64	optional
 response	POST /studio-kits/v1/session-settings/readiness	report.checks	Vec<{}>	optional
@@ -10937,6 +10967,7 @@ response	POST /studio-kits/v1/session-settings/readiness	report.checks.detail	St
 response	POST /studio-kits/v1/session-settings/readiness	report.checks.fix	String	optional
 response	POST /studio-kits/v1/session-settings/readiness	report.checks.id	String	optional
 response	POST /studio-kits/v1/session-settings/readiness	report.checks.ok	bool	optional
+response	POST /studio-kits/v1/session-settings/readiness	report.checks.warning	bool	optional
 response	POST /studio-kits/v1/session-settings/readiness	report.fingerprint	String	optional
 response	POST /studio-kits/v1/session-settings/readiness	report.ok	bool	optional
 response	POST /studio-kits/v1/session-settings/readiness	report.request	String	optional
@@ -12466,6 +12497,31 @@ response	PUT /studio-kits/v1/project-phase	phase_owner	String	optional
 response	PUT /studio-kits/v1/project-phase	phase_since	String	optional
 response	PUT /studio-kits/v1/project-phase	project_id	String	always
 response	PUT /studio-kits/v1/project-phase	states	Vec<String>	always
+response	PUT /studio-kits/v1/session-images/choice	effective_image	String	optional
+response	PUT /studio-kits/v1/session-images/choice	error	String	optional
+response	PUT /studio-kits/v1/session-images/choice	image_mode	String	always
+response	PUT /studio-kits/v1/session-images/choice	items	Vec<{}>	always
+response	PUT /studio-kits/v1/session-images/choice	items.artifact	String	optional
+response	PUT /studio-kits/v1/session-images/choice	items.booted	bool	always
+response	PUT /studio-kits/v1/session-images/choice	items.chosen	bool	always
+response	PUT /studio-kits/v1/session-images/choice	items.created_at	String	optional
+response	PUT /studio-kits/v1/session-images/choice	items.disk_format	String	optional
+response	PUT /studio-kits/v1/session-images/choice	items.firmware_hints	bool	always
+response	PUT /studio-kits/v1/session-images/choice	items.id	String	always
+response	PUT /studio-kits/v1/session-images/choice	items.last_good	bool	always
+response	PUT /studio-kits/v1/session-images/choice	items.name	String	always
+response	PUT /studio-kits/v1/session-images/choice	items.release	String	optional
+response	PUT /studio-kits/v1/session-images/choice	items.revision	String	optional
+response	PUT /studio-kits/v1/session-images/choice	items.size	u64	optional
+response	PUT /studio-kits/v1/session-images/choice	items.status	String	always
+response	PUT /studio-kits/v1/session-images/choice	items.studio	bool	always
+response	PUT /studio-kits/v1/session-images/choice	items.this_release	bool	always
+response	PUT /studio-kits/v1/session-images/choice	last_good_image	String	optional
+response	PUT /studio-kits/v1/session-images/choice	last_good_release	String	optional
+response	PUT /studio-kits/v1/session-images/choice	pinned_image	String	optional
+response	PUT /studio-kits/v1/session-images/choice	release	String	optional
+response	PUT /studio-kits/v1/session-images/choice	total	u32	always
+response	PUT /studio-kits/v1/session-images/choice	verified_by	String	optional
 response	PUT /studio-kits/v1/session-settings	credential_set	bool	always
 response	PUT /studio-kits/v1/session-settings	settings	Value	optional
 response	PUT /studio-organizations/v1/access-config	document	Value	always
@@ -13459,6 +13515,7 @@ route	GET /studio-kits/v1/project-phases
 route	GET /studio-kits/v1/projects/{}/installations
 route	GET /studio-kits/v1/projects/{}/repositories
 route	GET /studio-kits/v1/session-image-sync
+route	GET /studio-kits/v1/session-images
 route	GET /studio-kits/v1/session-settings
 route	GET /studio-kits/v1/session-settings/discovery
 route	GET /studio-kits/v1/session-settings/readiness
@@ -13882,6 +13939,7 @@ route	PUT /studio-kits/v1/mna/risks/{}
 route	PUT /studio-kits/v1/organization-kits/{}
 route	PUT /studio-kits/v1/project-kits/{}
 route	PUT /studio-kits/v1/project-phase
+route	PUT /studio-kits/v1/session-images/choice
 route	PUT /studio-kits/v1/session-settings
 route	PUT /studio-organizations/v1/access-config
 route	PUT /studio-organizations/v1/access-grants

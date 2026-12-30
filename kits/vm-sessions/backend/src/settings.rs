@@ -63,6 +63,79 @@ pub struct Settings {
     /// it is green for these settings ([`crate::readiness::guard`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub readiness: Option<crate::readiness::Report>,
+    /// Which guest image an OpenStack session boots (§9.3): `follow_release`,
+    /// the default, boots this Studio version's image once it is synced and
+    /// the last good one until then; `pinned` always boots
+    /// [`Settings::pinned_image`]. Set only through the image choice
+    /// (`PUT /session-images/choice`, `vm_image_choose`), which checks the
+    /// image first: an administrator's settings save keeps the stored one.
+    #[serde(default, skip_serializing_if = "ImageMode::is_follow")]
+    pub image_mode: ImageMode,
+    /// The image `pinned` boots, as the choice found it in Glance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_image: Option<GuestImage>,
+    /// The last guest image Studio synced and verified for this cloud, kept so
+    /// launches go on booting it while a new release's image is still
+    /// syncing, is not published, or failed to sync. Written only by the
+    /// sync ([`crate::image_sync`]); a save keeps the stored one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_good_image: Option<GuestImage>,
+}
+
+/// Which guest image sessions boot ([`Settings::image_mode`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageMode {
+    /// This Studio version's image once synced, else the last good one.
+    #[default]
+    FollowRelease,
+    /// The image the administrator chose, whatever the release.
+    Pinned,
+}
+
+impl ImageMode {
+    pub fn is_follow(&self) -> bool {
+        *self == ImageMode::FollowRelease
+    }
+}
+
+/// A guest image in the cloud's Glance, as Studio verified it: active, with
+/// this SHA-512 (Glance's own `os_hash_value`, which launches check again).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuestImage {
+    pub image: Uuid,
+    pub sha512: String,
+    /// The containerDisk it was made from (`cf_studio_artifact`,
+    /// `<repository>@sha256:…`); absent for an administrator's own image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<String>,
+    /// The commit of the Studio release it belongs to (`cf_studio_revision`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    /// The cloud it lives in (`<identity URL>#<project>`): another cloud's
+    /// image is never booted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<String>,
+}
+
+impl GuestImage {
+    /// The release it belongs to, for a person: `sha-<12 hex>` of its
+    /// revision, else its artifact's digest, else its id.
+    pub fn release(&self) -> String {
+        release_name(self.revision.as_deref(), self.artifact.as_deref())
+            .unwrap_or_else(|| self.image.to_string())
+    }
+}
+
+/// `sha-<12 hex>` of a revision, else the short digest of an artifact.
+pub fn release_name(revision: Option<&str>, artifact: Option<&str>) -> Option<String> {
+    if let Some(rev) = revision.map(str::trim).filter(|r| !r.is_empty()) {
+        return Some(format!("sha-{}", rev.chars().take(12).collect::<String>()));
+    }
+    artifact
+        .and_then(|a| a.split_once("@sha256:"))
+        .map(|(_, digest)| format!("sha256:{}", digest.chars().take(12).collect::<String>()))
 }
 
 /// The platform's choice of where IDE sessions run.
@@ -162,21 +235,19 @@ fn default_workspace_gib() -> u32 {
 
 /// The resolved identifiers a cloud launch needs, once every derived one is
 /// known ([`Provider::cloud`]).
-pub struct CloudIds<'a> {
+/// The guest image is not among them: which one a launch boots is
+/// [`crate::image_sync::effective_image`]'s answer.
+pub struct CloudIds {
     pub network: Uuid,
     pub security_group: Uuid,
-    pub image: Uuid,
-    pub sha512: &'a str,
 }
 
 impl Provider {
     /// The cloud launch's identifiers, or what is still missing.
-    pub fn cloud(&self) -> Result<CloudIds<'_>> {
+    pub fn cloud(&self) -> Result<CloudIds> {
         let Provider::OpenStack {
             network,
             security_group,
-            image,
-            sha512,
             ..
         } = self
         else {
@@ -191,12 +262,15 @@ impl Provider {
         Ok(CloudIds {
             network: network.ok_or_else(|| missing("network"))?,
             security_group: security_group.ok_or_else(|| missing("session security group"))?,
-            image: image.ok_or_else(|| missing("guest image"))?,
-            sha512: sha512
-                .as_deref()
-                .ok_or_else(|| missing("guest image checksum"))?,
         })
     }
+}
+
+fn not_ready(what: &str) -> anyhow::Error {
+    anyhow!(
+        "VM sessions are not ready: the {what} is not known yet; run the readiness check on the \
+         Virtual machines screen (vm_check)"
+    )
 }
 
 /// The narrowest a `backend_cidr` may be widened to.
@@ -329,6 +403,9 @@ impl Settings {
         let mut checked = self.clone();
         checked.runtime = SessionRuntime::Pods;
         checked.readiness = None;
+        // Studio's own record, not a setting: a sync that finishes does not
+        // outdate the report.
+        checked.last_good_image = None;
         checked.gpu_organizations.clear();
         for size in checked.sizes.values_mut() {
             size.warm = 0;
@@ -366,8 +443,23 @@ impl Settings {
     pub fn launchable(&self) -> Result<()> {
         self.validate()?;
         self.backend()?;
-        if let Provider::OpenStack { .. } = self.provider {
+        if let Provider::OpenStack { image, sha512, .. } = &self.provider {
             self.provider.cloud()?;
+            // An image to boot: the one recorded, the chosen one, or the last
+            // good one ([`crate::image_sync::effective_image`] picks).
+            let known = match self.image_mode {
+                ImageMode::Pinned => self.pinned_image.is_some(),
+                ImageMode::FollowRelease => {
+                    (image.is_some() && sha512.is_some()) || self.last_good_image.is_some()
+                }
+            };
+            if !known {
+                return Err(if image.is_some() {
+                    not_ready("guest image checksum")
+                } else {
+                    not_ready("guest image")
+                });
+            }
         }
         Ok(())
     }
@@ -460,6 +552,25 @@ impl Settings {
                     "containerDisk must be pinned by SHA-256"
                 );
             }
+        }
+        for chosen in [&self.pinned_image, &self.last_good_image]
+            .into_iter()
+            .flatten()
+        {
+            ensure!(
+                !chosen.image.is_nil() && digest(&chosen.sha512, 128),
+                "a guest image needs a Glance ID and its SHA-512"
+            );
+        }
+        if self.image_mode == ImageMode::Pinned {
+            ensure!(
+                matches!(self.provider, Provider::OpenStack { .. }),
+                "a chosen guest image is for OpenStack clouds"
+            );
+            ensure!(
+                self.pinned_image.is_some(),
+                "image_mode pinned needs the chosen image (pinned_image)"
+            );
         }
         if let Some(allow) = &self.egress_allow {
             crate::egress::validate(allow)?;
@@ -825,4 +936,44 @@ fn a_backend_network_is_private_canonical_and_at_most_a_slash_16() {
             .get("backend_cidr")
             .is_none()
     );
+}
+
+#[test]
+fn a_last_good_or_chosen_image_is_enough_to_launch_and_a_chosen_one_is_checked() {
+    let mut settings: Settings = serde_json::from_value(serde_json::json!({
+        "backend_ip": "10.0.0.1", "default_size": "standard",
+        "sizes": {"standard": {"vcpus": 4, "memory_gib": 8, "flavor": "m1"}},
+        "provider": {"driver": "openstack", "auth_url": "https://keystone.example.com/v3",
+            "network": Uuid::from_u128(2), "security_group": Uuid::from_u128(3)}
+    }))
+    .unwrap();
+    let missing = settings.launchable().unwrap_err().to_string();
+    assert!(missing.contains("guest image"), "{missing}");
+    let image = GuestImage {
+        image: Uuid::from_u128(4),
+        sha512: "a".repeat(128),
+        artifact: None,
+        revision: Some("0123456789abcdef".into()),
+        cloud: None,
+    };
+    assert_eq!(image.release(), "sha-0123456789ab");
+    // The last good image boots while the release's is not there.
+    settings.last_good_image = Some(image.clone());
+    settings.launchable().unwrap();
+    // Pinned needs its image, and only on OpenStack.
+    settings.image_mode = ImageMode::Pinned;
+    assert!(settings.validate().is_err());
+    settings.pinned_image = Some(image.clone());
+    settings.launchable().unwrap();
+    settings.pinned_image = Some(GuestImage {
+        sha512: "short".into(),
+        ..image
+    });
+    assert!(settings.validate().is_err());
+    // Following the release is the default and is not written.
+    settings.image_mode = ImageMode::FollowRelease;
+    settings.pinned_image = None;
+    settings.last_good_image = None;
+    let written = serde_json::to_value(&settings).unwrap();
+    assert!(written.get("image_mode").is_none() && written.get("pinned_image").is_none());
 }

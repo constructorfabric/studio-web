@@ -157,7 +157,9 @@ async fn under_count_the_answer_leaves_whole_and_the_audit_says_what_would_have_
     assert!(detail["code_lines"].as_u64().unwrap() > 0, "{detail}");
 }
 
-#[tokio::test]
+// On tokio's paused clock: the guaranteed audit retries against its 2 s
+// deadline (`studio_kit_ports::audit`), which then takes no real time.
+#[tokio::test(start_paused = true)]
 async fn where_the_audit_is_guaranteed_an_answer_whose_event_is_not_kept_is_not_given() {
     let out = check(
         &Audit::fixed(Arc::new(Down)).guaranteed(true),
@@ -174,7 +176,9 @@ async fn where_the_audit_is_guaranteed_an_answer_whose_event_is_not_kept_is_not_
     assert!(!refusal.contains("Try again"), "{refusal}");
 }
 
-#[tokio::test]
+// On tokio's paused clock: the guaranteed audit retries against its 2 s
+// deadline (`studio_kit_ports::audit`), which then takes no real time.
+#[tokio::test(start_paused = true)]
 async fn where_it_is_not_guaranteed_the_answer_goes_on_without_its_event() {
     let out = check(
         &Audit::fixed(Arc::new(Down)).guaranteed(false),

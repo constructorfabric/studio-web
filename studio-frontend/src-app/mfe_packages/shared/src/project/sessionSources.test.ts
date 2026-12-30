@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { ConnectionDto } from '../connector/connectorTypes';
 import { checkoutDirectory, sessionSources } from './sessionSources';

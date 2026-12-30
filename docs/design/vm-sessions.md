@@ -398,9 +398,10 @@ at once. The boot is the readiness run's to wait for.
 | Stage | `openstack` sees | `kubevirt` sees | Loader step (`editor_launch_step_*`) |
 |---|---|---|---|
 | `scheduling` | `BUILD`, task state `scheduling` or `networking`, or no status yet | the VMI is `Pending` or `Scheduling`, or does not exist yet | `workspace`: Starting the workspace |
-| `attaching_volume` | `BUILD`, task state `block_device_mapping` | the VMI is `Scheduled`: the node attaches the claim and pulls the `containerDisk` | `volume`: Attaching the workspace volume |
-| `booting` (new) | `BUILD`, task state `spawning`, or `ACTIVE` with the port closed | the VMI is `Running` with the port closed | `machine` (new): Starting the machine |
-| `starting_editor` | the port accepts a connection, the readiness path is not 204 | the same, through the launcher Pod's address | `editor`: Starting the editor |
+| `attaching_volume` | — | the VMI is `Scheduled`: the node attaches the claim and pulls the `containerDisk` | `volume`: Attaching the workspace volume |
+| `creating_disk` | `BUILD`, task state `block_device_mapping`: Cinder makes the boot volume from the guest image (a full copy without the image-volume cache: minutes for a large image) | — | `disk`: Creating the virtual machine's disk from the guest image |
+| `booting` | `BUILD`, task state `spawning`, or `ACTIVE` with the port closed | the VMI is `Running` with the port closed | `booting`: Starting the virtual machine |
+| `starting_editor` | `ACTIVE` and the session port accepts a TCP connection, the readiness path is not 204 | the same, through the launcher Pod's address (not detected yet: stays `booting`) | `editor`: Starting the editor |
 
 - Both orders only move forward. A pooled VM's claim (§12) goes from
   `attaching_volume` to `starting_editor`, with no `booting`.
@@ -413,6 +414,28 @@ at once. The boot is the readiness run's to wait for.
 - On KubeVirt, the first start on a node pulls the `containerDisk`, several
   gigabytes, inside `attaching_volume`. A DaemonSet on the virtualisation
   pool can pull it ahead of time; the warm pool also hides it.
+- `creating_disk` (wire string `creating_disk`) is the portal's `disk` step,
+  between `volume` and `booting`, shown only while it is under way, like
+  `booting`.
+
+#### How long a VM session may take to start
+
+A slow boot is never a failed launch. The `session.await_ready` run watches
+in attempts of three minutes; a container session keeps the queue's default
+of five (about 15 minutes) and fails where it always did. A runtime that
+needs longer says so through `SessionDriver::start_wait`: the OpenStack
+driver answers five minutes plus a minute per 2 GiB of the pinned guest
+image (the larger of its virtual and stored size; what Cinder copies onto
+every boot volume), at most 30 minutes (`kits/vm-sessions/backend/src/boot.rs`,
+the same formula as the readiness probe's). The run then has up to twelve
+attempts, and fails only once the session is older than that wait, with
+"did not start within <n> minutes (boot volume from a <size> GiB image)". A
+16 GiB image gets 13 minutes. KubeVirt answers nothing and keeps the default.
+Nova's own limit on waiting for a boot volume (`block_device_allocate_retries`
+× `block_device_allocate_retries_interval`, 180 s by default) still applies:
+where a cloud keeps the default and the copy takes longer, the server goes
+to `ERROR` and the launch fails with that fault; the image-volume cache or a
+larger Nova setting is the cloud's fix.
 
 ### 7.3 Failures
 
@@ -423,10 +446,21 @@ at once. The boot is the readiness run's to wait for.
 | Another error after the create | `ERROR` with its fault | `ErrImagePull`, a crash loop, a volume error | the readiness run fails with that message |
 | The workspace volume is still held by the previous VM | waits up to a minute for `available`, then refuses | waits up to a minute for the VMI to be gone, then refuses | 503 "the workspace volume is still in use" |
 | The user-data would be too large, with many sources | Nova's 64 KiB (encoded) | a Secret's 1 MiB | 400 naming the limit (phase 1); enrolment removes it (phase 4) |
-| The VM boots but the gate never answers | the readiness run retries, then fails; the reaper stops it at its maximum age | the same | as today |
+| The VM boots but the gate never answers | the readiness run retries, then fails and ends the launch: the server is deleted with its boot volume, the workspace volume stays | the same: the VM is deleted, the claim stays | as today; the next launch reattaches the workspace |
 | The infrastructure cannot be reached | Keystone or Nova down: the call fails; at start, sessions are off | the API server or KubeVirt down: the same | 503, as an unreachable cluster |
 | The backend restarts during a launch | the server is listed on the next read; its tokens come from credstore | the VM is listed the same way | the session comes up |
 | A node or hypervisor goes away | the cloud's own live migration, where it has one; else the server is lost and relaunched | `runStrategy: Always` starts it on another node with its claim; the session reboots | the IDE reconnects, or the person opens it again |
+
+When the readiness run gives up on a launch (out of time, out of attempts,
+or a fault such as no capacity), it ends that launch as a Stop would
+(`SessionService::abandon_launch`, from `ready_task.rs`): the runtime is
+destroyed, the organization's allocations are released, and the workspace
+volume is kept. The first real OpenStack launch showed why: the run failed
+with "still starting after 3 minutes" and the server and its 40 GiB boot
+volume stayed ACTIVE, because nothing but the next launch, the idle reaper
+(which needs a browser to have left) or the 12-hour maximum age ended it. A
+session that came up meanwhile, or a newer launch of the same session (a
+different handle), is left alone.
 
 ## 8. The workspace volume
 
@@ -472,7 +506,7 @@ at once. The boot is the readiness run's to wait for.
 |---|---|
 | Base | a distribution's cloud image, LTS, pinned by checksum |
 | Docker | Docker Engine, rootful; the bridge and the address pools in a range that overlaps no routed network (the installation may set its own through the session's environment); log rotation; the installation's mirror when it names one |
-| Session image | the edition's, pulled by digest at build time, so the first start pulls nothing |
+| Session image | the edition's, pulled by digest at build time and **loaded into the guest's Docker storage** by the build (`bake.sh`), so the first start neither pulls nor loads anything |
 | Boot agent | §4.2, with its systemd units |
 | cloud-init | the `ConfigDrive` and `NoCloud` data sources only, so it never waits on a metadata service |
 | Guest support | the virtio drivers, the QEMU guest agent |
@@ -522,7 +556,44 @@ KubeVirt.
    So `machine-id.sh` leaves an **empty** `/etc/machine-id`, as a stock
    cloud disk ships (systemd writes the guest's own id at first boot, and
    D-Bus's id links to it), and the build asserts it is there and empty.
-3. The disk is converted to compressed qcow2 and wrapped as a
+   The root is grown to 24 GiB (`DISK_SIZE`): the OS and the loaded
+   Glasshouse session image (~8 GB of layers) with headroom. The image's
+   `min_disk` follows from that virtual size, and the boot volume
+   (`boot_gib`, 40 GiB by default) must not be smaller; cloud-init grows the
+   root to the volume at first boot.
+3. **The bake: the session image is loaded at build time.** The first disk
+   carried the session image as an archive (`/opt/studio/session.tar`), and
+   the boot agent ran `docker load` on every VM's first boot. On a real
+   OpenStack cloud the guest booted fine (UEFI, DHCPv4, cloud-init done in
+   69 s) and then sat on *Starting the virtual machine* for more than
+   15 minutes: loading the ~8 GB archive over a network block volume on
+   4 vCPUs took longer than the session start waits. So `build.sh` runs
+   `bake.sh` on the customised disk: one boot under UEFI with KVM, written
+   in place, with the archive attached as a read-only raw virtio disk
+   (serial `studio-session-tar`, so the root never holds the archive beside
+   the loaded layers) and a NoCloud seed whose user-data writes a script
+   into `/run` and starts it as a transient unit after `cloud-final`. The
+   script runs `docker load` from that device, checks `docker image
+   inspect` of `/opt/studio/image-id`, removes any `session.tar`, stops
+   Docker, runs `cloud-init clean --logs`, leaves an empty
+   `/etc/machine-id` (as `machine-id.sh`), clears `/var/lib/cloud`, the
+   DHCP leases, the journal (relinquished to `/run` first), the logs of
+   that boot, the random seed and what cloud-init rendered for the seed
+   (netplan, SSH host keys), runs `fstrim -av`, prints `STUDIO-BAKE-DONE`
+   on the serial console and powers off. The seed creates no user, keeps
+   the hostname and writes no APT sources, and nothing of it stays on the
+   disk: the data sources are still `ConfigDrive` and `NoCloud`, and the
+   first boot on a cloud finds no instance and runs cloud-init as a new
+   one. `bake.sh` fails on a `STUDIO-BAKE-FAILED` line, on QEMU exiting
+   without the marker, or after 20 minutes; `build.sh` then asserts with
+   libguestfs that Docker's image store is there, the archive and
+   cloud-init's instance are not, `/etc/machine-id` is empty and the data
+   sources are unchanged. The boot agent keeps the `docker load` fallback
+   only for a disk that still has the archive; with neither, it fails the
+   session with a message to the journal and the console. The job's
+   summary reports the archive's size and the compressed disk's without
+   and with the loaded image.
+4. The disk is converted to compressed qcow2 and wrapped as a
    **`containerDisk`**: an OCI image with the disk under `/disk/`, owned by
    the hypervisor's user. It is pushed **by digest to the same registry as
    the session image**, as `cf-studio-session-vm` (and
@@ -531,25 +602,27 @@ KubeVirt.
    session image's digest, the source revision and the disk's SHA-512
    (`studio.session.image`, `org.opencontainers.image.revision`,
    `studio.disk.sha512`).
-4. **The boot check.** After the build, `boot-check.sh` boots the disk in
+5. **The boot check.** After the build and the bake, `boot-check.sh` boots the disk in
    QEMU with KVM, once under **BIOS** (SeaBIOS on an i440fx machine, a
    cloud's default) and once under **UEFI** (OVMF on q35, what the Glance
    hints ask for), on a throwaway overlay, with a virtio NIC on QEMU's user
    network and a NoCloud seed as a cloud's config drive would carry it
    (network-config v2 with DHCPv4 on the virtio NIC; user-data whose
-   `runcmd` prints `STUDIO-BOOTCHECK-IPV4 <address>` to the serial
-   console). It waits up to five minutes for that line with an IPv4. A
-   disk that does not boot, or boots without an address, under either
-   firmware fails the job before anything is pushed, with the console's
+   `runcmd` prints `STUDIO-BOOTCHECK-IPV4 <address> image=<ok|missing>`
+   to the serial console, `image=` telling whether Docker holds the session
+   image). It waits up to five minutes for that line with an IPv4 and
+   `image=ok`. A disk that does not boot, boots without an address, or
+   without the session image, under either firmware fails the job before anything is pushed, with the console's
    tail (or the note that it stayed empty) in the log. Both findings above
    fail it.
-5. Before the build, Trivy scans the session image the guest will carry, by
+6. Before the build, Trivy scans the session image the guest will carry, by
    its digest; before the push, it reads the guest's root filesystem, the
-   session image's tar left out. Both are held to one gate: no fixable
+   session image's layers in Docker's storage (`/var/lib/docker/overlay2`)
+   left out. Both are held to one gate: no fixable
    CRITICAL, and a finding fails the job before anything is pushed. The
    session image's own publishing step pushes it unscanned: this job is
    where it is gated, for the images a guest carries.
-6. **Rebuilt** when the session image changes, and weekly for the operating
+7. **Rebuilt** when the session image changes, and weekly for the operating
    system's updates. The guest has no network to update from, so a security
    fix is a rebuild. *Not yet automatic:* the delivery workflow has no
    schedule, so an installation that runs VM sessions dispatches the rebuild
@@ -629,7 +702,64 @@ KubeVirt.
   `GET|POST|DELETE /studio-kits/v1/session-image-sync` and the MCP tool
   `vm_image_sync` (`action`: `status`, `start`, `cancel`). The check `image`
   is ok when this release's image is active in Glance with the build's
-  SHA-512, and fails with the sync's progress while it is syncing.
+  SHA-512; while it is syncing, missing from the registry or failed, the
+  check is a warning when a last good image boots in its place, and a
+  failure only when nothing can boot.
+
+  **The last good image.** An installation that follows `main` is
+  promoted every night, and each promotion names a new release's guest
+  image: until it is synced (gigabytes) the backend has no image of its
+  own release, and a commit whose guest image was never built never gets
+  one. Launches therefore never wait on the sync. A finished sync records
+  the image it pinned twice in the settings: `provider.image` and
+  `provider.sha512` as before, and `last_good_image` (the Glance id, the
+  SHA-512 Glance stores, the release's `cf_studio_artifact` and
+  `cf_studio_revision`, and the cloud), which only the sync writes and an
+  administrator's save keeps. Following the release, a launch boots, in
+  this order: the administrator's own image the settings name; the image
+  this backend synced; the Studio image the settings record (before the
+  backend has looked it up after a restart); the last good image. The
+  readiness check `image` then reads "syncing `<release>` …; launches use
+  `<previous release>`'s image (`<id>`)", "`<release>`'s guest image is not
+  published; launches use …" or "the last sync of `<release>` failed …;
+  launches use …" as a warning, which blocks neither `both` nor `vms`, and
+  fails only where none of those images is active in Glance with its
+  SHA-512. Pruning keeps the last good image and a chosen one whatever
+  their age, beside what launches boot and what servers boot from.
+
+  **Choosing the image.** `image_mode` in the settings says how sessions
+  pick: `follow_release` (the default, as above) or `pinned`, which always
+  boots `pinned_image`, whatever the release. Both are set only through the
+  choice, which checks the image first, so a settings save keeps them:
+  - `GET /studio-kits/v1/session-images` (MCP `vm_images`) lists this
+    repository's Studio guest images in the project's Glance (private,
+    with a `cf_studio_artifact` of this repository) and the
+    administrator's own image the settings name, newest first, each with
+    its release (`sha-<12 hex>` of `cf_studio_revision`), `created_at`,
+    size, `disk_format`, status and whether it carries the firmware hints,
+    marked `this_release`, `chosen`, `last_good` and `booted` (what a
+    launch boots now);
+  - `PUT /studio-kits/v1/session-images/choice` (MCP `vm_image_choose`)
+    takes `{mode: follow_release}` or `{mode: pinned, image_id}`. A pinned
+    image must be active with a SHA-512 in Glance; a Studio guest image's
+    SHA-512 must also be its build's, read from the registry by its
+    `cf_studio_artifact` (the direct upload's, or a volume import's
+    `cf_studio_disk_sha512`), where the registry still has the build
+    (`verified_by: registry`; otherwise Glance's own hash stands,
+    `verified_by: glance`). It saves over the settings it read, so a save
+    in between is not overwritten.
+
+  Platform administrators only, as the other VM settings routes. With
+  `pinned` the release sync still runs in the background and records the
+  last good image, without changing what launches boot; the check `image`
+  passes while the chosen image is active with its SHA-512, says which it
+  is and whether this release's image is in Glance to take, and fails
+  (blocking) when the chosen image is gone, rather than booting another.
+  Connecting another cloud resets the choice and the last good image. A
+  server records the image it was created from (`cf.studio.image` in its
+  metadata), and the start wait (§7.2) is the one for that image's size,
+  so a session started before the choice moved waits for the image it
+  actually boots.
 
   **Firmware hints.** Every image Studio publishes carries
   `hw_firmware_type=uefi` and `hw_machine_type=q35`, so Nova boots it with
@@ -640,8 +770,9 @@ KubeVirt.
   image is left as it is: the check passes with a warning (and the
   `openstack image set` command as its fix) when it lacks
   `hw_firmware_type`. A launch
-  where the settings leave the image to Studio and nothing is pinned yet is
-  refused with "the guest image of this Studio release is not synced yet".
+  where the settings leave the image to Studio and neither a pinned nor a
+  last good image is known is refused with "the guest image of this Studio
+  release is not synced yet".
 
   **Where Glance refuses uploads.** Some clouds' Glance policy keeps
   `upload_image` from the project's roles: `PUT /v2/images/{id}/file`
@@ -1036,10 +1167,15 @@ paths (500). The paths' check boots one short-lived probe server:
   (Ubuntu, Debian, Fedora, CentOS, Rocky, AlmaLinux, openSUSE, RHEL; never
   Windows or CirrOS, nor Studio's own images): the script needs only
   cloud-init and Python 3 (cloud-init depends on it), and a small image
-  boots well within the five minutes. Only when the project has none does
-  the probe boot from the guest image the settings pin (when Glance has it
-  active); Cinder copies that image onto the boot volume, which for a large
-  one may outlast the check, and the failure then says so;
+  boots in well under a minute. Only when the project has none does the
+  probe boot from the guest image the settings pin (when Glance has it
+  active); Cinder copies that image onto the boot volume;
+- a wait that fits the image: five minutes plus a minute per 2 GiB of it
+  (the larger of its virtual and stored size), at most 30
+  (`boot::Timing`). While it waits, the readiness `GET` carries `phase`:
+  the probe's boot volume being made from the image (Nova `BUILD`,
+  `block_device_mapping`), the VM booting, the poll on 3003, the probe
+  testing its outbound paths, the probe being deleted;
 - the config drive only, no metadata service: a `#cloud-config` that writes
   the script and its config and starts it as a transient unit;
 - its own group, `studio-vm-probe-<installation>` (tagged like the session
@@ -1053,15 +1189,32 @@ poll, which is the `backend_ip` the session group must admit; it tries the
 gateway URL (any HTTP answer counts) and each `/32` entry of the allow-list
 on each port (TCP connect; UDP only for DNS on 53; a wider network is not
 dialled). The backend polls until the script is done. The server, its port
-and its group are always deleted, after five minutes at most and on error
-too; a check first deletes what an interrupted earlier one left.
+and its group are always deleted, after the wait at most and on error too;
+a check first deletes what an interrupted earlier one left.
+
+**A slow boot is a warning, not a blocker.** When the wait runs out while
+the probe is still building (Cinder still making the boot volume, or Nova
+still in `BUILD`), the network was never tested, and nothing says it is
+broken: `backend_path` is a warning (`warning: true`, not ok) reading "the
+probe VM did not finish booting within <n> min (boot volume from a <size>
+GiB image)", `gateway_path`, `egress_<n>` are "not tested" warnings, and the
+report carries no request for the infrastructure team. Only a probe that is
+`ACTIVE` and still does not answer on 3003 fails `backend_path` with the
+route to ask for. A warning never refuses `both` or `vms`
+(`readiness::usable`: a check ran and none is a blocking failure); the
+blocking ones are the cloud's sign-in, a volume type, the image, the security
+group, quota, a probe that cannot start, and the network paths when the
+probe answers or fails to. The `settings` check still needs `backend_ip`
+(or `backend_cidr`): a first check that only warns cannot detect it, so it
+is set by hand or by a later check.
 
 | Check | Passes when | The fix it offers |
 |---|---|---|
 | `security_group` | the managed group is created or reconciled (its id is recorded), or the named group admits the backend alone and closes egress where the list is set | the credential's Neutron rights, or the named group's rules |
-| `backend_path` | the credential signs in with compute, network, image and volume endpoints and a readable network; the probe server starts; the backend reaches it on 3003; it sees the backend connect from a private address. That detected address is recorded as `backend_ip` (authoritative for the managed group, which follows it at once). An address other than the recorded one is said, with a `backend_cidr` to set (the subnet Neutron shows it in, else its /23), never set by Studio; with `backend_cidr` set, the address must lie in it | quota, a flavor or an image for the probe; a route from the cluster to the subnet on TCP 3003; one fixed private source address (SNAT) for the backend |
+| `backend_path` | (a warning, never blocking, when the probe is still building at the end of its wait) the credential signs in with compute, network, image and volume endpoints and a readable network; the probe server starts; the backend reaches it on 3003; it sees the backend connect from a private address. That detected address is recorded as `backend_ip` (authoritative for the managed group, which follows it at once). An address other than the recorded one is said, with a `backend_cidr` to set (the subnet Neutron shows it in, else its /23), never set by Studio; with `backend_cidr` set, the address must lie in it | quota, a flavor or an image for the probe; a route from the cluster to the subnet on TCP 3003; one fixed private source address (SNAT) for the backend |
 | `gateway_path` | the VM got an HTTP answer from the gateway URL | `backend.sessionApi.vmService`, or a gateway the subnet reaches |
 | `egress_<n>` | the VM reached entry n on its ports | a route to the entry |
+| `closed_egress` (order 600, closed-egress editions only) | the session API listener is on, `egress_allow` is set, `gateway_url` lies inside it, and the session group (reconciled first where Studio manages it) closes egress by the driver's evaluation | the setting to set, an example `egress_allow`, the rule that lets out too much and whether a reconcile removes it (§15.2) |
 
 With them comes the report's `request`, a plain-English request for the
 infrastructure team: the project and network ids, the subnet, the backend's
@@ -1383,6 +1536,8 @@ means Studio manages it:
 | `backend_ip` | the address the probe VM sees the backend connect from (readiness `backend_path`, part B) |
 | `gateway_url` | not stored: the chart's internal session API address, read at each driver build and check (part B) |
 | `provider.image`, `provider.sha512` | the guest image of this release, synced into Glance (readiness `image`, part C); the background sync records them too when it ends, so a restart boots the image at once and its sync reuses it instead of uploading again |
+| `last_good_image` | the background sync, when it ends: the image launches fall back to while a later release's is not there (§9.3) |
+| `image_mode`, `pinned_image` | never derived: the administrator's choice through `PUT /studio-kits/v1/session-images/choice` (`vm_image_choose`), which checks the image; a save keeps them (§9.3) |
 | `backend_cidr` | never: the administrator's own, which `backend_path` suggests when the detected address moves |
 
 | Route (`/studio-kits/v1/session-settings…`) | MCP | What it does |
@@ -1391,7 +1546,7 @@ means Studio manages it:
 | `POST /connect` | `vm_connect` | sign in, discover, fill what has a single answer, propose sizes, save |
 | `GET /readiness` | `vm_setup_status` (with the settings) | the last finished report, and whether a check is running |
 | `POST /readiness` | `vm_check` | start every registered check (`readiness::Probe`, in `order`) in the background, or answer the running one; save what the passed checks derive and the report |
-| `PUT` | `ide_session_settings_set`, `ide_session_runtime_set` | save; `vms`/`both` need a green report for these settings (`409` otherwise); `vms` also needs one under 30 minutes old and `confirm_vms_only: true` |
+| `PUT` | `ide_session_settings_set`, `ide_session_runtime_set` | save; `vms`/`both` need a report without a blocking failure for these settings (`409` otherwise; a slow-boot warning does not block); `vms` also needs one under 30 minutes old and `confirm_vms_only: true` |
 
 The checks, in order:
 
@@ -1399,10 +1554,43 @@ The checks, in order:
 |---|---|---|---|
 | 0 | `cloud`: the credential signs in to the project the settings name | A | `provider.project` |
 | 50 | `volume_type`: the type has quota left for a root volume (*volume type X has no quota* otherwise); unset, one with quota is picked | A | `provider.volume_type` |
-| 100 | `image`: this release's guest image active in Glance; a missing one starts the sync and the check fails with its progress (§9.3) | C | `provider.image`, `provider.sha512` |
+| 100 | `image`: this release's guest image active in Glance; a missing one starts the sync, and the check warns with its progress while a last good image boots in its place, fails when none can; with `image_mode: pinned`, the chosen image active with its SHA-512 (§9.3) | C | `provider.image`, `provider.sha512` |
 | 200 | `security_group`: the managed group created or reconciled; a named one checked (§13.2) | B | `provider.security_group` |
 | 500 | `backend_path`, then `gateway_path` and `egress_<n>`: the probe server (§13.2), with the report's `request` | B | `backend_ip` |
+| 600 | `closed_egress`, only where the edition guarantees `session-egress-closed` (Glasshouse): what the session service asks before every VM launch (below) | — | |
 | 1000 | `settings`: every value a launch needs is resolved (`launchable()`) | A | |
+
+**`closed_egress`** (found on a real install: the screen read *Ready* and
+the first VM session was refused with "this installation guarantees closed
+session egress and the session runtime does not confine it"). Where the
+edition guarantees closed session egress, the session service refuses a
+launch unless the session API listener is on (`session_api_bind`) and the
+driver answers `egress_closed` (§13.2). The check asks the same and blocks
+`both` and `vms` on what fails, each with its fix under Details (the
+listener beside the first of the others, which are taken in order):
+
+- the session API listener is off: the kit reads `STUDIO_SESSION_API_BIND`,
+  the variable the core's `session_api_bind` comes from (the chart sets it
+  with `backend.sessionApi.vmService` or the closed session policy);
+- `egress_allow` is not set: *this edition closes session egress: set
+  egress_allow (DNS, the session API at gateway_url, the installation Git
+  and mirrors) in Advanced*, with an example list built from what is known:
+  the session subnet's `dns_nameservers` as UDP 53, `gateway_url`'s address
+  and port as TCP, placeholders for the rest;
+- `gateway_url` is unset, names a host name, or lies outside the egress
+  (neither `backend_ip` nor a TCP entry of `egress_allow` with its port,
+  §13.6): the fix names the TCP entry to add;
+- the session group, after Studio has reconciled it where it manages it,
+  does not close egress by the driver's own evaluation
+  (`CloudApi::group_egress`, behind `egress_closed` too): the detail names
+  each rule that lets out more than the list (Neutron's default open egress
+  rule is the usual one), and the fix says whether a reconcile would help
+  (Studio's group, reconciled just now: no; reconcile refused: once the
+  credential may manage rules; a group the settings name: Studio never
+  changes it).
+
+Elsewhere the check is not shown. On KubeVirt the readiness run has no such
+check yet; the driver's NetworkPolicy evaluation still guards each launch.
 
 A check that fails leaves the settings as it found them, so a run that
 stops partway saves only what the passed checks produced. The probe boots a
@@ -1431,12 +1619,14 @@ The same for every driver.
 | `ide_session_sizes` | the same | the sizes, whether the organization may use each, and why not | 2 |
 | `ide_session_pools` | platform administrator | each size's pool: `ready`, schedule, VMs by state, hours this week | 4 |
 | `ide_session_pool_set` | platform administrator | set `ready` and the schedule of a size | 4 |
-| `ide_session_runtime_set` | platform administrator | where sessions run: `pods`, `vms` or `both` (§15.1); `vms`/`both` only after a green readiness check, `vms` with `confirm_vms_only` (§15.2); applies at the next launch | amendment |
+| `ide_session_runtime_set` | platform administrator | where sessions run: `pods`, `vms` or `both` (§15.1); `vms`/`both` only after a readiness check without a blocking failure (warnings pass), `vms` with `confirm_vms_only` (§15.2); applies at the next launch | amendment |
 | `vm_setup_status` | platform administrator | whether the cloud is connected, its project, where sessions run, the last readiness report with each fix | amendment 2026-12-29 |
 | `vm_discover` | platform administrator | what the connected project offers: networks, flavors, volume types, quotas | amendment 2026-12-29 |
 | `vm_connect` | platform administrator | connect the cloud with the identity URL and an application credential; Studio picks single choices and proposes sizes | amendment 2026-12-29 |
 | `vm_check` | platform administrator | run the readiness check (§15.2): image, security group, the network paths a probe VM tests, every value a launch needs; saves what passed checks derive; waits up to 90 s, then `running` (`result_only` follows it) | amendment 2026-12-29 |
 | `vm_image_sync` | platform administrator | this release's guest image in Glance (§9.3): `status` (default), `start`, `cancel` | amendment 2026-12-29 |
+| `vm_images` | platform administrator | the guest images sessions may boot, marked `this_release`, `chosen`, `last_good`, `booted` (§9.3) | |
+| `vm_image_choose` | platform administrator | `mode`: `follow_release` (default) or `pinned` with `image_id`, checked first (§9.3) | |
 | `organization_limits`, `organization_limit_set` | platform administrator, account manager | ADR-0085's limits table, the session sizes and GPUs among them | 2, from the `quotas` kit |
 
 The stage is also the readiness run's phase, which `task_run` reads. With

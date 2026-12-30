@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/product.test.ts at 00828880); only the import paths changed.
 /* What the product step offers for picking, and what a product project's
  * session is launched with. The composing is the engine's and is pinned in

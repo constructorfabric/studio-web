@@ -1602,12 +1602,25 @@ async fn a_throttle_one_read_meets_holds_the_reads_beside_it() {
         .await;
     let driver = patient_driver();
     let auth = mock.auth();
+    let root = super::client::instance_root(&auth.base_url).to_owned();
     let started = std::time::Instant::now();
     let (first, (second, second_done)) = tokio::join!(
         driver.pull_request_files(&auth, "acme/platform/app", 1),
         async {
-            // Sent once the first one has been told to wait.
-            tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+            // Sent once the first one has been told to wait: the driver's
+            // throttle holds the installation. A signal, not a guess at how
+            // long the first answer takes on a loaded runner. (A runner that
+            // stalls past the whole hold sees the first read's retry instead,
+            // which comes after the hold too.)
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let first_path = format!("{PROJECT}/merge_requests/1/diffs");
+            while driver.gate.wait(&root).is_none() && mock.calls(&first_path).len() < 2 {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the first read never met its 429"
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
             let files = driver
                 .pull_request_files(&auth, "acme/platform/app", 2)
                 .await;

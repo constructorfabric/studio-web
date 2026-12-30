@@ -24,9 +24,9 @@ name = "audit_kit"
 doctest = false
 
 [features]
-# The store tests' throwaway PostgreSQL (`src/test_pg.rs`), turned on for the
+# The store tests' throwaway PostgreSQL (`crate::test_pg`), turned on for the
 # crate's own tests by its dev-dependencies.
-test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "dep:tokio-postgres"]
+test-support = ["dep:tokio-postgres"]
 
 [dependencies]
 studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
@@ -71,13 +71,12 @@ toolkit-db = { package = "cf-gears-toolkit-db", version = "=0.19.1", features = 
 toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
 
-# `test-support` only: one PostgreSQL per test process (`src/test_pg.rs`).
-testcontainers = { version = "0.23", optional = true }
-testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
-libc = { version = "0.2", optional = true }
+# `test-support` only: the store tests reach the server directly.
 tokio-postgres = { version = "0.7", optional = true }
 
 [dev-dependencies]
 # The crate's own tests take its `test-support`: a member of the workspace
 # tests itself (`cargo test -p audit-kit`, or with the rest, `--workspace`).
 audit-kit = { path = ".", features = ["test-support"] }
+# The throwaway PostgreSQL (`crate::test_pg`): the workspace's test harness.
+studio-test-support = { path = "../../../studio-backend/crates/studio-test-support" }

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The kit's names are the protocol's (ADR-0080 §4): every message, capability
  * and event the ide kit spells is in `kits/ide/bridge/protocol.json`, the one file

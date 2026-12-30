@@ -1,32 +1,19 @@
-import { describe, expect, it, vi } from 'vitest';
+// @vitest-environment node
+import { describe, it, vi } from 'vitest';
+import { expectMfeInit } from '@constructor-studio/shell-sdk/testing';
 
-const build = vi.fn(() => ({ id: 'api-docs-mfe-app' }));
-const use = vi.fn();
-const createFrontX = vi.fn(() => ({ use }));
-const register = vi.fn();
-const initialize = vi.fn();
-const queryCacheShared = vi.fn(() => 'query-cache-shared-plugin');
-const i18n = vi.fn(() => 'i18n-plugin');
-use.mockImplementation(() => ({ use, build }));
+const frontx = await vi.hoisted(async () =>
+  (await import('@constructor-studio/shell-sdk/testing')).frontxInitDouble('api-docs-mfe-app')
+);
 
-vi.mock('@gears-frontx/react', () => ({
-  createFrontX,
-  apiRegistry: { register, initialize },
-  i18n,
-  queryCacheShared,
-}));
-
-const { authShared } = vi.hoisted(() => ({ authShared: vi.fn(() => 'auth-shared-plugin') }));
-vi.mock('@constructor-studio/mfe-shared', () => ({ authShared }));
-
+vi.mock('@gears-frontx/react', () => frontx.module);
+vi.mock('@constructor-studio/mfe-shared', () => ({ authShared: frontx.authShared }));
 
 describe('api-docs-mfe init', () => {
-  it('builds the app with the shared session', async () => {
-    const module = await import('./init');
-    expect(register).not.toHaveBeenCalled();
-    expect(initialize).toHaveBeenCalledTimes(1);
-    // authShared last: without it every read goes out with no bearer (401).
-    expect(use.mock.calls).toEqual([['i18n-plugin'], ['query-cache-shared-plugin'], ['auth-shared-plugin']]);
-    expect(module.mfeApp).toEqual({ id: 'api-docs-mfe-app' });
+  it('registers no service and builds the app with the shared session last', async () => {
+    await expectMfeInit(frontx, () => import('./init'), {
+      services: [],
+      plugins: ['i18n', 'query-cache-shared', 'auth-shared'],
+    });
   });
 });

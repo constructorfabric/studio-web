@@ -6,6 +6,7 @@
   "editor_runtime_vm": "آلة افتراضية",
   "editor_launch_step_booting": "جارٍ تشغيل الجهاز الافتراضي",
   "editor_launch_step_volume": "جارٍ إرفاق وحدة تخزين مساحة العمل",
+  "editor_launch_step_disk": "جارٍ إنشاء قرص الجهاز الافتراضي من صورة الضيف (تستغرق الصورة الكبيرة بضع دقائق)",
   "editor_launch_step_clone": "جارٍ استنساخ المصادر",
   "editor_launch_step_cloning": "جارٍ استنساخ {repository} ({index} من {total})",
   "editor_launch_step_editor": "جارٍ تشغيل المحرّر",
