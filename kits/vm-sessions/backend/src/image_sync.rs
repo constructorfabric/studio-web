@@ -28,8 +28,9 @@
 //!   4. checks Glance's own `os_hash_value` against the build's SHA-512 and
 //!      pins the image for launches ([`ImageSync::pinned`]);
 //!      where Glance refuses uploads, step 3 goes through a Cinder volume
-//!      instead ([`import_volume`]), and the pin records the SHA-512 of the
-//!      raw volume Glance stores;
+//!      instead ([`import_volume`]), and the pin records the SHA-512 Glance
+//!      stores of the image Cinder made of the volume (qcow2, or raw where
+//!      the cloud refuses qcow2);
 //!   5. prunes this repository's images of releases older than the previous
 //!      two that no server boots from and no setting names.
 //!
@@ -1325,7 +1326,8 @@ fn cloud_key(cloud: &CloudSettings) -> String {
 pub struct SyncOutcome {
     pub image_id: Uuid,
     /// The SHA-512 Glance stores, which launches check: the build's disk's
-    /// for a direct upload, the raw volume's through a volume.
+    /// for a direct upload; through a volume, Glance's hash of the image
+    /// Cinder made of it (qcow2, or raw).
     pub sha512: String,
     /// The build's qcow2 SHA-512 (`studio.disk.sha512`).
     pub disk_sha512: String,
