@@ -79,6 +79,18 @@ pub trait Cloud: Send + Sync {
     async fn prepare(&self, _port: u16) -> Result<()> {
         Ok(())
     }
+    /// What a new server's boot volume copies from its image, GiB
+    /// ([`crate::boot::image_gib`]), where the runtime boots from one; `None`
+    /// for a runtime whose start the default wait covers.
+    async fn boot_image_gib(&self) -> Result<Option<u64>> {
+        Ok(None)
+    }
+    /// [`Self::state`] for the portal's loader, finer where the runtime can
+    /// tell more (the guest already listening on the session `port`: the IDE
+    /// is starting).
+    async fn launch_stage(&self, handle: &str, _port: u16) -> Result<Option<LaunchStage>> {
+        self.state(handle).await
+    }
 }
 
 /// How long a runtime's answer on closed egress is kept before it is read
@@ -210,6 +222,11 @@ struct Driver {
     settings: Settings,
     probe: Client,
     egress: tokio::sync::Mutex<Option<(Instant, bool)>>,
+    /// [`Cloud::boot_image_gib`], once read: the image is pinned in the
+    /// settings this driver was built from.
+    boot_gib: tokio::sync::Mutex<Option<u64>>,
+    /// The IDE runtime's session port.
+    port: u16,
 }
 
 struct Factory;
@@ -262,6 +279,8 @@ impl DriverFactory for Factory {
             settings,
             probe: client().timeout(Duration::from_secs(2)).build()?,
             egress: Default::default(),
+            boot_gib: Default::default(),
+            port: runtime.container_port,
         });
         pool::start(&driver, runtime);
         let prepared = driver.clone();
@@ -463,7 +482,31 @@ impl SessionDriver for Driver {
         Ok(sessions)
     }
     async fn launch_stage(&self, handle: &str) -> Option<LaunchStage> {
-        self.cloud.state(handle).await.ok().flatten()
+        self.cloud
+            .launch_stage(handle, self.port)
+            .await
+            .ok()
+            .flatten()
+    }
+    /// A server boots from a volume Cinder makes from the guest image: the
+    /// wait grows with the image ([`crate::boot::Timing`]), so a slow copy
+    /// is a slow start, not a failed one.
+    async fn start_wait(&self, _handle: &str) -> Option<StartWait> {
+        let gib = {
+            let mut kept = self.boot_gib.lock().await;
+            match *kept {
+                Some(gib) => gib,
+                None => {
+                    let gib = self.cloud.boot_image_gib().await.ok().flatten()?;
+                    *kept = Some(gib);
+                    gib
+                }
+            }
+        };
+        Some(StartWait {
+            within: crate::boot::Timing::REAL.within(gib),
+            why: format!("boot volume from a {gib} GiB image"),
+        })
     }
     async fn launch_fault(&self, handle: &str) -> Option<String> {
         self.cloud
@@ -559,6 +602,9 @@ mod egress_tests {
             async fn egress_closed(&self) -> Result<bool> {
                 self.0.egress_closed().await
             }
+            async fn boot_image_gib(&self) -> Result<Option<u64>> {
+                Ok(Some(16))
+            }
         }
         let d = Driver {
             pool: pool::Pool::default(),
@@ -567,6 +613,8 @@ mod egress_tests {
             settings: crate::fake::settings(),
             probe: client().build().unwrap(),
             egress: Default::default(),
+            boot_gib: Default::default(),
+            port: 3003,
         };
         (d, runtime)
     }
@@ -579,6 +627,16 @@ mod egress_tests {
         assert_eq!(runtime.reads.load(Ordering::SeqCst), 2);
         *runtime.answer.lock().unwrap() = Ok(true);
         assert!(d.egress_closed().await);
+    }
+
+    #[tokio::test]
+    async fn a_vm_session_waits_for_a_boot_from_its_image() {
+        let (d, _) = driver(Ok(true));
+        let wait = d.start_wait("server:port").await.unwrap();
+        // The 16 GiB guest image: 5 minutes and 8 more.
+        assert_eq!(wait.within, Duration::from_secs(13 * 60));
+        assert_eq!(wait.why, "boot volume from a 16 GiB image");
+        assert_eq!(*d.boot_gib.lock().await, Some(16));
     }
 
     #[tokio::test]

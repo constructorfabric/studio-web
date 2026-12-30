@@ -18,6 +18,7 @@ import {
   suggestedCidr,
   syncProgress,
   updateOf,
+  usable,
   withFlavor,
 } from './model';
 
@@ -116,6 +117,26 @@ describe('readiness on the screen', () => {
     expect(runtimeBlock(null)).toBe('readiness_missing');
     expect(runtimeBlock(report(false))).toBe('readiness_failed');
     expect(runtimeBlock(report(true))).toBeNull();
+  });
+  it('lets a slow probe boot through: a warning shows, it does not block', () => {
+    const slow: ReadinessReport = {
+      ...report(true),
+      ok: false,
+      checks: [
+        ...report(true).checks,
+        { id: 'backend_path', ok: false, warning: true, detail: 'the probe VM did not finish booting within 13 min', fix: 'Run the check again later' },
+      ],
+    };
+    expect(usable(slow)).toBe(true);
+    expect(runtimeBlock(slow)).toBeNull();
+    expect(readinessStatus(slow)).toEqual({ tone: 'warning', key: 'status_warnings', values: { count: 1 } });
+    // Nothing for the infrastructure team in a warning.
+    expect(requestText(slow, 'Please:')).not.toContain('backend_path');
+    // A blocking failure beside it still blocks.
+    const red: ReadinessReport = { ...slow, checks: [...slow.checks, { id: 'image', ok: false, detail: 'missing' }] };
+    expect(usable(red)).toBe(false);
+    expect(runtimeBlock(red)).toBe('readiness_failed');
+    expect(readinessStatus(red)).toEqual({ tone: 'danger', key: 'status_issues', values: { count: 1 } });
   });
   it('says how long ago it was checked, and when VMs only checks again first', () => {
     expect(minutesAgo(report(true, 1_000), 1_000_000 + 125_000)).toBe(2);

@@ -51,10 +51,11 @@ export type { EditorCloneProblem, EditorSourceClone };
 
 /**
  * How far the session is on its way up, for the loader: the workspace (the
- * Pod placed on a node), its volume attached, the editor booting in it, then
- * the IDE in the frame opening. `null` before the backend has said.
+ * Pod placed on a node), its volume attached, a virtual machine's disk made
+ * from its guest image and the machine booting, the editor booting in it,
+ * then the IDE in the frame opening. `null` before the backend has said.
  */
-export type EditorLaunchStage = 'workspace' | 'volume' | 'booting' | 'editor' | 'opening';
+export type EditorLaunchStage = 'workspace' | 'volume' | 'disk' | 'booting' | 'editor' | 'opening';
 
 export interface EditorSessionState {
   phase: EditorSessionPhase;

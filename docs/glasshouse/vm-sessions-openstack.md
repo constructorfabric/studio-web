@@ -155,6 +155,15 @@ image-volume cache (`image_volume_cache_enabled` on the volume backend):
 every later boot volume of the same image is then a fast clone. **Copy
 request** includes this as an optional line.
 
+A VM session waits for that copy: its start may take five minutes plus a
+minute per 2 GiB of the guest image (at most 30; 13 minutes for a 16 GiB
+image) before it fails, and the loader says *Creating the virtual
+machine's disk from the guest image*, then *Starting the virtual machine*,
+then *Starting the editor*. Nova has its own limit on waiting for a boot
+volume (`block_device_allocate_retries`, 180 s by default): a cloud that
+keeps it and copies more slowly fails the server with that fault, which
+the image-volume cache or a larger Nova setting fixes.
+
 The readiness check (**Check** on the Virtual machines screen, `vm_check`)
 starts it when this release's image is missing and records the image and
 its checksum once it is in place; its `image` line shows the progress
@@ -228,11 +237,22 @@ machines**, or through MCP:
    VM tests (backend → VM on 3003, VM → Studio's gateway, each egress
    entry), then whether every value a launch needs is set. The probe boots
    from the smallest Ubuntu, Debian or other cloud-init image the project
-   has, and from the Studio guest image only when there is none (then the
-   check may not finish within its five minutes, and says so). It takes
-   a few minutes; the screen follows it (`vm_check` waits 90 seconds, then
-   call it again with `result_only`). Each check comes back with a fix when
-   it fails. **Copy request** puts the network check's request and the
+   has, and from the Studio guest image only when there is none. It waits
+   five minutes plus a minute per 2 GiB of the image it boots (at most 30),
+   since Cinder copies the image onto the boot volume; the screen follows
+   it and shows where the probe is (its boot volume being made from the
+   image, the VM booting, the wait on 3003). `vm_check` waits 90 seconds,
+   then call it again with `result_only`; `vm_setup_status` shows `phase`.
+   Each check comes back with a fix when it fails.
+   **A slow boot is a warning.** If the probe is still building when its
+   wait ends, `backend_path` says *the probe VM did not finish booting
+   within &lt;n&gt; min (boot volume from a &lt;size&gt; GiB image)* as a
+   warning (amber), the paths after it are *not tested*, and there is
+   nothing to ask the infrastructure team for: it is the cloud's pace, not
+   the network. A warning does not block Both or VMs only; sessions then
+   just take longer to start. Run the check again later to test the paths.
+   Only a probe that is up and still does not answer on 3003 fails with the
+   route to request. **Copy request** puts the network check's request and the
    other failing checks into a text you can send to the infrastructure
    team. The guest image (with its checksum), the security group and the
    backend address are values Studio manages, and passed checks fill them
@@ -242,7 +262,8 @@ machines**, or through MCP:
 3. **Sizes.** Edit the sizes as rows: a name, and a flavor picked from the
    list, which fills in vCPUs and memory.
 4. **Where sessions run.** Containers, Both, or VMs only. Both and VMs only
-   unlock once the check is green. VMs only also needs a check that is less
+   unlock once the check has no failure (warnings, such as a slow probe
+   boot, do not count). VMs only also needs a check that is less
    than 30 minutes old, and an explicit confirmation, because containers no
    longer start after that (`confirm_vms_only: true` on
    `ide_session_runtime_set`).

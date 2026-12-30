@@ -39,6 +39,8 @@ export interface ReadinessCheck {
   ok: boolean;
   detail: string;
   fix?: string;
+  /** Not ok, but not blocking either: the probe VM did not finish booting in time (a slow cloud). */
+  warning?: boolean;
 }
 
 export interface ReadinessReport {
@@ -100,6 +102,8 @@ export interface ReadinessView {
   running?: boolean;
   /** Seconds since the epoch. */
   started_at?: number | null;
+  /** Where the running check is, in the backend's words (the probe VM's boot volume being made, the VM booting, ...). */
+  phase?: string | null;
   /** Why the last check's report could not be saved. */
   error?: string | null;
 }

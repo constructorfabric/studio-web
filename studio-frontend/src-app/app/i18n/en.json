@@ -6,6 +6,7 @@
   "editor_runtime_vm": "Virtual machine",
   "editor_launch_step_booting": "Starting the virtual machine",
   "editor_launch_step_volume": "Attaching the workspace volume",
+  "editor_launch_step_disk": "Creating the virtual machine's disk from the guest image (a large image takes a few minutes)",
   "editor_launch_step_clone": "Cloning the sources",
   "editor_launch_step_cloning": "Cloning {repository} ({index} of {total})",
   "editor_launch_step_editor": "Starting the editor",

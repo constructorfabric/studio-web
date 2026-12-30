@@ -32,11 +32,19 @@
 //!   of a cloud-init distribution the project sees (Ubuntu, Debian, Fedora,
 //!   CentOS, Rocky, AlmaLinux, openSUSE, RHEL; never Windows or CirrOS):
 //!   the script needs only cloud-init and Python 3 (cloud-init depends on
-//!   it), and a small image boots well within the five minutes. Only when
-//!   the project has no such image does the probe boot from the guest image
-//!   the settings pin (when Glance has it active); Cinder copies that 16 GiB
-//!   image whole onto the boot volume, which may outlast the check, and the
-//!   failure then says so.
+//!   it), and a small image boots in well under a minute. Only when the
+//!   project has no such image does the probe boot from the guest image the
+//!   settings pin (when Glance has it active); Cinder copies that image whole
+//!   onto the boot volume.
+//! - **A wait that fits the image**: five minutes plus a minute per 2 GiB of
+//!   the image, at most 30 ([`crate::boot::Timing`]). While it waits the
+//!   check says where the probe is (the boot volume being made from the
+//!   image, the VM booting, the poll on 3003: [`Options::progress`]). A
+//!   probe still building when the wait ends -- Cinder still copying the
+//!   image, Nova still in BUILD -- is a slow cloud, not a broken network:
+//!   `backend_path` is then a warning ([`Check::warn`]) that never blocks the
+//!   runtime choice and asks the infrastructure team for nothing. Only a VM
+//!   that is ACTIVE and still does not answer on 3003 is a network failure.
 //! - **Its own security group**, `studio-vm-probe-<installation>`, tagged
 //!   like the session group: ingress on 3003 from the private ranges (the
 //!   backend's NAT'd address is what the probe is there to learn, so it
@@ -44,7 +52,7 @@
 //!   the session group's egress, so `gateway_path` and `egress_<n>` test the
 //!   same paths a session gets.
 //! - **Always cleaned up**: the server, its port and the group are deleted
-//!   when the check ends, after five minutes at most, on error too; a check
+//!   when the check ends, after its wait at most, on error too; a check
 //!   first deletes what an interrupted earlier one left (tagged
 //!   [`PROBE_TAG`]).
 //! - **In the background**: a cloud boot outlasts an HTTP call, so the
@@ -61,9 +69,10 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::boot::{self, Timing};
 use crate::egress::{EgressRule, Protocol};
 use crate::openstack::{Catalog, CloudApi, root_volume, uuid};
-use crate::readiness::{Check, Context, Probe, Registration};
+use crate::readiness::{Check, Context, Probe, Progress, Registration};
 use crate::security_group::{self as group, PROBE_TAG, Rule};
 use crate::settings::{Provider, Settings};
 
@@ -136,23 +145,30 @@ impl Target {
 
 /// Timing of one check; tests shorten it and point the poll at a stand-in.
 pub struct Options {
-    pub deadline: Duration,
+    /// How long the probe may take to answer, from the image it boots.
+    pub timing: Timing,
     pub poll_every: Duration,
     /// The base URL the poll reaches instead of `http://<fixed ip>:3003`.
     pub reach: Option<String>,
     pub cleanup_wait: Duration,
+    /// Where the probe is, for the screen.
+    pub progress: Progress,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Options {
-            deadline: Duration::from_secs(300),
+            timing: Timing::REAL,
             poll_every: Duration::from_secs(5),
             reach: None,
             cleanup_wait: Duration::from_secs(120),
+            progress: Progress::default(),
         }
     }
 }
+
+/// Marks the probe's own wait running out (as opposed to a cloud error).
+const TIMEOUT: &str = "timeout";
 
 /// One outbound test the script runs, and the check it belongs to.
 #[derive(Debug, Serialize)]
@@ -274,8 +290,9 @@ const DISTRIBUTIONS: [&str; 8] = [
 /// A cloud-init image the project sees: the smallest active one of a known
 /// distribution, by name or `os_distro`. Studio's own images (the guest
 /// image, whose hints name its distribution, and the upload probe: any image
-/// with a `cf_studio_*` property) are not candidates.
-fn cloud_image(list: &Value) -> Option<(Uuid, u32)> {
+/// with a `cf_studio_*` property) are not candidates. With its root volume's
+/// size and what Cinder copies for it ([`boot::image_gib`]).
+fn cloud_image(list: &Value) -> Option<(Uuid, u32, u64)> {
     list["images"]
         .as_array()?
         .iter()
@@ -298,7 +315,7 @@ fn cloud_image(list: &Value) -> Option<(Uuid, u32)> {
         .min_by_key(|i| i["size"].as_u64().unwrap_or(u64::MAX))
         .and_then(|i| {
             let id = i["id"].as_str()?.parse().ok()?;
-            Some((id, volume_gib(i)))
+            Some((id, volume_gib(i), boot::image_gib(i)))
         })
 }
 
@@ -319,6 +336,28 @@ struct Made {
     group: Option<Uuid>,
 }
 
+/// How far the probe server came, as Nova last showed it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Stage {
+    /// Not created yet, or created and not read yet.
+    #[default]
+    Preparing,
+    /// BUILD, Cinder making the boot volume from the image
+    /// (`block_device_mapping`).
+    Volume,
+    /// BUILD otherwise: scheduled, spawning.
+    Building,
+    /// ACTIVE: the guest boots, the poll on 3003 waits for the script.
+    Active,
+}
+
+impl Stage {
+    /// Still on its way up: a wait running out here is the cloud's pace.
+    fn booting(self) -> bool {
+        self != Stage::Active
+    }
+}
+
 /// What the probe saw.
 #[derive(Default)]
 struct Seen {
@@ -326,6 +365,11 @@ struct Seen {
     answer: Option<Value>,
     /// The probe booted from the guest image: no cloud-init image was found.
     from_guest: bool,
+    stage: Stage,
+    /// What Cinder copies for the image it boots, GiB.
+    image_gib: u64,
+    /// The wait it got for that image ([`Timing::within`]).
+    wait: Option<Duration>,
 }
 
 fn probe_tags() -> Vec<String> {
@@ -402,6 +446,8 @@ async fn launch(
     made: &mut Made,
     seen: &mut Seen,
 ) -> Result<()> {
+    let started = tokio::time::Instant::now();
+    options.progress.set("starting the probe VM");
     let flavors = api.get("compute", "flavors/detail").await?;
     let flavor = flavor(&flavors)
         .ok_or_else(|| anyhow!("no enabled flavor with at least 512 MiB of memory"))?;
@@ -409,7 +455,7 @@ async fn launch(
     // image boots in seconds, while the guest image (16 GiB) is copied whole
     // onto every boot volume. The guest image is the fallback.
     let small = cloud_image(&api.get("image", "images?status=active&limit=200").await?);
-    let (image, gib) = match small {
+    let (image, gib, image_gib) = match small {
         Some(found) => found,
         None => {
             let guest = match target.image {
@@ -417,7 +463,7 @@ async fn launch(
                     .call("image", Method::GET, &format!("images/{id}"), None)
                     .await?
                     .filter(|i| i["status"] == "active")
-                    .map(|_| (id, target.boot_gib)),
+                    .map(|i| (id, target.boot_gib, boot::image_gib(&i))),
                 None => None,
             };
             seen.from_guest = guest.is_some();
@@ -429,6 +475,12 @@ async fn launch(
             })?
         }
     };
+    // The wait fits what Cinder copies onto the boot volume.
+    let wait = options.timing.within(image_gib);
+    seen.image_gib = image_gib;
+    seen.wait = Some(wait);
+    let until = started + wait;
+    let minutes = boot::minutes(wait);
     // The probe's group: ingress from the private ranges, the session egress.
     let gateway = target
         .gateway_url
@@ -485,8 +537,35 @@ async fn launch(
         .timeout(Duration::from_secs(5))
         .build()?;
     loop {
+        if tokio::time::Instant::now() >= until {
+            bail!(TIMEOUT);
+        }
         let state = api.get("compute", &format!("servers/{server_id}")).await?;
-        if state["server"]["status"] == "ERROR" {
+        let status = state["server"]["status"].as_str().unwrap_or_default();
+        let stage = match status {
+            "ACTIVE" => Stage::Active,
+            "BUILD" if state["server"]["OS-EXT-STS:task_state"] == "block_device_mapping" => {
+                Stage::Volume
+            }
+            "BUILD" => Stage::Building,
+            _ => seen.stage,
+        };
+        if stage != seen.stage || seen.stage == Stage::Preparing {
+            seen.stage = stage;
+            options.progress.set(match stage {
+                Stage::Volume => format!(
+                    "creating the probe VM's boot volume from a {image_gib} GiB image (waiting up \
+                     to {minutes} min)"
+                ),
+                Stage::Building | Stage::Preparing => {
+                    format!("the probe VM is booting (waiting up to {minutes} min)")
+                }
+                Stage::Active => {
+                    format!("the probe VM is up; waiting for the probe on TCP {PORT} at {fixed}")
+                }
+            });
+        }
+        if status == "ERROR" {
             let fault = state["server"]["fault"]["message"]
                 .as_str()
                 .unwrap_or("no reason given");
@@ -512,6 +591,9 @@ async fn launch(
             if done {
                 return Ok(());
             }
+            options
+                .progress
+                .set("the probe answered; it is testing the VM's outbound paths");
         }
         tokio::time::sleep(options.poll_every).await;
     }
@@ -705,19 +787,22 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
     sweep(&api, options.cleanup_wait).await;
     let mut made = Made::default();
     let mut seen = Seen::default();
+    // The wait itself is launch's, fitted to the image; this only bounds a
+    // cloud API that stops answering.
     let launched = tokio::time::timeout(
-        options.deadline,
+        options.timing.cap.saturating_add(Duration::from_secs(60)),
         launch(&api, target, options, &mut made, &mut seen),
     )
     .await;
+    options.progress.set("deleting the probe VM");
     cleanup(&api, made, options.cleanup_wait).await;
-    let launched = match launched {
-        Ok(result) => result,
-        Err(_) if seen.answer.is_some() => Ok(()),
-        Err(_) if seen.fixed.is_some() => Err(anyhow!("timeout")),
-        Err(_) => Err(anyhow!(
-            "the probe server was not created within five minutes"
+    let wait_min = boot::minutes(seen.wait.unwrap_or(options.timing.base));
+    let launched = match launched.unwrap_or_else(|_| Err(anyhow!(TIMEOUT))) {
+        Err(e) if e.to_string() == TIMEOUT && seen.answer.is_some() => Ok(()),
+        Err(e) if e.to_string() == TIMEOUT && seen.fixed.is_none() => Err(anyhow!(
+            "the probe server was not created within {wait_min} min"
         )),
+        other => other,
     };
     let fixed = seen
         .fixed
@@ -726,7 +811,7 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
         .clone()
         .unwrap_or_else(|| "the session network".into());
     match (&launched, &seen.answer) {
-        (Err(e), None) if e.to_string() != "timeout" => {
+        (Err(e), None) if e.to_string() != TIMEOUT => {
             checks.push(Check::fail(
                 "probe",
                 e.to_string(),
@@ -742,11 +827,39 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
             "the probe server was created and deleted",
         )),
     }
+    if seen.answer.is_none() && seen.stage.booting() {
+        // Still building when the wait ran out: the cloud's pace (Cinder
+        // copying the image, Nova in BUILD), not the network. A warning, and
+        // nothing for the infrastructure team.
+        checks.push(Check::warn(
+            "network",
+            format!(
+                "the probe VM did not finish booting within {wait_min} min (boot volume from a \
+                 {} GiB image{}); the network paths were not tested",
+                seen.image_gib,
+                if seen.stage == Stage::Volume {
+                    ", still being created"
+                } else {
+                    ""
+                }
+            ),
+            "Nothing to ask the infrastructure team for: the cloud is slow to boot from this \
+             image, not unreachable. VM sessions can still be chosen; they may take longer to \
+             start. Run the check again later to test the network paths; the cloud's operators \
+             can make boot volumes fast clones with Cinder's image-volume cache",
+        ));
+        checks.push(not_tested("backend_ip"));
+        checks.push(not_tested("gateway"));
+        for n in 1..=target.egress_allow.as_ref().map_or(0, Vec::len) {
+            checks.push(not_tested(&format!("egress_{n}")));
+        }
+        return finish(checks, None, subnet);
+    }
     let Some(answer) = seen.answer else {
         checks.push(Check::fail(
             "network",
             format!(
-                "the backend could not reach the probe VM at {fixed}:{PORT} within five minutes{}",
+                "the backend could not reach the probe VM at {fixed}:{PORT} within {wait_min} min{}",
                 if seen.from_guest {
                     " (no cloud-init image such as Ubuntu or Debian is active, so the probe \
                      booted from the Studio guest image; booting from the 16 GiB guest image \
@@ -950,10 +1063,17 @@ pub fn infrastructure_request(
     );
     let failed: Vec<String> = checks
         .iter()
-        .filter(|c| !c.ok && !c.detail.starts_with("not run"))
+        .filter(|c| c.blocks() && !c.detail.starts_with("not run"))
         .map(|c| format!("- {}: {}", c.id, c.detail))
         .collect();
-    if failed.is_empty() {
+    if failed.is_empty() && checks.iter().any(|c| c.warning) {
+        // A slow boot is not the network's fault: nothing to ask for.
+        lines.push(
+            "Studio's check could not test these paths yet: its probe VM did not finish booting \
+             in time. That is the cloud's pace, not a network fault, and needs no change."
+                .into(),
+        );
+    } else if failed.is_empty() {
         lines.push("Studio's check found every path working.".into());
     } else {
         lines.push("Studio's check found:".into());
@@ -1053,7 +1173,11 @@ impl Probe for NetworkProbe {
                 );
             }
         };
-        let report = run(&cloud, &target, &Options::default()).await;
+        let options = Options {
+            progress: ctx.progress.clone(),
+            ..Options::default()
+        };
+        let report = run(&cloud, &target, &options).await;
         let node = match report.detected_backend_ip {
             Some(d) if moved(&target, d) => match cloud.auth().await {
                 Ok(api) => node_network(&api, d).await,
@@ -1063,7 +1187,8 @@ impl Probe for NetworkProbe {
         };
         let (main, more, detected) = fold(&report, &target, node.as_deref());
         ctx.more = more;
-        ctx.request = Some(report.infrastructure_request);
+        // A slow boot asks the infrastructure team for nothing.
+        ctx.request = (!main.warning).then_some(report.infrastructure_request);
         let Some(detected) = detected.filter(|_| main.ok) else {
             return main;
         };
@@ -1091,6 +1216,16 @@ fn not_run(id: &str) -> Check {
         id,
         "not run: an earlier check failed",
         "Fix the failed check above, then run the check again",
+    )
+}
+
+/// A path the probe could not test because it was still booting: a warning,
+/// like the slow boot itself.
+fn not_tested(id: &str) -> Check {
+    Check::warn(
+        id,
+        "not tested: the probe VM did not finish booting in time",
+        "Run the check again later; nothing to ask the infrastructure team for yet",
     )
 }
 
@@ -1298,10 +1433,15 @@ mod tests {
 
     fn quick(reach: Option<String>) -> Options {
         Options {
-            deadline: Duration::from_secs(3),
+            timing: Timing {
+                base: Duration::from_secs(3),
+                per_2_gib: Duration::ZERO,
+                cap: Duration::from_secs(3),
+            },
             poll_every: Duration::from_millis(50),
             reach,
             cleanup_wait: Duration::from_millis(200),
+            progress: Progress::default(),
         }
     }
 
@@ -1466,6 +1606,7 @@ mod tests {
             done: vec![],
             more: vec![],
             request: None,
+            progress: Progress::default(),
             local: Some(local.clone()),
         };
         let check = SecurityGroupProbe.run(&mut ctx).await;
@@ -1679,6 +1820,94 @@ mod tests {
         assert_eq!(around(Ipv4Addr::new(10, 0, 31, 180)), "10.0.30.0/23");
     }
 
+    #[tokio::test]
+    async fn a_probe_still_building_is_a_slow_boot_warning_not_a_network_failure() {
+        for task in [Some("block_device_mapping"), None] {
+            let (local, state) = fake_cloud::start().await;
+            with_cloud_image(&state);
+            {
+                let mut s = state.lock().unwrap();
+                s.server_status = Some("BUILD".into());
+                s.server_task = task.map(str::to_owned);
+            }
+            let t = target(Some(json!([{"cidr": "192.0.2.10/32", "ports": [443]}])));
+            let options = quick(Some("http://127.0.0.1:9".into()));
+            let report = run(&cloud(&local, &t), &t, &options).await;
+            assert!(by_id(&report, "probe").ok);
+            let network = by_id(&report, "network");
+            assert!(!network.ok && network.warning, "{network:?}");
+            // Debian 12, 400 MiB: the smallest cloud-init image.
+            assert!(
+                network.detail.starts_with(
+                    "the probe VM did not finish booting within 1 min (boot volume from a 1 GiB image"
+                ),
+                "{network:?}"
+            );
+            assert_eq!(
+                network.detail.contains("still being created"),
+                task.is_some(),
+                "{network:?}"
+            );
+            let fix = network.fix.as_deref().unwrap();
+            assert!(
+                !fix.contains("TCP 3003") && fix.contains("Nothing to ask"),
+                "{fix}"
+            );
+            // The paths after it are untested warnings, not failures.
+            for id in ["backend_ip", "gateway", "egress_1"] {
+                let c = by_id(&report, id);
+                assert!(c.warning && c.detail.starts_with("not tested"), "{c:?}");
+            }
+            // Nothing for the infrastructure team.
+            assert!(!report.infrastructure_request.contains("- network:"));
+            assert!(report.infrastructure_request.contains("cloud's pace"));
+            // On the readiness report: warnings only, so nothing blocks.
+            let (main, more, detected) = fold(&report, &t, None);
+            assert!(main.id == "backend_path" && main.warning, "{main:?}");
+            assert!(
+                !main.blocks() && more.iter().all(|c| !c.blocks()),
+                "{more:?}"
+            );
+            assert_eq!(detected, None);
+            assert_eq!(
+                options.progress.get().as_deref(),
+                Some("deleting the probe VM")
+            );
+            assert_cleaned(&state);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_probe_says_where_it_is_while_it_waits() {
+        let (local, state) = fake_cloud::start().await;
+        with_cloud_image(&state);
+        {
+            let mut s = state.lock().unwrap();
+            s.server_status = Some("BUILD".into());
+            s.server_task = Some("block_device_mapping".into());
+        }
+        let t = target(None);
+        let mut options = quick(None);
+        options.timing.base = Duration::from_secs(60);
+        options.timing.cap = Duration::from_secs(60);
+        let progress = options.progress.clone();
+        let cloud = cloud(&local, &t);
+        let running = tokio::spawn(async move { run(&cloud, &t, &options).await });
+        let mut said = None;
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            said = progress.get();
+            if said.as_deref().is_some_and(|s| s.contains("boot volume")) {
+                break;
+            }
+        }
+        running.abort();
+        assert_eq!(
+            said.as_deref(),
+            Some("creating the probe VM's boot volume from a 1 GiB image (waiting up to 1 min)")
+        );
+    }
+
     #[test]
     fn a_volume_quota_fault_names_the_volume_type() {
         let fault = "Build of instance x aborted: VolumeSizeExceedsAvailableQuota: Requested \
@@ -1771,7 +2000,7 @@ mod tests {
             {"id": Uuid::from_u128(4), "name": "studio-vm-guest", "os_distro": "ubuntu", "status": "active", "size": 2, "cf_studio_artifact": "a"},
             {"id": Uuid::from_u128(5), "name": "probe ubuntu", "status": "active", "size": 1, "cf_studio_upload_probe": "yes"}
         ]});
-        assert_eq!(cloud_image(&images), Some((Uuid::from_u128(2), 10)));
+        assert_eq!(cloud_image(&images), Some((Uuid::from_u128(2), 10, 1)));
     }
 
     #[test]

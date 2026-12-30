@@ -39,6 +39,7 @@ import {
   type SizeRow,
   type StepStatus,
   backendProblem,
+  blocks,
   cidrProblem,
   cloudStatus,
   cloudSummary,
@@ -57,6 +58,7 @@ import {
   suggestedCidr,
   syncProgress,
   updateOf,
+  usable,
   withFlavor,
 } from './model';
 import styles from './SettingsScreen.module.css';
@@ -71,7 +73,8 @@ type Busy = 'connect' | 'check' | 'save' | null;
 
 /** How often a running check is read, and how long the screen follows it. */
 const CHECK_POLL_MS = 5_000;
-const CHECK_WAIT_MS = 15 * 60_000;
+/** The probe's own wait grows with the image it boots, up to 30 minutes, plus its cleanup. */
+const CHECK_WAIT_MS = 40 * 60_000;
 /** How often a running guest image sync is read. */
 const SYNC_POLL_MS = 3_000;
 
@@ -196,7 +199,8 @@ export function SettingsScreen() {
       // the POST starts it or answers the one running, the GET follows it.
       let checked = await api().check.fetch(undefined);
       for (let waited = 0; checked.running && waited < CHECK_WAIT_MS; waited += CHECK_POLL_MS) {
-        setMessage(t('check_running'));
+        // Where the probe is (its boot volume being made, the VM booting, the poll on 3003), not a silent wait.
+        setMessage(checked.phase ? t('check_phase', { phase: checked.phase, minutes: Math.floor(waited / 60_000) }) : t('check_running'));
         await new Promise((done) => setTimeout(done, CHECK_POLL_MS));
         checked = await api().readiness.fetch({ staleTime: 0 });
       }
@@ -255,7 +259,7 @@ export function SettingsScreen() {
     if (!switching) return save();
     let latest = report;
     if (stale(latest, Date.now())) latest = await check();
-    if (!latest?.ok) {
+    if (!usable(latest)) {
       setMessage(t('readiness_failed'));
       return;
     }
@@ -343,7 +347,9 @@ export function SettingsScreen() {
 
           <Step n={2} id="vm-readiness" title={t('step_readiness')} status={readinessStatus(report)} t={t}>
             <p className={styles.muted}>
-              {report ? t(report.ok ? 'readiness_green' : 'readiness_red', { minutes: minutesAgo(report, now) }) : t('readiness_none')}
+              {report
+                ? t(report.ok ? 'readiness_green' : usable(report) ? 'readiness_warning' : 'readiness_red', { minutes: minutesAgo(report, now) })
+                : t('readiness_none')}
             </p>
             {sync && <ImageSync view={sync} t={t} />}
             {report && (
@@ -363,7 +369,7 @@ export function SettingsScreen() {
             )}
             <div className={styles.actions}>
               <Button type="button" variant="outline" onClick={() => void check()} disabled={!view.settings}>{t(busy === 'check' ? 'checking' : 'check')}</Button>
-              {report && !report.ok && (
+              {report && report.checks.some(blocks) && (
                 <Button type="button" variant="ghost" onClick={() => void copy(requestText(report, t('request_intro')), t('request_copied'), t('request_copy_failed'))}>
                   {t('request_copy')}
                 </Button>
@@ -642,8 +648,12 @@ function CheckRow({ check, t, copy, suggestion = null, current = '', use }: {
   const detailId = useId();
   const offer = !!suggestion && suggestion !== current && !!use;
   return (
-    <li className={styles.check} data-ok={check.ok} data-check={check.id}>
-      <StatusDot tone={check.ok ? 'success' : 'danger'} className={styles.checkDot} aria-label={t(check.ok ? 'check_ok' : 'check_failed')} />
+    <li className={styles.check} data-ok={check.ok} data-warning={check.warning || undefined} data-check={check.id}>
+      <StatusDot
+        tone={check.ok ? 'success' : check.warning ? 'warning' : 'danger'}
+        className={styles.checkDot}
+        aria-label={t(check.ok ? 'check_ok' : check.warning ? 'check_warning' : 'check_failed')}
+      />
       <div className={styles.checkText}>
         <strong className={styles.checkTitle}>{knownChecks.has(check.id) ? t(`check_${check.id}`) : check.id}</strong>
         <span className={styles.checkLine}><Detail text={line} t={t} copy={copy} /></span>
