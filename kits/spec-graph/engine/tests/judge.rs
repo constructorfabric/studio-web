@@ -4,7 +4,7 @@
 mod common;
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use common::memory::{Memory, now};
 use common::{Files, files};
@@ -12,14 +12,14 @@ use serde_json::{Value, json};
 use spec_graph_engine::explore::{
     self, fact_map, facts, matching_facts, neighbors, shared_concepts, subgraph,
 };
-use spec_graph_engine::index::index;
+use spec_graph_engine::index::{index, make_way};
 use spec_graph_engine::judge::contradictions::contradictions;
 use spec_graph_engine::judge::layer::{index_facts, keep_realization};
 use spec_graph_engine::judge::realization::realization;
 use spec_graph_engine::judge::review::{Change, changed_lines, review};
 use spec_graph_engine::judge::{JobError, Model, NoReply, Question, Reply, Stop, Vectors};
 use spec_graph_engine::rules::{Check, Gate, Scope, Settings, check, compare, graphs};
-use spec_graph_engine::storage::{Direction, Storage, StorageError};
+use spec_graph_engine::storage::{Direction, Row, Storage, StorageError};
 use spec_graph_engine::stored;
 
 /// Answers by what is asked; everything asked is kept.
@@ -132,7 +132,9 @@ fn checked(files: &Files) -> Check {
 }
 
 fn indexed(files: &Files, storage: &Memory) {
-    for (place, graph) in graphs(files, &documents(), Settings::default()).unwrap() {
+    let places = graphs(files, &documents(), Settings::default()).unwrap();
+    now(make_way(storage, &places, 1)).unwrap();
+    for (place, graph) in places {
         now(index(storage, &place, graph, 1)).unwrap();
     }
 }
@@ -311,6 +313,64 @@ fn a_piece_no_answer_comes_for_goes_to_its_halves_at_once_the_next_time() {
     // a model that is away leaves nothing to be kept
     let (facts, unread, _, kept) = run(21);
     assert_eq!((facts, unread, kept), (0, 1, 0));
+}
+
+/// More concepts than the storage takes at once, then fewer: they are divided
+/// anew, and no edge is left in a part of before.
+#[test]
+fn the_facts_and_concepts_of_a_large_project_are_written_in_parts() {
+    let storage = Memory::default();
+    for (at, (many, parts)) in [(2, 1), (11_000, 16), (1_500, 2), (2, 1)]
+        .into_iter()
+        .enumerate()
+    {
+        // each line of its own concept, which the heading names too
+        let line = |n: usize| format!("## Thing{n}\n\nThing{n} holds {n} items.\n\n");
+        let page = |of: usize| (0..many).filter(|n| n % 4 == of).map(line).collect();
+        let pages: Vec<(String, String)> =
+            (0..4).map(|i| (format!("docs/{i}.md"), page(i))).collect();
+        let pages: Vec<(&str, &str)> = pages.iter().map(|(p, t)| (&**p, &**t)).collect();
+        let docs = files(&pages);
+        let m = Scripted::new(|q| {
+            let stated = q.prompt.lines().filter_map(|l| {
+                let (n, text) = l.split_once("| ")?;
+                let (thing, rest) = text.split_once(" holds ")?;
+                let mut said = fact(rest.split(' ').next()?, n.trim().parse().ok()?, text);
+                said["subject"] = json!(thing);
+                Some(said)
+            });
+            Some(json!({"facts": stated.collect::<Vec<_>>()}))
+        });
+        indexed(&docs, &storage);
+        let graph = checked(&docs).graph;
+        let generation = i64::try_from(at).unwrap() + 1;
+        let read = now(index_facts(
+            &m,
+            &storage,
+            &docs,
+            &documents(),
+            &graph,
+            generation,
+        ));
+        assert_eq!(read.unwrap().facts, many);
+        let tables = storage.tables();
+        let of = |kind: &str| -> Vec<&Row> {
+            let part = format!(".{kind}.v");
+            let of = tables.rows.values();
+            of.filter(|r| r.type_id.contains(&part)).collect()
+        };
+        assert_eq!((of("fact").len(), of("concept").len()), (many, many));
+        let scopes: BTreeSet<&str> = of("concept")
+            .iter()
+            .map(|r| r.payload["scope"].as_str().unwrap())
+            .collect();
+        assert_eq!(scopes.len(), parts, "{many}: {scopes:?}");
+        for kind in [".about.v", ".names.v"] {
+            let of = tables.links.values();
+            let of = of.filter(|(l, _)| l.type_id.contains(kind));
+            assert_eq!(of.count(), many, "{kind}");
+        }
+    }
 }
 
 #[test]

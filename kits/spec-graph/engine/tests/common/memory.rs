@@ -183,6 +183,10 @@ impl Storage for Memory {
     async fn write(&self, batch: Batch) -> Result<(), StorageError> {
         let mut tables = self.tables();
         tables.batches.push(batch.nodes.len());
+        // what the storage takes at once
+        if batch.nodes.len() > 10_000 || batch.edges.len() > 20_000 {
+            return Err(StorageError::Other("out_of_range".into()));
+        }
         let new = batch
             .nodes
             .iter()

@@ -30,41 +30,50 @@ pub async fn index<S: Storage>(
     graph: GraphView,
     generation: i64,
 ) -> Result<(), StorageError> {
-    let scopes = parts(place, graph.nodes.len());
-    let mut each: Vec<GraphView> = scopes.iter().map(|_| GraphView::default()).collect();
+    let parts = divided(&format!("{PLACE}{place}"), graph);
+    // all the nodes before any edge: one may end in another part. The parts then
+    // have nothing to embed.
+    for (_, part) in &parts {
+        put_nodes(storage, part).await?;
+    }
+    for (scope, part) in parts {
+        write(storage, scope, part, generation).await?;
+    }
+    Ok(())
+}
+
+/// Nodes and edges written as one: the storage gives a request ten seconds, takes
+/// so many at once, and writes a scope whole or not at all.
+const PART: usize = 1000;
+const PART_EDGES: usize = 4000;
+
+/// A graph in the parts it is written in, each with its scope: `<scope>`, or
+/// `<scope>#<part>/<parts>`.
+pub(crate) fn divided(scope: &str, graph: GraphView) -> Vec<(String, GraphView)> {
+    let scopes = parts(scope, &graph);
     let part = |key: &str| part_of(key, scopes.len());
-    let mut nodes = Vec::with_capacity(graph.nodes.len());
+    let mut each: Vec<GraphView> = scopes.iter().map(|_| GraphView::default()).collect();
     for (key, mut node) in graph.nodes {
         let at = part(&key);
         node.payload.insert("scope".to_owned(), json!(scopes[at]));
-        nodes.push(row(key.clone(), node.clone()));
         each[at].nodes.insert(key, node);
     }
     for edge in graph.edges {
         each[part(&edge.src)].edges.push(edge);
     }
-    // all of them before any edge: one may end in another part
-    in_chunks(storage, &nodes, |_| Vec::new()).await?;
-    for (scope, graph) in scopes.into_iter().zip(each) {
-        write(storage, scope, graph, generation).await?;
-    }
-    Ok(())
+    scopes.into_iter().zip(each).collect()
 }
 
-/// Nodes of a place written as one: the storage gives a request ten seconds, and
-/// writes a scope whole or not at all.
-const PART: usize = 1000;
-
-/// The scopes a place of so many nodes is written in: `gear:<place>`, or
-/// `gear:<place>#<part>/<parts>`.
-fn parts(place: &str, nodes: usize) -> Vec<String> {
+fn parts(scope: &str, graph: &GraphView) -> Vec<String> {
+    let (nodes, edges) = (graph.nodes.len(), graph.edges.len());
     // powers of two, so that a graph that grows is rarely divided anew
-    let of = nodes.div_ceil(PART).next_power_of_two();
-    let scope = |i| match of {
-        1 => format!("{PLACE}{place}"),
-        _ => format!("{PLACE}{place}#{i}/{of}"),
+    let of = nodes.div_ceil(PART).max(edges.div_ceil(PART_EDGES));
+    let of = of.next_power_of_two();
+    let part = |i| match of {
+        1 => scope.to_owned(),
+        _ => format!("{scope}#{i}/{of}"),
     };
-    (0..of).map(scope).collect()
+    (0..of).map(part).collect()
 }
 
 /// The part a node is in, with the edges from it. Only the key decides: the
@@ -81,25 +90,18 @@ const PLACE: &str = "gear:";
 fn scopes_of(places: &[(String, GraphView)]) -> Vec<String> {
     places
         .iter()
-        .flat_map(|(place, graph)| parts(place, graph.nodes.len()))
+        .flat_map(|(place, graph)| parts(&format!("{PLACE}{place}"), graph))
         .collect()
 }
 
-/// Replaces what the storage holds of a scope.
-pub(crate) async fn replace<S: Storage>(
+/// Writes a graph's nodes alone, by chunks.
+pub(crate) async fn put_nodes<S: Storage>(
     storage: &S,
-    scope: String,
-    graph: GraphView,
-    generation: i64,
+    graph: &GraphView,
 ) -> Result<(), StorageError> {
-    let nodes: Vec<Row> = graph
-        .nodes
-        .iter()
-        .map(|(k, n)| row(k.clone(), n.clone()))
-        .collect();
-    // The nodes go in first, by chunks: the whole batch then has nothing to embed.
-    in_chunks(storage, &nodes, |_| Vec::new()).await?;
-    write(storage, scope, graph, generation).await
+    let nodes = graph.nodes.iter();
+    let nodes: Vec<Row> = nodes.map(|(k, n)| row(k.clone(), n.clone())).collect();
+    in_chunks(storage, &nodes, |_| Vec::new()).await
 }
 
 fn row(key: String, node: Node) -> Row {
@@ -111,8 +113,8 @@ fn row(key: String, node: Node) -> Row {
     }
 }
 
-/// Writes a scope whole, its nodes already there.
-async fn write<S: Storage>(
+/// Replaces what the storage holds of a scope, its nodes already there.
+pub(crate) async fn write<S: Storage>(
     storage: &S,
     scope: String,
     graph: GraphView,
@@ -195,7 +197,7 @@ pub async fn make_way<S: Storage>(
         storage.delete_edge(&link.key).await?;
     }
     in_chunks(storage, &leaving, |_| Vec::new()).await?;
-    replace(
+    write(
         storage,
         LEAVING.to_owned(),
         GraphView::default(),
@@ -234,17 +236,29 @@ pub async fn clear_others<S: Storage>(
     kept: &[String],
     generation: i64,
 ) -> Result<(), StorageError> {
+    let mut rows = storage.nodes(ANY_NODE).await?;
+    rows.retain(|r| text(&r.payload, "scope").starts_with(PLACE));
+    clear(storage, &rows, kept, generation).await
+}
+
+/// Empties the scopes these nodes are in, but for those `kept`.
+pub(crate) async fn clear<S: Storage>(
+    storage: &S,
+    rows: &[Row],
+    kept: &[String],
+    generation: i64,
+) -> Result<(), StorageError> {
     let mut others = BTreeSet::new();
-    for row in storage.nodes(ANY_NODE).await? {
+    for row in rows {
         let scope = text(&row.payload, "scope");
-        if !scope.starts_with(PLACE) || kept.iter().any(|k| k == scope) {
+        if scope.is_empty() || kept.iter().any(|k| k == scope) {
             continue;
         }
         // a part may hold edges only, so its nodes do not tell of it
         match scope.rsplit_once('#').zip(scope.rsplit_once('/')) {
-            Some(((place, _), (_, of))) if of.parse::<usize>().is_ok() => {
+            Some(((whole, _), (_, of))) if of.parse::<usize>().is_ok() => {
                 let of = of.parse().unwrap_or(0);
-                others.extend((0..of).map(|i: usize| format!("{place}#{i}/{of}")));
+                others.extend((0..of).map(|i: usize| format!("{whole}#{i}/{of}")));
             }
             _ => _ = others.insert(scope.to_owned()),
         }
