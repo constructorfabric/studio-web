@@ -153,6 +153,36 @@ Not covered: OpenCode also reads skills and agents from `~/.claude` and
 OpenCode an Orca terminal runs (`opencode` on the PATH, version 1) is not
 started by the IDE backend and gets none of this.
 
+## What the allowed commands are, and are not
+
+The guard keeps an allowed command from being turned into another one:
+
+- the agent cannot change the `scripts` of any `package.json`, and a
+  command's change to them is put back;
+- the package managers' settings files (`.npmrc`, `.yarnrc*`,
+  `.pnpmfile.*`) are protected paths: they can set the shell or the node
+  options a script runs with, or a file to run, so the agent cannot write
+  them and a command's change is put back or moved out;
+- npm, pnpm and yarn may be pointed (`--prefix`, `--dir`, `--filter ./x`)
+  only at folders of the workspace the guard checks: not `node_modules`,
+  `target` or `.git`, which it leaves out, and not outside the workspace.
+
+That is a fence, not a wall. `npm test`, `npx jest` and `cargo test` run the
+tests, and the configuration a test runner loads, that the agent writes
+freely: an allowed command runs the agent's own code by design. So the list
+of allowed commands is not the security boundary, and it does not limit
+reading: a test can read any file the session can read, `.env` included, and
+print it in its output, though the agent's own read of `.env` is refused.
+
+What holds whatever the command runs:
+
+- the session reaches only the hosts its egress allows
+  (`docs/glasshouse/session-egress.md`);
+- a command writes only in the workspace and its temp folder, and protected
+  paths are put back (or, under `lock`, cannot be written);
+- what leaves for an agent outside the deployment passes the safe-answers
+  check (`docs/mcp.md`).
+
 ## Fails closed
 
 Where the edition's file guarantees `ide-boundary` (Glasshouse), a session

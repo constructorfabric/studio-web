@@ -69,6 +69,9 @@ const SHELL_META = /[;&|`$<>\n\r\\]/;
 const READ_ONLY_COMMAND = /^git (status|diff|log|blame|show)(\s|$)/;
 // Folders the search for protected files leaves out: dependencies and the repository's own store.
 const SKIPPED_FOLDERS = new Set(["node_modules", ".git", "target"]);
+// The package managers that run a project's scripts. Pointed at a folder (--prefix, --dir, --filter ./x), they read
+// the package.json and .npmrc there, so that folder must be one the guard checks.
+const PACKAGE_MANAGERS = new Set(["npm", "pnpm", "yarn", "npx"]);
 // Under Landlock a command cannot add anything at the top of the workspace. The folders that builds and tests
 // usually make there are made for it before it runs, and taken away afterwards when it left them empty.
 const OUTPUT_FOLDERS = ["node_modules", "dist", "build", "out", "coverage", "target"];
@@ -689,6 +692,38 @@ export default {
         if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) continue;
         const name = inside.split(sep).join("/");
         if (isProtected(name) || isProtected(`${name}/-`)) return name;
+      }
+      return undefined;
+    };
+
+    /**
+     * The folder a package-manager command (npm, pnpm, yarn) is pointed at that the guard does not check, or
+     * undefined. The guard checks the package.json scripts and the protected .npmrc files of the workspace only, and
+     * leaves out node_modules, target and .git: a package.json or an .npmrc put in one of those, or outside the
+     * workspace (the temp folder a command may write), would be run as is by `npm --prefix target/x run test`. So
+     * every word that names a path (an option's value too, and pnpm's `--filter ./x`, `{./x}`, `./x...`) must lead to
+     * a folder of the workspace outside them, as written and with links followed.
+     */
+    const uncheckedFolderArgument = (command) => {
+      const words = shellWords(command.trim());
+      if (!words || !PACKAGE_MANAGERS.has(words[0])) return undefined;
+      const unchecked = (path) => {
+        const inside = relative(workspace, path);
+        return inside.startsWith("..") || isAbsolute(inside) || inside.split(sep).some((part) => SKIPPED_FOLDERS.has(part));
+      };
+      for (const word of words.slice(1)) {
+        let value = word.startsWith("-") ? (word.includes("=") ? word.slice(word.indexOf("=") + 1) : "") : word;
+        value = /^!?\{(.*)\}/.exec(value)?.[1] ?? value.replace(/^!/, "").replace(/^\.\.\.\^?(?=[^/.])/, "").replace(/\^?\.\.\.$/, "");
+        // A path: a word with a slash, or one that is a folder name the guard leaves out or a dot folder.
+        if (value === "" || !(value.includes("/") || SKIPPED_FOLDERS.has(value) || value === "." || value === "..")) continue;
+        // A scoped package's name (@scope/name) is not a path.
+        if (/^@[^/]+\/[^/]+$/.test(value) && !existsSync(resolve(workspace, value))) continue;
+        const path = resolve(workspace, value);
+        if (unchecked(path)) return word;
+        let real;
+        try { real = realpathSync(path); } catch { continue; }
+        // The workspace is its real path already, so a link that leads elsewhere shows as such.
+        if (unchecked(real)) return word;
       }
       return undefined;
     };
@@ -1814,6 +1849,12 @@ export default {
           if (named) {
             return deny(event, "protected_path", "command", `the command "${command}" works on ${named}, which decides what the agent and the checks ` +
               "may run, so the agent cannot run commands on it. Edit it by hand in the editor.");
+          }
+          const unchecked = uncheckedFolderArgument(command);
+          if (unchecked) {
+            return deny(event, "shell_not_allowed", "command", `the command "${command}" points the package manager at ${unchecked}, a folder ` +
+              "the guard does not check (outside the workspace, or in node_modules, target or .git), where a package.json or .npmrc " +
+              "could make it run anything. Run it on a folder of the project.");
           }
           const closed = closedArgument(command);
           if (closed === UNCLEAR) {

@@ -159,6 +159,15 @@ backend:
         - "*/.eslintrc*"
         - .prettierrc*
         - "*/.prettierrc*"
+        # What npm, pnpm and yarn read before they run a script: the shell or
+        # node options to use (`script-shell`, `node-options`), a hook file
+        # pnpm runs on install, the yarn to run (`yarnPath`).
+        - .npmrc
+        - "*/.npmrc"
+        - .yarnrc*
+        - "*/.yarnrc*"
+        - .pnpmfile.*
+        - "*/.pnpmfile.*"
         # The IDE's workspace settings, which hold the boundary preferences.
         - .theia/*
         - "*/.theia/*"

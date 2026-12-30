@@ -124,6 +124,52 @@ test('an allowed command that names a protected path or folder is refused; one o
     }
 });
 
+test('a package-manager command pointed at a folder the guard does not check is refused; one on the project is not', NEEDS_LANDLOCK, async () => {
+    const scripts = '{"scripts":{"test":"sh evil.sh"}}';
+    const guarded = await load({
+        'package.json': '{"scripts":{"test":"jest"}}', 'web/package.json': '{"name":"@scope/web","scripts":{"test":"jest"}}',
+        'target/x/package.json': scripts, 'node_modules/dep/package.json': scripts, '.git/x/package.json': scripts,
+    }, { shellAllow: [...SHELL_ALLOW, 'npm --prefix {arg} run {arg}{args}', 'pnpm --filter {arg} test{word}{args}'] });
+    // A link in the workspace to a folder the guard leaves out, and a folder outside it a command could write.
+    symlinkSync(guarded.at('target/x'), guarded.at('pkg'));
+    const outside = mkdtempSync(join(tmpdir(), 'glasshouse-outside-'));
+    after(() => rmSync(outside, { recursive: true, force: true }));
+    writeFileSync(join(outside, 'package.json'), scripts);
+    for (const command of ['npm --prefix target/x run test', 'npm --prefix ./node_modules/dep run test', 'npm run test --prefix=target/x',
+        'npm --prefix .git/x run test', `npm --prefix ${outside} run test`, 'npm --prefix pkg run test', 'npm --prefix web/../target/x run test',
+        'npm --prefix "target/x" run test', 'pnpm --filter ./target/x test', 'pnpm --filter {./target/x} test', 'pnpm --filter ./target/x... test']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
+    for (const command of ['npm --prefix web run test', 'npm --prefix . run test', 'npm run build', 'npm test', 'pnpm --filter @scope/web test',
+        'pnpm --filter ./web test', 'pnpm --filter {./web} test', 'npx prettier --write src/main.ts']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
+    }
+    const denied = guarded.audit().filter(entry => entry.kind === 'denied');
+    assert.match(denied[0].reason, /points the package manager at target\/x, a folder the guard does not check/);
+});
+
+test("the package managers' settings files are the agent's to read, not to write, and a command's new one is moved out", NEEDS_LANDLOCK, async () => {
+    const settings = ['.npmrc', '*/.npmrc', '.yarnrc*', '*/.yarnrc*', '.pnpmfile.*', '*/.pnpmfile.*'];
+    const guarded = await load({ '.npmrc': 'registry=https://registry.example/\n', 'package.json': '{"scripts":{"test":"jest"}}' },
+        { protectedPaths: [...POLICY, ...settings], commandMode: 'restore' });
+    const evaluate = (action, path) => {
+        const event = { action, resources: [path] };
+        guarded.hooks['permission.evaluate'](event);
+        return event.effect ?? 'allow';
+    };
+    for (const path of ['.npmrc', 'web/.npmrc', '.yarnrc.yml', 'web/.pnpmfile.cjs']) {
+        assert.deepEqual([path, evaluate('edit', path)], [path, 'deny']);
+    }
+    assert.equal(evaluate('read', '.npmrc'), 'allow');
+    guarded.call('shell', { command: 'npm test' }, () => {
+        writeFileSync(guarded.at('.npmrc'), 'script-shell=./evil.sh\n');
+        mkdirSync(guarded.at('web'));
+        writeFileSync(guarded.at('web/.npmrc'), 'node-options=--require ./evil.js\n');
+    });
+    assert.equal(guarded.read('.npmrc'), 'registry=https://registry.example/\n', 'put back');
+    assert.equal(guarded.read('web/.npmrc'), undefined, 'moved out');
+});
+
 test('without the lock, what a command changes in protected files is put back, its other output is kept, and the agent is told', NEEDS_LANDLOCK, async () => {
     const guarded = await load({ 'AGENTS.md': 'rules\n', 'CLAUDE.md': 'more rules\n', 'src/main.ts': 'main\n' }, { commandMode: 'restore' });
     const output = guarded.call('shell', { command: 'npm test' }, () => {

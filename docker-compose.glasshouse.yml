@@ -74,6 +74,7 @@ services:
         "Makefile", "*/Makefile", "build.rs", "*/build.rs", "jest.config.*", "*/jest.config.*",
         "vitest.config.*", "*/vitest.config.*", "eslint.config.*", "*/eslint.config.*",
         ".eslintrc*", "*/.eslintrc*", ".prettierrc*", "*/.prettierrc*",
+        ".npmrc", "*/.npmrc", ".yarnrc*", "*/.yarnrc*", ".pnpmfile.*", "*/.pnpmfile.*",
         ".theia/*", "*/.theia/*", ".vscode/*", "*/.vscode/*",
         "AGENTS.md", "*/AGENTS.md", "CLAUDE.md", "*/CLAUDE.md", ".cf-studio/*", "*/.cf-studio/*",
         "AGENTS.override.md", "*/AGENTS.override.md", "CLAUDE.local.md", "*/CLAUDE.local.md", ".prompts/*", "*/.prompts/*",
