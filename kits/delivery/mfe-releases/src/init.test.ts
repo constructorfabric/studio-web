@@ -1,37 +1,21 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { describe, it, vi } from 'vitest';
+import { expectMfeInit } from '@constructor-studio/shell-sdk/testing';
 
-const build = vi.fn(() => ({ id: 'releases-mfe-app' }));
-const use = vi.fn();
-const createFrontX = vi.fn(() => ({ use }));
-const register = vi.fn();
-const initialize = vi.fn();
-const queryCacheShared = vi.fn(() => 'query-cache-shared-plugin');
-const i18n = vi.fn(() => 'i18n-plugin');
-use.mockImplementation(() => ({ use, build }));
+const frontx = await vi.hoisted(async () =>
+  (await import('@constructor-studio/shell-sdk/testing')).frontxInitDouble('releases-mfe-app')
+);
+const services = vi.hoisted(() => ({ ReleasesApiService: class ReleasesApiService {} }));
 
-vi.mock('@gears-frontx/react', () => ({
-  createFrontX,
-  apiRegistry: { register, initialize },
-  i18n,
-  queryCacheShared,
-}));
-
-const { authShared } = vi.hoisted(() => ({ authShared: vi.fn(() => 'auth-shared-plugin') }));
-vi.mock('@constructor-studio/mfe-shared', () => ({ authShared }));
-
-vi.mock('./api/ReleasesApiService', () => ({
-  ReleasesApiService: class ReleasesApiService {},
-}));
+vi.mock('@gears-frontx/react', () => frontx.module);
+vi.mock('@constructor-studio/mfe-shared', () => ({ authShared: frontx.authShared }));
+vi.mock('./api/ReleasesApiService', () => ({ ReleasesApiService: services.ReleasesApiService }));
 
 describe('releases-mfe init', () => {
-  it('registers its API service before building the app', async () => {
-    const module = await import('./init');
-    expect(register).toHaveBeenCalledTimes(1);
-    expect(initialize).toHaveBeenCalledTimes(1);
-    expect(register.mock.invocationCallOrder[0]).toBeLessThan(build.mock.invocationCallOrder[0]);
-    // authShared last: without it every request goes out with no bearer (401).
-    expect(use.mock.calls).toEqual([['i18n-plugin'], ['query-cache-shared-plugin'], ['auth-shared-plugin']]);
-    expect(module.mfeApp).toEqual({ id: 'releases-mfe-app' });
+  it('registers its API service before building the app, with authShared last', async () => {
+    await expectMfeInit(frontx, () => import('./init'), {
+      services: [services.ReleasesApiService],
+      plugins: ['i18n', 'query-cache-shared', 'auth-shared'],
+    });
   });
 });

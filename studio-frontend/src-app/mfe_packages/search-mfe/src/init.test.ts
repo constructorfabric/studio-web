@@ -1,39 +1,27 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { describe, it, vi } from 'vitest';
+import { expectMfeInit } from '@constructor-studio/shell-sdk/testing';
 
-const build = vi.fn(() => ({ id: 'search-mfe-app' }));
-const use = vi.fn();
-const createFrontX = vi.fn(() => ({ use }));
-const register = vi.fn();
-const initialize = vi.fn();
-const queryCacheShared = vi.fn(() => 'query-cache-shared-plugin');
-const i18n = vi.fn(() => 'i18n-plugin');
-use.mockImplementation(() => ({ use, build }));
-
-vi.mock('@gears-frontx/react', () => ({
-  createFrontX,
-  apiRegistry: { register, initialize },
-  i18n,
-  queryCacheShared,
-}));
-
-const { authShared, AccountsApiService } = vi.hoisted(() => ({
-  authShared: vi.fn(() => 'auth-shared-plugin'),
+const frontx = await vi.hoisted(async () =>
+  (await import('@constructor-studio/shell-sdk/testing')).frontxInitDouble('search-mfe-app')
+);
+const services = vi.hoisted(() => ({
   AccountsApiService: class AccountsApiService {},
+  SearchApiService: class SearchApiService {},
 }));
-vi.mock('@constructor-studio/mfe-shared', () => ({ authShared, AccountsApiService }));
-vi.mock('./api/SearchApiService', () => ({ SearchApiService: class SearchApiService {} }));
+
+vi.mock('@gears-frontx/react', () => frontx.module);
+vi.mock('@constructor-studio/mfe-shared', () => ({
+  authShared: frontx.authShared,
+  AccountsApiService: services.AccountsApiService,
+}));
+vi.mock('./api/SearchApiService', () => ({ SearchApiService: services.SearchApiService }));
 
 describe('search-mfe init', () => {
-  it('registers the services it reads and builds the app with the shared session', async () => {
-    const module = await import('./init');
-    expect(register.mock.calls.map(([service]) => (service as { name: string }).name)).toEqual([
-      'AccountsApiService',
-      'SearchApiService',
-    ]);
-    expect(initialize).toHaveBeenCalledTimes(1);
-    // authShared last: without it every read goes out with no bearer (401).
-    expect(use.mock.calls).toEqual([['i18n-plugin'], ['query-cache-shared-plugin'], ['auth-shared-plugin']]);
-    expect(module.mfeApp).toEqual({ id: 'search-mfe-app' });
+  it('registers its API services before building the app, with authShared last', async () => {
+    await expectMfeInit(frontx, () => import('./init'), {
+      services: [services.AccountsApiService, services.SearchApiService],
+      plugins: ['i18n', 'query-cache-shared', 'auth-shared'],
+    });
   });
 });

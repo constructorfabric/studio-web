@@ -1,72 +1,43 @@
-import React from 'react';
-import { render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createMfeBridgeFixture } from '../../../__test-utils__/createMfeBridgeFixture';
+import { describe, expect, it, vi } from 'vitest';
+import { anchorKitThemeOnShadowHost } from '@constructor-studio/mfe-shared';
+import { expectLifecycleApp, lifecycleContent } from '@constructor-studio/shell-sdk/testing';
+import kitTheme from '@gears-frontx/ui-kit/theme.css?inline';
 
-type BridgeFixture = ReturnType<typeof createMfeBridgeFixture>;
-type TestBridge = BridgeFixture['bridge'];
-type TestApp = { id: string };
+// What each draws is its own test's subject (ProjectsRoot.test.tsx and the
+// screens'); here they stand in for what each entry mounts.
+vi.mock('./init', () => ({ mfeApp: { id: 'projects-mfe-app' } }));
+vi.mock('./ProjectsRoot', () => ({ ProjectsRoot: () => null }));
+vi.mock('./screens/project-create/NewProjectWizard', () => ({ NewProjectWizard: () => null }));
+vi.mock('./screens/workspace-create/NewWorkspaceForm', () => ({ NewWorkspaceForm: () => null }));
+vi.mock('./screens/sources-connect/SourcesConnectDialog', () => ({ SourcesConnectDialog: () => null }));
+vi.mock('@constructor-studio/mfe-shared', async (importOriginal) =>
+  (await import('@constructor-studio/shell-sdk/testing')).withFakeStudioMfeLifecycle(await importOriginal<object>())
+);
 
-const superMountSpy = vi.fn();
+import { ProjectsRoot } from './ProjectsRoot';
+import { NewProjectWizard } from './screens/project-create/NewProjectWizard';
+import { NewWorkspaceForm } from './screens/workspace-create/NewWorkspaceForm';
+import { SourcesConnectDialog } from './screens/sources-connect/SourcesConnectDialog';
+import screenset from './lifecycle';
+import projectOverlay from './overlayLifecycle';
+import workspaceOverlay from './workspaceOverlayLifecycle';
+import sourcesConnect from './sourcesConnectLifecycle';
 
-vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
-  StudioMfeLifecycle: class StudioMfeLifecycle {
-    constructor(public readonly app: TestApp) {}
+const entries = [screenset, projectOverlay, workspaceOverlay, sourcesConnect];
 
-    mount(container: Element | ShadowRoot, bridge: TestBridge): void {
-      superMountSpy(container, bridge);
-    }
-  },
-}));
-
-vi.mock('./init', () => ({
-  mfeApp: { id: 'projects-mfe-app' },
-}));
-
-// The root's own behaviour (bridge properties, store-driven view) is not this
-// test's subject: here it stands in for "whatever the lifecycle renders". It
-// takes no props — the bridge reaches the tree through `MfeProvider` now.
-vi.mock('./ProjectsRoot', () => ({
-  ProjectsRoot: () => <div data-testid="projects-root" />,
-}));
-
-describe('projects-mfe lifecycle', () => {
-  afterEach(() => {
-    vi.clearAllMocks();
+describe('projects-mfe lifecycles', () => {
+  it('bind the projects app to the screen and to each overlay, each its own instance, with the kit theme', () => {
+    expectLifecycleApp(entries, 'projects-mfe-app');
+    const theme = anchorKitThemeOnShadowHost(kitTheme);
+    for (const entry of entries) expect(Reflect.get(entry, 'theme')).toBe(theme);
   });
 
-  it('binds the shared MFE app to the lifecycle instance', async () => {
-    const module = await import('./lifecycle');
-
-    expect(Reflect.get(module.default, 'app')).toEqual({
-      id: 'projects-mfe-app',
-    } satisfies TestApp);
-  });
-
-  it('renders the projects root', async () => {
-    const module = await import('./lifecycle');
-    const renderContent = Reflect.get(module.default, 'renderContent');
-
-    expect(typeof renderContent).toBe('function');
-    render(<>{renderContent() as React.ReactNode}</>);
-
-    expect(screen.getByTestId('projects-root')).toBeTruthy();
-  });
-
-  it('inherits base mount behavior from StudioMfeLifecycle', async () => {
-    const module = await import('./lifecycle');
-    const lifecycle = module.default as {
-      mount: (container: Element, bridge: TestBridge) => void;
-    };
-    const container = document.createElement('div');
-    const { bridge } = createMfeBridgeFixture({
-      domainId: 'projects-domain',
-      instanceId: 'projects-instance',
-    });
-
-    lifecycle.mount(container, bridge);
-
-    expect(superMountSpy).toHaveBeenCalledWith(container, bridge);
+  it('draw the projects root, the New project wizard, the New workspace form and Connect source', () => {
+    expect(entries.map((entry) => lifecycleContent(entry).types)).toEqual([
+      [ProjectsRoot],
+      [NewProjectWizard],
+      [NewWorkspaceForm],
+      [SourcesConnectDialog],
+    ]);
   });
 });

@@ -17,19 +17,21 @@ import {
  * and the chrome asserted here renders regardless of query state. The gears'
  * clients are stubbed so those failures are immediate rather than real sockets.
  */
-class SilentService {
-  private readonly refuse = () => ({ fetch: () => Promise.reject(new Error('no gear in jsdom')) });
-  readonly getTenant = this.refuse;
-  readonly getProjects = this.refuse;
-  readonly getWorkspaces = this.refuse;
-  readonly getTenantMetadata = this.refuse;
-  readonly findTenantUser = this.refuse;
-  readonly nodes = this.refuse;
-  readonly stages = this.refuse;
-  readonly status = this.refuse;
-  readonly connections = this.refuse;
-  readonly providers = this.refuse();
-}
+const { SilentService } = vi.hoisted(() => ({
+  SilentService: class SilentService {
+    private readonly refuse = () => ({ fetch: () => Promise.reject(new Error('no gear in jsdom')) });
+    readonly getTenant = this.refuse;
+    readonly getProjects = this.refuse;
+    readonly getWorkspaces = this.refuse;
+    readonly getTenantMetadata = this.refuse;
+    readonly findTenantUser = this.refuse;
+    readonly nodes = this.refuse;
+    readonly stages = this.refuse;
+    readonly status = this.refuse;
+    readonly connections = this.refuse;
+    readonly providers = this.refuse();
+  },
+}));
 
 vi.mock('@gears-frontx/react', (importOriginal) => withOwnQueryCache(importOriginal));
 
@@ -45,11 +47,17 @@ vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   useProjectConfig: () => ({ config: null, loading: true, unset: false, failed: false }),
 }));
 
+import {
+  STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT,
+  STUDIO_SHARED_PROPERTY_CONTEXT_SECTION,
+} from '@constructor-studio/mfe-shared';
+// The real app: the store's navigation slice is registered by `init.ts`.
+import { mfeApp } from './init';
+import { ProjectsRoot } from './ProjectsRoot';
+import { openProject, closeProject } from './slices/navSlice';
+
 describe('ProjectsRoot', () => {
   it('swaps the list for the project frame when a project is open', async () => {
-    const { mfeApp } = await import('./init');
-    const { ProjectsRoot } = await import('./ProjectsRoot');
-    const { openProject, closeProject } = await import('./slices/navSlice');
     const { bridge } = createMfeBridgeFixture({ domainId: 'screen', instanceId: 'inst' });
 
     render(
@@ -85,10 +93,6 @@ describe('ProjectsRoot', () => {
 
   // #881: the tabs showed another section (Specs, then the frame's), the body Overview.
   it('opens a project on the section the shell published before it', async () => {
-    const { mfeApp } = await import('./init');
-    const { ProjectsRoot } = await import('./ProjectsRoot');
-    const { STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT, STUDIO_SHARED_PROPERTY_CONTEXT_SECTION } =
-      await import('@constructor-studio/mfe-shared');
     const { bridge, setProperty } = createMfeBridgeFixture({
       domainId: 'screen',
       instanceId: 'inst',
