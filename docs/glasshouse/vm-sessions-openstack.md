@@ -66,9 +66,10 @@ push) and for the studio edition:
    `<registry>/<repo>/cf-studio-session-vm[-<edition>]@sha256:<digest>`, the
    session image it holds and the disk's SHA-512, and scans it with the
    session image's severity gate. Before pushing, the job boots the disk in
-   QEMU under BIOS and under UEFI and waits for the login prompt on the
-   serial console (`kits/vm-sessions/image/boot-check.sh`): a guest image
-   that does not boot under both is never published.
+   QEMU under BIOS and under UEFI and waits for the guest to report the
+   IPv4 it took by DHCP on the serial console
+   (`kits/vm-sessions/image/boot-check.sh`): a guest image that does not
+   boot to an address under both is never published.
 
 The base disk is pinned in `kits/vm-sessions/image/base-image.env`; a newer
 Ubuntu release is a reviewed change of that file. The guest has no network
@@ -227,7 +228,9 @@ openstack image set --property hw_firmware_type=uefi \
 
 Without `hw_firmware_type` the readiness check `image` passes with a warning
 that says so. A server whose console log stays empty for minutes after it
-goes ACTIVE is the sign of a firmware the disk does not boot with.
+goes ACTIVE is the sign of a firmware the disk does not boot with; a
+console log with `Failed to configure DHCPv4 client` and no IPv4 is an
+older build without `/etc/machine-id` (rebuild and publish a current one).
 
 ## 4. The kit's settings
 

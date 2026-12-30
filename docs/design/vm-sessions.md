@@ -513,7 +513,15 @@ KubeVirt.
    (found on an OpenStack cloud; UEFI booted the same disk through the ESP).
    So the build's last customisation (`bootloader.sh`) installs GRUB for
    BIOS again on the disk as it is and regenerates its configuration, which
-   keeps `console=ttyS0` on the kernel command line.
+   keeps `console=ttyS0` on the kernel command line. The second finding of
+   that cloud: `cloud-init clean --machine-id` leaves `/etc/machine-id`
+   absent (or `uninitialized`, by version), and systemd-networkd derives
+   the DHCPv4 client's DUID and IAID from it; without the file DHCPv4 fails
+   (`Failed to configure DHCPv4 client: No such file or directory`), the
+   server has only an IPv6 link-local address and `wait-online` times out.
+   So `machine-id.sh` leaves an **empty** `/etc/machine-id`, as a stock
+   cloud disk ships (systemd writes the guest's own id at first boot, and
+   D-Bus's id links to it), and the build asserts it is there and empty.
 3. The disk is converted to compressed qcow2 and wrapped as a
    **`containerDisk`**: an OCI image with the disk under `/disk/`, owned by
    the hypervisor's user. It is pushed **by digest to the same registry as
@@ -526,10 +534,15 @@ KubeVirt.
 4. **The boot check.** After the build, `boot-check.sh` boots the disk in
    QEMU with KVM, once under **BIOS** (SeaBIOS on an i440fx machine, a
    cloud's default) and once under **UEFI** (OVMF on q35, what the Glance
-   hints ask for), on a throwaway overlay, and waits up to five minutes for
-   the login prompt on the serial console. A disk that does not reach it
-   under either firmware fails the job before anything is pushed, with the
-   console's tail (or the note that it stayed empty) in the log.
+   hints ask for), on a throwaway overlay, with a virtio NIC on QEMU's user
+   network and a NoCloud seed as a cloud's config drive would carry it
+   (network-config v2 with DHCPv4 on the virtio NIC; user-data whose
+   `runcmd` prints `STUDIO-BOOTCHECK-IPV4 <address>` to the serial
+   console). It waits up to five minutes for that line with an IPv4. A
+   disk that does not boot, or boots without an address, under either
+   firmware fails the job before anything is pushed, with the console's
+   tail (or the note that it stayed empty) in the log. Both findings above
+   fail it.
 5. Before the build, Trivy scans the session image the guest will carry, by
    its digest; before the push, it reads the guest's root filesystem, the
    session image's tar left out. Both are held to one gate: no fixable

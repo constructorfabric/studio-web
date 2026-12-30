@@ -16,7 +16,8 @@ docker image inspect --format '{{.Id}}' "$SESSION_IMAGE" > "$work/image-id"
 # archive is loaded into Docker. virt-resize moves the partitions, which
 # breaks the cloud disk's BIOS boot: bootloader.sh installs GRUB for BIOS
 # again, last, so the disk boots under BIOS and UEFI alike (CI boots it both
-# ways with boot-check.sh before anything is pushed).
+# ways with boot-check.sh, through to a DHCP address, before anything is
+# pushed).
 qemu-img create -q -f qcow2 "$work/root.qcow2" "${DISK_SIZE:-16G}"
 virt-resize --quiet --format qcow2 --output-format qcow2 --expand /dev/sda1 "$BASE_DISK" "$work/root.qcow2"
 virt-customize --format qcow2 -a "$work/root.qcow2" \
@@ -32,7 +33,13 @@ virt-customize --format qcow2 -a "$work/root.qcow2" \
   --run-command 'systemctl enable studio.service docker.service' \
   --run-command 'printf "datasource_list: [ ConfigDrive, NoCloud ]\n" > /etc/cloud/cloud.cfg.d/99-studio.cfg' \
   --run bootloader.sh \
-  --run-command 'cloud-init clean --logs --machine-id && apt-get clean && rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*'
+  --run-command 'cloud-init clean --logs --machine-id && apt-get clean && rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*' \
+  --run machine-id.sh
+# The guest must get its machine id at first boot: systemd-networkd derives the
+# DHCPv4 client's DUID and IAID from it, and without /etc/machine-id DHCPv4
+# fails ("No such file or directory") and the server has no IPv4.
+[[ $(guestfish --ro --format=qcow2 -a "$work/root.qcow2" -i filesize /etc/machine-id) == 0 ]] \
+  || { echo "build.sh: /etc/machine-id is not an empty file" >&2; exit 4; }
 qemu-img convert -c -f qcow2 -O qcow2 "$work/root.qcow2" "$out/session.qcow2"
 qemu-img check "$out/session.qcow2"
 sha512sum "$out/session.qcow2" > "$out/SHA512SUMS"
