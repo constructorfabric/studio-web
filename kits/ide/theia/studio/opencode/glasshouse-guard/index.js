@@ -111,6 +111,11 @@ const COPY_LIMIT = 32 * 1024 * 1024;
 // (random, per guard), so a guard ends only what its own commands started, never a command of another guard that
 // runs beside it (two IDE windows on one session).
 const COMMAND_MARK = "GLASSHOUSE_AGENT_COMMAND";
+// How long the guard waits for the launcher of a command still running to end what it started, before it ends
+// what is left itself.
+const LAUNCHER_STOP_MS = 2000;
+/** Waits without giving up the thread: the hook after a tool call checks the files only once the command has ended. */
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 // Starts a command with the protected paths read-only (Linux Landlock); see landlock.py.
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LAUNCHER = join(HERE, "landlock.py");
@@ -1591,14 +1596,48 @@ export default {
       }
     };
 
+    /** Whether a process still runs (one that has ended but is not yet collected by its parent does not). */
+    const alive = (pid) => {
+      try {
+        const stat = readFileSync(`/proc/${pid}/stat`, "latin1");
+        return !"ZX".includes(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0]);
+      } catch {
+        return false;
+      }
+    };
+
+    /** Whether a process is the launcher of a locked shell (../landlock.py), which ends all a command started. */
+    const launcher = (pid) => {
+      try {
+        const args = readFileSync(`/proc/${pid}/cmdline`, "latin1").split("\0");
+        return args.some(arg => arg.endsWith("/landlock.py")) && args.includes("--shell");
+      } catch {
+        return false;
+      }
+    };
+
     /**
      * Ends the processes started during a command that are still running after it; returns their ids.
      * While another of the agent's commands runs, only orphaned ones, so its own processes are left alone.
      */
     const endLeftovers = (before, othersRunning) => {
       const ended = [];
-      for (const pid of markedProcesses()) {
-        if (before.has(pid) || (othersRunning && !orphaned(pid))) continue;
+      const left = [...markedProcesses()].filter(pid => !before.has(pid) && !(othersRunning && !orphaned(pid)));
+      // A command still running (one OpenCode moved to the background at its timeout) still has its launcher. The
+      // launcher is asked to stop first, so it ends what the command detached and it adopted, unmarked ones too;
+      // killed outright, it would leave them to PID 1, free to write after the check.
+      const launchers = left.filter(launcher);
+      for (const pid of launchers) {
+        try { process.kill(pid, "SIGTERM"); } catch { /* finished on its own */ }
+      }
+      const deadline = Date.now() + LAUNCHER_STOP_MS;
+      while (launchers.some(alive) && Date.now() < deadline) pause(20);
+      for (const pid of left) {
+        // Gone now: ended by its launcher (counted), or, with no launcher asked, finished on its own (not counted).
+        if (!alive(pid)) {
+          if (launchers.length > 0) ended.push(pid);
+          continue;
+        }
         try {
           process.kill(pid, "SIGKILL");
           ended.push(pid);

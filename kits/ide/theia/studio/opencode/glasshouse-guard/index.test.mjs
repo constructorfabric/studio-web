@@ -499,6 +499,24 @@ test('under the outer lock, a process a command detaches is ended with it, so it
         assert.equal(guarded.read('AGENTS.md'), 'rules\n');
     });
 
+test('under the outer lock, a command still running when its tool call ends (a timeout) is ended with what it detached',
+    { skip: !LANDLOCK && 'no Landlock here' }, async () => {
+        const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'restore' });
+        const env = guarded.shellEnv({ PATH: process.env.PATH });
+        const command = 'env -i /bin/sh -c "sleep 1; echo late > AGENTS.md" > /dev/null 2>&1 & sleep 30';
+        const id = 'shell-timeout';
+        guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command } });
+        const launcher = spawn(env.SHELL, ['-c', command], { cwd: guarded.at(''), env, stdio: 'ignore' });
+        after(() => { try { process.kill(launcher.pid, 'SIGKILL'); } catch { /* ended */ } });
+        await new Promise(resolve => setTimeout(resolve, 300));
+        // OpenCode moves a command past its timeout to the background and calls the hook after while it still runs.
+        const event = { tool: 'shell', id, input: { command }, status: 'completed', result: { output: 'moved to the background' } };
+        guarded.hooks['tool.execute.after'](event);
+        await new Promise(resolve => setTimeout(resolve, 1700));
+        assert.equal(guarded.read('AGENTS.md'), 'rules\n');
+        assert.notEqual(launcher.exitCode ?? launcher.signalCode, null, 'the command was ended');
+    });
+
 test('with an unknown mode, the guard restores, as with none', async () => {
     const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'strict' });
     assert.equal(guarded.audit().find(event => event.kind === 'landlock').mode, 'restore');
