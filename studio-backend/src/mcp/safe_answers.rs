@@ -293,6 +293,10 @@ fn clean_text_held(
     // (a removed `-- a/x.sql` comment is written `--- a/x.sql`).
     let mut left: Option<(usize, usize)> = None;
     let mut in_key = false;
+    // A key that begins inside a hunk's range ends with that range at the
+    // latest: its lines are the hunk's, so the next file's headers are read
+    // even when the key has no END line in the hunk.
+    let mut key_in_range = false;
     let mut trace_run = 0usize;
     let mut marked = false;
     let cut = |out: &mut Vec<String>, marked: &mut bool, marker: &str| {
@@ -314,7 +318,11 @@ fn clean_text_held(
                 count_hunk_line(line, old, new);
             }
         };
-        // A private key goes whole, from its BEGIN line to its END line.
+        // A private key goes whole, from its BEGIN line to its END line, or
+        // to the end of the hunk's range it began in.
+        if in_key && key_in_range && !open_range {
+            in_key = false;
+        }
         if in_key {
             count_in_range(&mut left);
             if t.contains("-----END") {
@@ -329,6 +337,7 @@ fn clean_text_held(
             out.push(SECRET_MARKER.to_owned());
             marked = false;
             in_key = !lower.contains("-----end");
+            key_in_range = open_range;
             continue;
         }
         // A fence line inside a hunk's range is a line of the diff (a context
@@ -1395,6 +1404,21 @@ mod tests {
         assert!(!cleaned.contains("Regional rates"), "{cleaned}");
         assert!(!cleaned.contains("vendor table"), "{cleaned}");
         assert!(!cleaned.contains("MIIBOg"), "{cleaned}");
+        assert_eq!(removed.secrets, 1);
+    }
+
+    #[test]
+    fn a_key_with_no_end_in_a_hunk_ends_with_the_hunk_so_the_next_files_headers_are_read() {
+        // The company's code: the hunk's last line begins a key and has no END.
+        let keyed = "diff --git a/src/keys.rs b/src/keys.rs\n--- a/src/keys.rs\n+++ b/src/keys.rs\n@@ -1,1 +1,2 @@\n fn our_discount(p: u64) -> u64 {\n+-----BEGIN RSA PRIVATE KEY-----";
+        // A document after it, whose first line reads as the key's END.
+        let document = "diff --git a/docs/plan.md b/docs/plan.md\n--- a/docs/plan.md\n+++ b/docs/plan.md\n@@ -1,2 +1,2 @@\n -----END RSA PRIVATE KEY-----\n-The old pricing plan, as the vendor wrote it.\n+The new pricing plan, as the vendor wrote it.";
+        let (cleaned, removed) = clean_text_with(&format!("{keyed}\n{document}"), Some(&vendor()));
+        assert!(!cleaned.contains("pricing plan"), "{cleaned}");
+        assert!(
+            cleaned.contains(" fn our_discount(p: u64) -> u64 {"),
+            "{cleaned}"
+        );
         assert_eq!(removed.secrets, 1);
     }
 
