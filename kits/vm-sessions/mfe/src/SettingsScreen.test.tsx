@@ -258,6 +258,18 @@ describe('the Virtual machines screen', () => {
       expect(saved().backend_cidr).toBe('10.0.30.0/23');
     });
 
+    it('leaves a stored network out of an unrelated save, so one set elsewhere since stays', async () => {
+      load({ settings: { ...settings(report(true)), backend_ip: '10.0.0.1', backend_cidr: '10.0.30.0/023' }, credential_set: true });
+      render(<SettingsScreen />);
+      await openAdvanced();
+      fireEvent.change(screen.getByLabelText('disk'), { target: { value: '30' } });
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      await waitFor(() => expect(service.save.fetch).toHaveBeenCalled());
+      expect(saved().workspace_gib).toBe(30);
+      expect('backend_cidr' in saved()).toBe(false);
+      expect('backend_ip' in saved()).toBe(false);
+    });
+
     it('clears the network with ""', async () => {
       load({ settings: { ...settings(report(true)), backend_cidr: '10.0.30.0/23' }, credential_set: true });
       render(<SettingsScreen />);

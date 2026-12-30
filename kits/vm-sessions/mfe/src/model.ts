@@ -114,10 +114,11 @@ const toNumber = (ip: string): number => ip.split('.').reduce((n, octet) => n * 
 const toIp = (n: number): string => [24, 16, 8, 0].map((shift) => Math.floor(n / 2 ** shift) % 256).join('.');
 const isPrivate = (n: number) => PRIVATE.some(([first, last]) => n >= first && n <= last);
 
-/** Whether a value typed as one address is a network instead (`192.0.2.0/23`). */
+/** Whether a value typed as one address is a network instead (`10.0.30.0/23`). */
 export function isNetwork(value: string): boolean {
   const [ip, bits, ...rest] = value.trim().split('/');
-  return !rest.length && bits !== undefined && isIpv4(ip ?? '') && /^\d{1,2}$/.test(bits);
+  // The prefix as the backend reads it: digits only, any number of them that fits a u8 (`/023` is a /23).
+  return !rest.length && bits !== undefined && isIpv4(ip ?? '') && /^\d+$/.test(bits) && Number(bits) <= 255;
 }
 
 /** What is wrong with a `backend_cidr`, as the backend checks it; null when it is right (or empty, which clears it). */
@@ -145,7 +146,7 @@ export function backendProblem(value: string): 'network' | 'address' | null {
   return isNetwork(trimmed) ? 'network' : 'address';
 }
 
-/** The `backend_cidr` a readiness check suggests ("Set backend_cidr to 192.0.2.0/23 …"), if it names one. */
+/** The `backend_cidr` a readiness check suggests ("Set backend_cidr to 10.0.30.0/23 …"), if it names one. */
 export function suggestedCidr(check: { detail: string; fix?: string }): string | null {
   const found = /backend_cidr to (\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2})\b/.exec(`${check.fix ?? ''}\n${check.detail}`);
   return found && !cidrProblem(found[1] as string) ? (found[1] as string) : null;
@@ -158,12 +159,24 @@ export function suggestedCidr(check: { detail: string; fix?: string }): string |
  */
 export function updateOf(
   state: FormState,
-  options: { credential?: { id: string; secret: string }; confirmVmsOnly?: boolean } = {},
+  options: {
+    credential?: { id: string; secret: string };
+    confirmVmsOnly?: boolean;
+    /** The form as loaded: an address field the person left as it was is not sent, so a change made elsewhere since (MCP, the check) stays. */
+    initial?: FormState;
+  } = {},
 ): Update {
   const { credential } = options;
-  const backend = backendProblem(state.backend_ip);
-  if (backend) throw new Error(backend === 'network' ? 'backend_network' : 'backend');
-  if (cidrProblem(state.backend_cidr)) throw new Error('backend_cidr');
+  const initial = options.initial ?? stateOf(null);
+  const backendIp = state.backend_ip.trim();
+  const backendCidr = state.backend_cidr.trim();
+  const ipChanged = backendIp !== initial.backend_ip.trim();
+  const cidrChanged = backendCidr !== initial.backend_cidr.trim();
+  if (ipChanged) {
+    const backend = backendProblem(backendIp);
+    if (backend) throw new Error(backend === 'network' ? 'backend_network' : 'backend');
+  }
+  if (cidrChanged && cidrProblem(backendCidr)) throw new Error('backend_cidr');
   const names = state.rows.map((r) => r.name.trim());
   if (!names.length || names.some((n) => !n) || new Set(names).size !== names.length || !names.includes(state.default_size)) {
     throw new Error('size');
@@ -198,9 +211,10 @@ export function updateOf(
       workspace_gib: Number(state.workspace_gib) || 20,
       gpu_organizations: state.gpu_organizations.split(/\s+/).filter(Boolean),
       ...egressOf(state.egress_allow),
-      ...(state.backend_ip.trim() ? { backend_ip: state.backend_ip.trim() } : {}),
-      // The administrator's own: always sent, and "" clears it (absent would keep the stored one).
-      backend_cidr: state.backend_cidr.trim(),
+      // Absent keeps the stored value: each is sent only when changed here, and an emptied
+      // backend_cidr goes as "", which clears it (an emptied backend_ip is left to the check).
+      ...(ipChanged && backendIp ? { backend_ip: backendIp } : {}),
+      ...(cidrChanged ? { backend_cidr: backendCidr } : {}),
       ...(state.gateway_url.trim() ? { gateway_url: state.gateway_url.trim() } : {}),
       runtime: state.runtime,
     },
