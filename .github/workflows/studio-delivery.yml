@@ -3018,12 +3018,11 @@ jobs:
           # is rejected, although the upgrade would pass.
           # --dry-run=server lets the chart's `lookup` see the cluster, so it
           # renders what the upgrade will: `claim-owner` only for a claim that
-          # does not exist yet (backend.claimOwner, #1040).
+          # does not exist yet (backend.claimOwner, #1040). A RoleBinding to
+          # a Role this deploy creates is left out (scripts/dry-run-apply.sh).
           helm template studio deploy/helm/studio-web \
             -n "$NAMESPACE" --no-hooks --dry-run=server "${common_args[@]}" \
-            | kubectl apply --server-side --force-conflicts --dry-run=server \
-                --field-manager=helm \
-                -n "$NAMESPACE" -f - >/dev/null
+            | bash scripts/dry-run-apply.sh "$NAMESPACE"
 
       # ROLL FORWARD, NOT BACK, ONCE THE BACKEND CHANGES. The pre-upgrade
       # hook Job and the backend's boot migrate every gear database forward,
@@ -3510,9 +3509,7 @@ jobs:
           # --dry-run=server: the chart's `lookup` sees the cluster (#1040).
           helm template studio deploy/helm/studio-web \
             -n "$NAMESPACE" --no-hooks --dry-run=server "${common_args[@]}" \
-            | kubectl apply --server-side --force-conflicts --dry-run=server \
-                --field-manager=helm \
-                -n "$NAMESPACE" -f - >/dev/null
+            | bash scripts/dry-run-apply.sh "$NAMESPACE"
 
       - name: Reconcile graph PostgreSQL
         shell: bash
