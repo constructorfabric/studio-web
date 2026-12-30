@@ -709,10 +709,14 @@ export default {
      * workspace (the temp folder a command may write), would be run as is by `npm --prefix target/x run test`. So
      * every word that names a path (an option's value too, and pnpm's `--filter ./x`, `{./x}`, `./x...`) must lead to
      * a folder of the workspace outside them, as written and with links followed. `base` as for protectedArgument.
+     * For npm, pnpm and yarn, the words after `--` go to the script, not to the package manager, so they are not read
+     * here (`npm test -- --out target/report`); npx is read to the end, since a word after `--` may be what it runs.
      */
     const uncheckedFolderArgument = (command, base = workspace) => {
-      const words = shellWords(command.trim());
-      if (!words || !PACKAGE_MANAGERS.has(words[0])) return undefined;
+      const all = shellWords(command.trim());
+      if (!all || !PACKAGE_MANAGERS.has(all[0])) return undefined;
+      const end = all[0] === "npx" ? -1 : all.indexOf("--");
+      const words = end === -1 ? all : all.slice(0, end);
       const unchecked = (path) => {
         const inside = relative(workspace, path);
         return inside.startsWith("..") || isAbsolute(inside) || inside.split(sep).some((part) => SKIPPED_FOLDERS.has(part));

@@ -129,7 +129,7 @@ test('a package-manager command pointed at a folder the guard does not check is 
     const guarded = await load({
         'package.json': '{"scripts":{"test":"jest"}}', 'web/package.json': '{"name":"@scope/web","scripts":{"test":"jest"}}',
         'target/x/package.json': scripts, 'node_modules/dep/package.json': scripts, '.git/x/package.json': scripts,
-    }, { shellAllow: [...SHELL_ALLOW, 'npm --prefix {arg} run {arg}{args}', 'pnpm --filter {arg} test{word}{args}'] });
+    }, { shellAllow: [...SHELL_ALLOW, 'npm test *', 'npm --prefix {arg} run {arg}{args}', 'pnpm --filter {arg} test{word}{args}'] });
     // A link in the workspace to a folder the guard leaves out, and a folder outside it a command could write.
     symlinkSync(guarded.at('target/x'), guarded.at('pkg'));
     const outside = mkdtempSync(join(tmpdir(), 'glasshouse-outside-'));
@@ -137,11 +137,14 @@ test('a package-manager command pointed at a folder the guard does not check is 
     writeFileSync(join(outside, 'package.json'), scripts);
     for (const command of ['npm --prefix target/x run test', 'npm --prefix ./node_modules/dep run test', 'npm run test --prefix=target/x',
         'npm --prefix .git/x run test', `npm --prefix ${outside} run test`, 'npm --prefix pkg run test', 'npm --prefix web/../target/x run test',
-        'npm --prefix "target/x" run test', 'pnpm --filter ./target/x test', 'pnpm --filter {./target/x} test', 'pnpm --filter ./target/x... test']) {
+        'npm --prefix "target/x" run test', 'pnpm --filter ./target/x test', 'pnpm --filter {./target/x} test', 'pnpm --filter ./target/x... test',
+        'npm --prefix target/x run test -- web']) {
         assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
     }
+    // Words after `--` go to the script, not to npm or pnpm.
     for (const command of ['npm --prefix web run test', 'npm --prefix . run test', 'npm run build', 'npm test', 'pnpm --filter @scope/web test',
-        'pnpm --filter ./web test', 'pnpm --filter {./web} test', 'npx prettier --write src/main.ts']) {
+        'pnpm --filter ./web test', 'pnpm --filter {./web} test', 'npx prettier --write src/main.ts', 'npm test -- target',
+        'npm test -- --out target/report', 'npm run test -- node_modules/dep', 'pnpm --filter ./web test -- target/x']) {
         assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
     }
     const denied = guarded.audit().filter(entry => entry.kind === 'denied');
