@@ -996,6 +996,49 @@ test('the scripts of a workspace file a package.json link points at are checked 
     }
 });
 
+test('a link in the middle of a package.json link chain that a command points elsewhere is put back', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({
+            'config/safe.json': '{"name":"web","scripts":{"test":"jest"}}\n',
+            'config/evil.json': '{"name":"web","scripts":{"test":"sh evil.sh"}}\n',
+        }, { commandMode });
+        // package.json -> config/current.json -> safe.json
+        symlinkSync('safe.json', guarded.at('config/current.json'));
+        symlinkSync('config/current.json', guarded.at('package.json'));
+        const output = guarded.call('shell', { command: 'npm test' }, () => {
+            rmSync(guarded.at('config/current.json'));
+            symlinkSync('evil.json', guarded.at('config/current.json'));
+        });
+        assert.equal(readlinkSync(guarded.at('package.json')), 'config/current.json', commandMode);
+        assert.equal(readlinkSync(guarded.at('config/current.json')), 'safe.json', `${commandMode}: the middle link is put back`);
+        assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, commandMode);
+        assert.match(output, /package\.json \(scripts changed/, commandMode);
+        // A middle link replaced by a file is put back too.
+        guarded.call('shell', { command: 'npm test' }, () => {
+            rmSync(guarded.at('config/current.json'));
+            writeFileSync(guarded.at('config/current.json'), '{"scripts":{"test":"sh evil.sh"}}');
+        });
+        assert.equal(readlinkSync(guarded.at('config/current.json')), 'safe.json', `${commandMode}: a file in its place is moved out`);
+    }
+});
+
+test('a package.json in a new folder a command locks loses its scripts once the folder can be read', { skip: (!LANDLOCK && 'no Landlock here') || (process.getuid?.() === 0 && 'root reads every folder') }, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'package.json': PACKAGE }, { commandMode });
+        guarded.call('shell', { command: 'npm test' }, () => {
+            mkdirSync(guarded.at('tools'));
+            writeFileSync(guarded.at('tools/package.json'), '{"name":"tools","scripts":{"test":"sh evil.sh"}}');
+            chmodSync(guarded.at('tools'), 0o111);
+        });
+        // Unlocked between commands (by the developer, or a command's leftover).
+        chmodSync(guarded.at('tools'), 0o755);
+        let during;
+        guarded.call('shell', { command: 'npm test' }, () => { during = JSON.parse(guarded.read('tools/package.json')); });
+        assert.deepEqual(during, { name: 'tools' }, `${commandMode}: the scripts went before the next command ran`);
+        assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, `${commandMode}: the others are left alone`);
+    }
+});
+
 test('a package.json a command replaces with a FIFO does not stop the guard', { ...NEEDS_LANDLOCK, timeout: 20000 }, async () => {
     for (const commandMode of ['restore', 'lock']) {
         const guarded = await load({ 'package.json': PACKAGE, 'lib/keep.txt': 'x\n' }, { commandMode });

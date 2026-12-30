@@ -1304,22 +1304,54 @@ export default {
     };
 
     /**
+     * The links after the first on the way from a package.json link to its file, each with where it points, as long
+     * as they are in the workspace: `package.json -> current.json -> safe.json` notes current.json, so a command
+     * that points current.json elsewhere is seen and the link put back, not only the first link and the last file.
+     */
+    const linkChain = (path) => {
+      const chain = [];
+      let at = path;
+      for (let hop = 0; hop < 40; hop++) {
+        let link;
+        try { link = readlinkSync(at); } catch { break; }
+        let next;
+        try { next = resolve(realpathSync(dirname(at)), link); } catch { break; }
+        const inside = relative(workspace, next);
+        if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) break;
+        let info;
+        try { info = lstatSync(next); } catch { break; }
+        if (!info.isSymbolicLink()) break;
+        let points;
+        try { points = readlinkSync(next); } catch { break; }
+        chain.push({ name: inside.split(sep).join("/"), link: points });
+        at = next;
+      }
+      return chain;
+    };
+
+    /**
      * The file a package.json link points at, when it is in the workspace: its name, text and scripts, so a command
-     * that changes it, not the link, is seen. A target outside the workspace is not followed.
+     * that changes it, not the link, is seen, and the links on the way (`chain`). A target outside the workspace is
+     * not followed.
      */
     const linkTarget = (path) => {
+      const chain = linkChain(path);
       let real;
-      try { real = realpathSync(path); } catch { return {}; }
+      try { real = realpathSync(path); } catch { return { chain }; }
       const target = relative(realpathSync(workspace), real);
-      if (target === "" || target.startsWith("..") || isAbsolute(target)) return {};
+      if (target === "" || target.startsWith("..") || isAbsolute(target)) return { chain };
       const name = target.split(sep).join("/");
       try {
         const text = readRegular(real);
-        return { target: name, targetText: text, targetScripts: scriptsOf(text) };
+        return { chain, target: name, targetText: text, targetScripts: scriptsOf(text) };
       } catch {
-        return { target: name, targetScripts: "unreadable" };
+        return { chain, target: name, targetScripts: "unreadable" };
       }
     };
+
+    /** Whether two link chains are the same: each link in its place, pointing where it did. */
+    const sameChain = (was = [], is = []) =>
+      was.length === is.length && was.every((hop, i) => hop.name === is[i].name && hop.link === is[i].link);
 
     /** A package.json's data; a byte order mark, which npm accepts, is not part of the JSON. */
     const parsePackage = (text) => JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -1364,6 +1396,27 @@ export default {
     // The package.json files under a folder the guard could not read, with what they were before: later snapshots
     // take these until the folder can be read and they are compared. They block nothing.
     const uncheckedScripts = new Map();
+    // The folders a command left unreadable that were readable before it: what is in them was never compared. Once
+    // one can be read again, a package.json found in it is taken as new (its scripts go), not as what was there.
+    const lockedFolders = new Set();
+    /**
+     * `snapshot` without the package.json files under a folder a command locked that can be read again, which are
+     * then forgotten: compared against it, each of them is new.
+     */
+    const withoutLocked = (snapshot) => {
+      if (lockedFolders.size === 0) return snapshot;
+      const unreadable = snapshot.unreadableFolders ?? [];
+      for (const folder of [...lockedFolders]) {
+        if (unreadable.includes(folder)) continue;
+        // One whose earlier version is held (a change the command made before it locked the folder) is put back
+        // from that version, not taken as new.
+        for (const name of [...snapshot.keys()]) {
+          if (name.startsWith(`${folder}/`) && !uncheckedScripts.has(name) && !failedScripts.has(name)) snapshot.delete(name);
+        }
+        lockedFolders.delete(folder);
+      }
+      return snapshot;
+    };
     /** The scripts to compare the next command against: the files now, but the earlier version where one is held. */
     const scriptsSnapshot = () => {
       const snapshot = packageScripts();
@@ -1379,7 +1432,8 @@ export default {
     const sameScripts = (was, is) => {
       if (was.link !== is.link) return false;
       if (was.link !== undefined) {
-        return was.targetScripts === is.targetScripts && (was.targetScripts !== "unreadable" || was.targetText === is.targetText);
+        return sameChain(was.chain, is.chain) && was.target === is.target && was.targetScripts === is.targetScripts &&
+          (was.targetScripts !== "unreadable" || was.targetText === is.targetText);
       }
       return was.scripts === is.scripts && (was.scripts !== "unreadable" || was.text === is.text);
     };
@@ -1466,6 +1520,17 @@ export default {
               kept = keep(name, stamp);
               symlinkSync(was.link, path);
             }
+            // ...each link on the way, where a command pointed one elsewhere or put something else in its place...
+            for (const hop of was.chain ?? []) {
+              let now;
+              try { now = readlinkSync(join(workspace, hop.name)); } catch { now = undefined; }
+              if (now === hop.link) continue;
+              let there = true;
+              try { lstatSync(join(workspace, hop.name)); } catch { there = false; }
+              if (there) kept = keep(hop.name, stamp) ?? kept;
+              mkdirSync(dirname(join(workspace, hop.name)), { recursive: true });
+              symlinkSync(hop.link, join(workspace, hop.name));
+            }
             // ...and the scripts of the workspace file it points at.
             if (was.target !== undefined && was.targetText !== undefined) {
               let current;
@@ -1547,6 +1612,11 @@ export default {
       }
       for (const name of [...failedScripts.keys()]) if (!failed.has(name)) failedScripts.delete(name);
       for (const name of [...uncheckedScripts.keys()]) if (!unchecked.has(name)) uncheckedScripts.delete(name);
+      // A folder the command made unreadable (not the workspace itself, which nothing could be compared in).
+      const beforeUnreadable = before.unreadableFolders ?? [];
+      for (const folder of unreadable) {
+        if (folder !== "" && !beforeUnreadable.includes(folder)) lockedFolders.add(folder);
+      }
       if (changes.some((change) => change.change !== "unchecked")) report("package_scripts", "shell", "command");
       return changes;
     };
@@ -1868,9 +1938,10 @@ export default {
         }
         // Scripts a command changed and the guard could not put back are tried again first: this command would
         // run them. While they still cannot be, commands are refused; other tool calls are not. So are those under a
-        // folder the guard could not read: compared now if it can be read again, still held if not.
-        if (failedScripts.size > 0 || uncheckedScripts.size > 0) {
-          const changes = restoreScripts(scriptsSnapshot(), stampFor(`retry-scripts-${event.id ?? "shell"}`))
+        // folder the guard could not read: compared now if it can be read again, still held if not. And a folder a
+        // command locked that can be read again: what is in it is taken as new (withoutLocked).
+        if (failedScripts.size > 0 || uncheckedScripts.size > 0 || lockedFolders.size > 0) {
+          const changes = restoreScripts(withoutLocked(scriptsSnapshot()), stampFor(`retry-scripts-${event.id ?? "shell"}`))
             .filter((change) => change.change !== "unchecked");
           audit({ kind: "restored", command: "retry", changes });
           if (failedScripts.size > 0) {
