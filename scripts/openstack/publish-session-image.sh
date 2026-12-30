@@ -150,10 +150,16 @@ if [ "$prune_only" = false ]; then
       echo "Glance already holds $ref as image $image_id: reusing it."
       # An image an older run published lacks the firmware hints: set them
       # in place (the disk boots under UEFI wherever its BIOS path fails).
-      os image set "$image_id" \
-        --property hw_firmware_type=uefi \
-        --property hw_machine_type=q35 >/dev/null \
-        || die "setting the firmware hints on image $image_id failed"
+      # One that has both already is left alone: no update to be refused.
+      doc=$(os image show -f json "$image_id") \
+        || die "reading image $image_id from Glance failed"
+      if [ "$(image_field hw_firmware_type <<<"$doc")" != uefi ] \
+        || [ "$(image_field hw_machine_type <<<"$doc")" != q35 ]; then
+        os image set "$image_id" \
+          --property hw_firmware_type=uefi \
+          --property hw_machine_type=q35 >/dev/null \
+          || die "setting the firmware hints on image $image_id failed"
+      fi
       break
     fi
     echo "image $id carries $ref but not its SHA-512: not reused" >&2
