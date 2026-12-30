@@ -777,12 +777,12 @@ jobs:
   # and its postinstall patches the AI extensions; the tests need neither.
   # Not drawio-editor's acceptance suites, electron-app's or the Playwright
   # e2e: they need a build, Electron or a browser.
-  # TODO(#1377): non-blocking until studio's seven failing tests on main
-  # pass; then drop continue-on-error and add the job to test-complete.
+  # Required (test-complete). TODO(#1377): studio's seven tests that fail on
+  # main are skipped by name in its step, and only those: any other failure
+  # turns the job red. Drop the skip list once #1377 fixes them.
   test-theia-packages:
     name: Theia packages' unit tests
     needs: test-changes
-    continue-on-error: true
     if: needs.test-changes.outputs.theia == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ${{ (vars.STUDIO_FORCE_GITHUB_HOSTED == 'true' || github.repository != 'constructorfabric/studio-web' || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || 'studio-large' }}
     permissions:
@@ -812,7 +812,28 @@ jobs:
       - name: studio
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: kits/ide/theia/studio
-        run: npm test -- --ci
+        shell: bash
+        env:
+          # TODO(#1377): the tests that fail on main, by their full jest name
+          # (describe and test), and the one suite that cannot load. Each
+          # line is one test; the step skips exactly these.
+          KNOWN_FAILING_TESTS: |
+            which agents a container can start honours PATHEXT, for a Windows checkout
+            DocumentShareServiceImpl brings in what the team pushed meanwhile, and shares on top of it
+            DocumentShareServiceImpl stops at a conflict without sending anything, then shares with whichever wording the person keeps
+            DocumentShareServiceImpl keeps my wording when the person says so
+            studio-session-api over the broker gets a grant, makes covered calls through the window, and revokes
+            studio-session-api over the broker is refused without the secret, and says so outside a session
+            live repository-local cfs graph path runs real cfs map --local-only and adapts only the selected repository when cfs is available
+          KNOWN_FAILING_SUITE: src/browser/audit-controller\.test\.ts$
+        run: |
+          set -euo pipefail
+          # Every test but the listed ones: a name matching none of them.
+          # A regex character in a name is escaped, so each name is matched
+          # literally and whole.
+          names=$(printf '%s\n' "$KNOWN_FAILING_TESTS" | sed '/^$/d; s/[][\\.^$*+?(){}|/]/\\&/g' | paste -sd '|' -)
+          echo "Skipped (TODO #1377): $(printf '%s\n' "$KNOWN_FAILING_TESTS" | sed '/^$/d' | wc -l) tests and the suite $KNOWN_FAILING_SUITE"
+          npm test -- --ci --testNamePattern "^(?!($names)$)" --testPathIgnorePatterns /node_modules/ "$KNOWN_FAILING_SUITE"
       - name: gearbox-studio
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: kits/ide/theia/gearbox-studio
@@ -1250,7 +1271,7 @@ jobs:
     # the pull-request run of a branch in this repository: test-changes
     # skips it (its push run tests the commit), and so does this gate.
     name: 1. Tests passed
-    needs: [test-changes, test-backend, smoke-backend, test-frontend, test-api-usage, test-theia-session-gate, test-infra, test-deployment-config]
+    needs: [test-changes, test-backend, smoke-backend, test-frontend, test-api-usage, test-theia-session-gate, test-theia-packages, test-infra, test-deployment-config]
     if: >-
       always() &&
       github.event.inputs.operation != 'Deploy existing images' &&
@@ -1261,6 +1282,7 @@ jobs:
       (needs.test-frontend.result == 'success' || needs.test-frontend.result == 'skipped') &&
       needs.test-api-usage.result == 'success' &&
       (needs.test-theia-session-gate.result == 'success' || needs.test-theia-session-gate.result == 'skipped') &&
+      (needs.test-theia-packages.result == 'success' || needs.test-theia-packages.result == 'skipped') &&
       (needs.test-infra.result == 'success' || needs.test-infra.result == 'skipped') &&
       (needs.test-deployment-config.result == 'success' || needs.test-deployment-config.result == 'skipped')
     runs-on: ${{ (vars.STUDIO_FORCE_GITHUB_HOSTED == 'true' || github.repository != 'constructorfabric/studio-web' || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || 'studio-small' }}
