@@ -84,8 +84,16 @@ fn out_of_time(session: Uuid, age_secs: u64, wait: &StartWait) -> Option<String>
 
 /// Whether an attempt that ran out of time is the run's last: a session with
 /// no wait of its own stops where the queue's default would have stopped it.
+/// A longer wait normally ends on its own deadline first; its last attempt
+/// still says so here rather than retrying into the queue's cap, where the run
+/// would fail without this task ending the launch.
 fn attempts_spent(attempt: i16, long_wait: bool) -> bool {
-    !long_wait && attempt >= DEFAULT_MAX_ATTEMPTS
+    attempt
+        >= if long_wait {
+            LONG_WAIT_ATTEMPTS
+        } else {
+            DEFAULT_MAX_ATTEMPTS
+        }
 }
 
 fn epoch_now() -> u64 {
@@ -108,6 +116,28 @@ pub struct SessionReadyTask {
 impl SessionReadyTask {
     pub fn new(service: Arc<SessionService>) -> Self {
         Self { service }
+    }
+
+    /// The run's last word on a launch that will not come up: the launch is
+    /// ended first ([`SessionService::abandon_launch`]), so a VM that missed
+    /// its wait does not keep its server and boot volume after the run says
+    /// it failed. A runtime that refuses is logged and the run still fails
+    /// with its own reason: the person needs that one.
+    async fn give_up(&self, session: Uuid, handle: &str, reason: String) -> TaskOutcome {
+        match self.service.abandon_launch(session, handle).await {
+            Ok(true) => tracing::info!(
+                %session,
+                %handle,
+                "studio-session: ended a launch that did not come up: {reason}"
+            ),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(
+                %session,
+                %handle,
+                "studio-session: could not end a launch that did not come up: {e:#}"
+            ),
+        }
+        TaskOutcome::Failed(reason)
     }
 }
 
@@ -171,7 +201,9 @@ impl TaskHandler for SessionReadyTask {
                     // come, where the driver can tell, else plain `starting`.
                     // Written only when it changes — one UPDATE and one event each.
                     if let Some(reason) = self.service.launch_fault(payload.session_id).await {
-                        return TaskOutcome::Failed(reason);
+                        return self
+                            .give_up(payload.session_id, &session.handle, reason)
+                            .await;
                     }
                     let phase = starting_phase(self.service.launch_stage(payload.session_id).await);
                     if announced != Some(phase) {
@@ -185,7 +217,9 @@ impl TaskHandler for SessionReadyTask {
                             wait,
                         )
                     {
-                        return TaskOutcome::Failed(reason);
+                        return self
+                            .give_up(payload.session_id, &session.handle, reason)
+                            .await;
                     }
                 }
                 // Stopped, or a state a newer driver reports: either way the
@@ -206,7 +240,9 @@ impl TaskHandler for SessionReadyTask {
                     ATTEMPT_DEADLINE.as_secs() / 60
                 );
                 if attempts_spent(ctx.attempt, wait.is_some()) {
-                    return TaskOutcome::Failed(reason);
+                    return self
+                        .give_up(payload.session_id, &session.handle, reason)
+                        .await;
                 }
                 return TaskOutcome::Retry(reason);
             }
@@ -264,6 +300,9 @@ mod tests {
         // A longer wait keeps retrying; its own deadline ends it.
         assert!(!attempts_spent(DEFAULT_MAX_ATTEMPTS, true));
         assert!(!attempts_spent(LONG_WAIT_ATTEMPTS - 1, true));
+        // ...up to its last attempt, which fails here (and ends the launch)
+        // instead of being dropped by the queue.
+        assert!(attempts_spent(LONG_WAIT_ATTEMPTS, true));
     }
 
     /// The portal words these six; renaming one silently drops its step.

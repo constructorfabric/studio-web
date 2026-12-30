@@ -446,10 +446,21 @@ larger Nova setting is the cloud's fix.
 | Another error after the create | `ERROR` with its fault | `ErrImagePull`, a crash loop, a volume error | the readiness run fails with that message |
 | The workspace volume is still held by the previous VM | waits up to a minute for `available`, then refuses | waits up to a minute for the VMI to be gone, then refuses | 503 "the workspace volume is still in use" |
 | The user-data would be too large, with many sources | Nova's 64 KiB (encoded) | a Secret's 1 MiB | 400 naming the limit (phase 1); enrolment removes it (phase 4) |
-| The VM boots but the gate never answers | the readiness run retries, then fails; the reaper stops it at its maximum age | the same | as today |
+| The VM boots but the gate never answers | the readiness run retries, then fails and ends the launch: the server is deleted with its boot volume, the workspace volume stays | the same: the VM is deleted, the claim stays | as today; the next launch reattaches the workspace |
 | The infrastructure cannot be reached | Keystone or Nova down: the call fails; at start, sessions are off | the API server or KubeVirt down: the same | 503, as an unreachable cluster |
 | The backend restarts during a launch | the server is listed on the next read; its tokens come from credstore | the VM is listed the same way | the session comes up |
 | A node or hypervisor goes away | the cloud's own live migration, where it has one; else the server is lost and relaunched | `runStrategy: Always` starts it on another node with its claim; the session reboots | the IDE reconnects, or the person opens it again |
+
+When the readiness run gives up on a launch (out of time, out of attempts,
+or a fault such as no capacity), it ends that launch as a Stop would
+(`SessionService::abandon_launch`, from `ready_task.rs`): the runtime is
+destroyed, the organization's allocations are released, and the workspace
+volume is kept. The first real OpenStack launch showed why: the run failed
+with "still starting after 3 minutes" and the server and its 40 GiB boot
+volume stayed ACTIVE, because nothing but the next launch, the idle reaper
+(which needs a browser to have left) or the 12-hour maximum age ended it. A
+session that came up meanwhile, or a newer launch of the same session (a
+different handle), is left alone.
 
 ## 8. The workspace volume
 
