@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ReadinessReport, Settings, View } from './SettingsApi';
+import type { GuestImage, GuestImagesView, ReadinessReport, Settings, View } from './SettingsApi';
 
 const { service } = vi.hoisted(() => ({
   service: {
@@ -11,6 +11,8 @@ const { service } = vi.hoisted(() => ({
     readiness: { fetch: vi.fn() },
     check: { fetch: vi.fn() },
     imageSync: { fetch: vi.fn() },
+    images: { fetch: vi.fn() },
+    chooseImage: { fetch: vi.fn() },
   },
 }));
 
@@ -66,6 +68,7 @@ const stepStatus = (step: string) => document.querySelector(`[data-step="${step}
 
 function load(view: View) {
   service.imageSync.fetch.mockResolvedValue({ sync: { state: 'idle', bytes_done: 0, attempt: 0 }, pinned: null });
+  service.images.fetch.mockResolvedValue({ image_mode: 'follow_release', items: [], total: 0, effective_image: 'x' });
   service.read.fetch.mockResolvedValue(view);
   service.discover.fetch.mockResolvedValue(discovery);
   service.save.fetch.mockImplementation(async (update: { settings: Settings }) => ({ settings: update.settings, credential_set: true }));
@@ -377,6 +380,104 @@ describe('the Virtual machines screen', () => {
       expect(screen.getByText('cidr_used:10.0.30.0/23')).toBeTruthy();
       // Taken, it is no longer offered.
       expect(screen.queryByRole('button', { name: 'cidr_use:10.0.30.0/23' })).toBeNull();
+    });
+  });
+  describe('the guest image section', () => {
+    const image = (id: string, extra: Partial<GuestImage> = {}): GuestImage => ({
+      id,
+      name: `cf-studio-session-vm-${id}`,
+      release: `sha-${id}`,
+      created_at: '2026-12-29T03:00:00Z',
+      size: 3 * 1024 ** 3,
+      disk_format: 'qcow2',
+      status: 'active',
+      firmware_hints: true,
+      studio: true,
+      this_release: false,
+      chosen: false,
+      last_good: false,
+      booted: false,
+      ...extra,
+    });
+    const images = (extra: Partial<GuestImagesView> = {}): GuestImagesView => ({
+      image_mode: 'follow_release',
+      total: 2,
+      release: 'sha-new',
+      effective_image: 'old',
+      last_good_image: 'old',
+      items: [
+        image('new', { status: 'queued', this_release: true, size: undefined }),
+        image('old', { last_good: true, booted: true, created_at: '2026-12-28T03:00:00Z' }),
+      ],
+      ...extra,
+    });
+    const row = (id: string) => document.querySelector(`[data-image="${id}"]`) as HTMLElement;
+
+    it('lists the images, marks the one in use and warns that sessions fall back to the last good one', async () => {
+      load({ settings: settings(report(true)), credential_set: true });
+      service.images.fetch.mockResolvedValue(images());
+      render(<SettingsScreen />);
+      await waitFor(() => expect(document.querySelector('[data-image-section]')).toBeTruthy());
+      expect(document.querySelector('[data-image-notice]')?.textContent).toBe('image_fallback:sha-new,sha-old');
+      expect((document.querySelector('[data-image-mode="follow_release"]') as HTMLInputElement).checked).toBe(true);
+      expect(row('old').textContent).toContain('2026-12-28');
+      expect(row('old').textContent).toContain('3.0 GiB');
+      expect(row('old').textContent).toContain('qcow2');
+      expect(row('old').querySelector('[data-mark="booted"]')).toBeTruthy();
+      expect(row('old').querySelector('[data-mark="last_good"]')).toBeTruthy();
+      expect(row('new').querySelector('[data-mark="this_release"]')).toBeTruthy();
+      // Only an active image can be chosen.
+      expect(row('new').querySelector('[data-use-image]')).toBeNull();
+      expect(row('old').querySelector('[data-use-image]')).toBeTruthy();
+    });
+
+    it('pins an image with Use and follows the release again from the radio', async () => {
+      load({ settings: settings(report(true)), credential_set: true });
+      service.images.fetch.mockResolvedValue(images());
+      const pinned = images({
+        image_mode: 'pinned',
+        pinned_image: 'old',
+        items: [image('new', { this_release: true }), image('old', { chosen: true, booted: true })],
+      });
+      service.chooseImage.fetch.mockResolvedValueOnce(pinned).mockResolvedValueOnce(images({ effective_image: 'new', items: [image('new', { this_release: true, booted: true })] }));
+      render(<SettingsScreen />);
+      await waitFor(() => expect(row('old')).toBeTruthy());
+      fireEvent.click(row('old').querySelector('[data-use-image]') as HTMLElement);
+      await waitFor(() => expect(service.chooseImage.fetch).toHaveBeenCalledWith({ mode: 'pinned', image_id: 'old' }));
+      expect(await screen.findByText('image_chosen:sha-old', { selector: 'output' })).toBeTruthy();
+      expect((document.querySelector('[data-image-mode="pinned"]') as HTMLInputElement).checked).toBe(true);
+      // The chosen image is marked and not offered again; this version's image is.
+      expect(row('old').querySelector('[data-mark="chosen"]')).toBeTruthy();
+      expect(row('old').querySelector('[data-use-image]')).toBeNull();
+      expect(document.querySelector('[data-image-notice]')?.textContent).toBe('image_pinned_newer:sha-old,sha-new');
+      fireEvent.click(document.querySelector('[data-image-mode="follow_release"]') as HTMLElement);
+      await waitFor(() => expect(service.chooseImage.fetch).toHaveBeenLastCalledWith({ mode: 'follow_release' }));
+      expect(await screen.findByText('image_following', { selector: 'output' })).toBeTruthy();
+      expect(document.querySelector('[data-image-notice]')).toBeNull();
+    });
+
+    it('asks for an image when Use a chosen image is picked before any is chosen', async () => {
+      load({ settings: settings(report(true)), credential_set: true });
+      service.images.fetch.mockResolvedValue(images());
+      render(<SettingsScreen />);
+      await waitFor(() => expect(row('old')).toBeTruthy());
+      fireEvent.click(document.querySelector('[data-image-mode="pinned"]') as HTMLElement);
+      expect(document.querySelector('[data-image-pick]')).toBeTruthy();
+      expect(service.chooseImage.fetch).not.toHaveBeenCalled();
+    });
+
+    it('says when nothing can boot, and is not shown for KubeVirt', async () => {
+      load({ settings: settings(report(true)), credential_set: true });
+      service.images.fetch.mockResolvedValue(images({ effective_image: undefined, items: [] }));
+      render(<SettingsScreen />);
+      await waitFor(() => expect(document.querySelector('[data-image-notice]')?.textContent).toBe('image_none:sha-new'));
+      cleanup();
+      vi.clearAllMocks();
+      load({ settings: { ...settings(), provider: { driver: 'kubevirt', namespace: 'vms', storage_class: 'fast', image: 'x' } }, credential_set: false });
+      render(<SettingsScreen />);
+      await screen.findByText('title');
+      expect(service.images.fetch).not.toHaveBeenCalled();
+      expect(document.querySelector('[data-image-section]')).toBeNull();
     });
   });
 });

@@ -79,10 +79,15 @@ pub trait Cloud: Send + Sync {
     async fn prepare(&self, _port: u16) -> Result<()> {
         Ok(())
     }
-    /// What a new server's boot volume copies from its image, GiB
-    /// ([`crate::boot::image_gib`]), where the runtime boots from one; `None`
-    /// for a runtime whose start the default wait covers.
-    async fn boot_image_gib(&self) -> Result<Option<u64>> {
+    /// The image the server behind `handle` boots from, where the runtime
+    /// boots from one: what it was created with, not what a launch would
+    /// pick now (the image choice or a finished sync may have moved since).
+    /// `None` for a runtime whose start the default wait covers.
+    async fn booted_image(&self, _handle: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    /// What a boot volume copies from `image`, GiB ([`crate::boot::image_gib`]).
+    async fn image_gib(&self, _image: &str) -> Result<Option<u64>> {
         Ok(None)
     }
     /// [`Self::state`] for the portal's loader, finer where the runtime can
@@ -222,9 +227,9 @@ struct Driver {
     settings: Settings,
     probe: Client,
     egress: tokio::sync::Mutex<Option<(Instant, bool)>>,
-    /// [`Cloud::boot_image_gib`], once read: the image is pinned in the
-    /// settings this driver was built from.
-    boot_gib: tokio::sync::Mutex<Option<u64>>,
+    /// [`Cloud::image_gib`] of each image a session booted, once read: an
+    /// image in Glance does not change size.
+    boot_gib: tokio::sync::Mutex<std::collections::HashMap<String, u64>>,
     /// The IDE runtime's session port.
     port: u16,
 }
@@ -489,16 +494,18 @@ impl SessionDriver for Driver {
             .flatten()
     }
     /// A server boots from a volume Cinder makes from the guest image: the
-    /// wait grows with the image ([`crate::boot::Timing`]), so a slow copy
-    /// is a slow start, not a failed one.
-    async fn start_wait(&self, _handle: &str) -> Option<StartWait> {
+    /// wait grows with the image the session actually boots
+    /// ([`crate::boot::Timing`]), so a slow copy is a slow start, not a
+    /// failed one.
+    async fn start_wait(&self, handle: &str) -> Option<StartWait> {
+        let image = self.cloud.booted_image(handle).await.ok().flatten()?;
         let gib = {
             let mut kept = self.boot_gib.lock().await;
-            match *kept {
-                Some(gib) => gib,
+            match kept.get(&image) {
+                Some(gib) => *gib,
                 None => {
-                    let gib = self.cloud.boot_image_gib().await.ok().flatten()?;
-                    *kept = Some(gib);
+                    let gib = self.cloud.image_gib(&image).await.ok().flatten()?;
+                    kept.insert(image, gib);
                     gib
                 }
             }
@@ -602,8 +609,20 @@ mod egress_tests {
             async fn egress_closed(&self) -> Result<bool> {
                 self.0.egress_closed().await
             }
-            async fn boot_image_gib(&self) -> Result<Option<u64>> {
-                Ok(Some(16))
+            async fn booted_image(&self, handle: &str) -> Result<Option<String>> {
+                // A server started before the image choice moved boots the
+                // image it was created with.
+                Ok(Some(
+                    if handle.starts_with("old") {
+                        "small"
+                    } else {
+                        "guest"
+                    }
+                    .into(),
+                ))
+            }
+            async fn image_gib(&self, image: &str) -> Result<Option<u64>> {
+                Ok(Some(if image == "small" { 2 } else { 16 }))
             }
         }
         let d = Driver {
@@ -636,7 +655,11 @@ mod egress_tests {
         // The 16 GiB guest image: 5 minutes and 8 more.
         assert_eq!(wait.within, Duration::from_secs(13 * 60));
         assert_eq!(wait.why, "boot volume from a 16 GiB image");
-        assert_eq!(*d.boot_gib.lock().await, Some(16));
+        assert_eq!(d.boot_gib.lock().await.get("guest"), Some(&16));
+        // Another session's server booted another image: its own size.
+        let old = d.start_wait("old-server:port").await.unwrap();
+        assert_eq!(old.why, "boot volume from a 2 GiB image");
+        assert_eq!(old.within, crate::boot::Timing::REAL.within(2));
     }
 
     #[tokio::test]

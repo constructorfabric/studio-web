@@ -17,7 +17,7 @@ use crate::discovery::{VmCloudDiscovery, derive, discover};
 use crate::openstack::sign_in;
 use crate::readiness::{self, VmReadinessReport};
 use crate::settings::{
-    DEFAULT_BOOT_GIB, DEFAULT_WORKSPACE_GIB, Provider, SessionRuntime, Settings,
+    DEFAULT_BOOT_GIB, DEFAULT_WORKSPACE_GIB, ImageMode, Provider, SessionRuntime, Settings,
 };
 use studio_kit_ports::session::{CredentialChange, PlatformSettings, SettingsStore};
 
@@ -376,8 +376,17 @@ fn keep_derived(next: &mut Settings, previous: &Settings) {
         next.gateway_url = previous.gateway_url.clone();
     }
     if !same_cloud(&next.provider, &previous.provider) {
+        // Another cloud's images do not boot here.
+        next.image_mode = ImageMode::FollowRelease;
+        next.pinned_image = None;
+        next.last_good_image = None;
         return;
     }
+    // The image choice is the choice route's to change, which checks the
+    // image first; the last good image is the sync's record.
+    next.image_mode = previous.image_mode;
+    next.pinned_image = previous.pinned_image.clone();
+    next.last_good_image = previous.last_good_image.clone();
     if let (
         Provider::OpenStack {
             project,
@@ -544,6 +553,9 @@ fn fresh(auth_url: &str, previous: Option<Settings>) -> Settings {
             kept.sizes.clear();
             kept.readiness = None;
             kept.backend_ip = None;
+            kept.image_mode = ImageMode::FollowRelease;
+            kept.pinned_image = None;
+            kept.last_good_image = None;
             kept
         }
         None => Settings {
@@ -558,6 +570,9 @@ fn fresh(auth_url: &str, previous: Option<Settings>) -> Settings {
             gateway_url: None,
             runtime: SessionRuntime::Pods,
             readiness: None,
+            image_mode: ImageMode::FollowRelease,
+            pinned_image: None,
+            last_good_image: None,
         },
     }
 }
@@ -1047,6 +1062,35 @@ fn cloud_settings() -> Settings {
 }
 
 #[test]
+fn a_save_keeps_the_image_choice_and_the_last_good_image() {
+    use crate::settings::GuestImage;
+    let image = |n: u128| GuestImage {
+        image: uuid::Uuid::from_u128(n),
+        sha512: "b".repeat(128),
+        artifact: None,
+        revision: None,
+        cloud: None,
+    };
+    let mut previous = cloud_settings();
+    previous.image_mode = ImageMode::Pinned;
+    previous.pinned_image = Some(image(7));
+    previous.last_good_image = Some(image(8));
+    // A form, or an agent's settings, naming another image: not taken; the
+    // choice route checks an image before it is booted.
+    let mut next = cloud_settings();
+    next.image_mode = ImageMode::FollowRelease;
+    next.pinned_image = Some(image(9));
+    keep_derived(&mut next, &previous);
+    assert_eq!(next.image_mode, ImageMode::Pinned);
+    assert_eq!(next.pinned_image, Some(image(7)));
+    assert_eq!(next.last_good_image, Some(image(8)));
+    // The last good image is Studio's record, not a setting.
+    let mut synced = next.clone();
+    synced.last_good_image = Some(image(10));
+    assert_eq!(synced.fingerprint(), next.fingerprint());
+}
+
+#[test]
 fn a_save_keeps_what_studio_derived_and_the_stored_report() {
     let mut previous = cloud_settings();
     previous.gateway_url = Some("http://192.0.2.10:8091/cf".into());
@@ -1074,10 +1118,10 @@ fn a_save_keeps_what_studio_derived_and_the_stored_report() {
     assert_eq!(next.gateway_url, previous.gateway_url);
     assert_eq!(next.backend_cidr, previous.backend_cidr);
     assert_eq!(next.readiness, previous.readiness);
-    assert_eq!(
-        next.provider.cloud().unwrap().image,
-        uuid::Uuid::from_u128(4)
-    );
+    assert!(matches!(
+        next.provider,
+        Provider::OpenStack { image: Some(id), .. } if id == uuid::Uuid::from_u128(4)
+    ));
     assert_eq!(next.fingerprint(), previous.fingerprint());
     next.launchable().unwrap();
     // Another cloud: nothing derived for the old one carries over.
@@ -1088,6 +1132,7 @@ fn a_save_keeps_what_studio_derived_and_the_stored_report() {
     .unwrap();
     keep_derived(&mut other, &previous);
     assert!(other.provider.cloud().is_err());
+    assert!(other.pinned_image.is_none() && other.last_good_image.is_none());
     // An empty backend network clears it.
     let mut cleared = next.clone();
     cleared.backend_cidr = Some(String::new());

@@ -121,6 +121,18 @@ impl CloudApi {
         })
     }
 
+    /// Whether `image` is active in Glance with `sha512` as its own hash.
+    async fn verified(&self, image: Uuid, sha512: &str) -> Result<bool> {
+        let info = self
+            .auth()
+            .await?
+            .get("image", &format!("images/{image}"))
+            .await?;
+        Ok(info["status"] == "active"
+            && info["os_hash_algo"] == "sha512"
+            && info["os_hash_value"] == sha512)
+    }
+
     /// The session server behind a handle (`<server>:<port>`), as Nova shows
     /// it; `None` once it is gone.
     async fn server(&self, handle: &str) -> Result<Option<Value>> {
@@ -531,14 +543,7 @@ impl Cloud for CloudApi {
             return Ok(false);
         };
         let (image, sha512) = self.guest_image()?;
-        let info = self
-            .auth()
-            .await?
-            .get("image", &format!("images/{image}"))
-            .await?;
-        Ok(info["status"] == "active"
-            && info["os_hash_algo"] == "sha512"
-            && info["os_hash_value"] == sha512)
+        self.verified(image, &sha512).await
     }
     async fn create(&self, spec: &LaunchSpec, size: &Size, launch: Uuid) -> Result<Machine> {
         let Provider::OpenStack {
@@ -550,9 +555,10 @@ impl Cloud for CloudApi {
             anyhow::bail!("expected cloud settings")
         };
         let network = self.settings.provider.cloud()?.network;
-        let (image, _) = self.guest_image()?;
+        // Picked once: the image checked is the image booted.
+        let (image, sha512) = self.guest_image()?;
         ensure!(
-            self.available().await?,
+            self.verified(image, &sha512).await?,
             "image unavailable or checksum mismatch"
         );
         let api = self.auth().await?;
@@ -596,7 +602,7 @@ impl Cloud for CloudApi {
             let server=api.post("compute","servers",json!({"server":{
                 "name":name,"flavorRef":size.flavor,"networks":[{"port":port_id}],
                 "config_drive":true,"user_data":STANDARD.encode(data),"tags":["cf-studio-session"],
-                "metadata":{"cf.studio.launch_id":launch,"cf.studio.port_id":port_id,"cf.studio.fixed_ip":fixed,
+                "metadata":{"cf.studio.launch_id":launch,"cf.studio.port_id":port_id,"cf.studio.fixed_ip":fixed,"cf.studio.image":image,
                     "cf.studio.workspace_id":spec.labels["cf.studio.workspace_id"],"cf.studio.owner":spec.labels["cf.studio.owner"]},
                 "block_device_mapping_v2":mapping
             }})).await?;
@@ -671,12 +677,24 @@ impl Cloud for CloudApi {
             None => Ok(None),
         }
     }
-    async fn boot_image_gib(&self) -> Result<Option<u64>> {
-        let (image, _) = self.guest_image()?;
+    async fn booted_image(&self, handle: &str) -> Result<Option<String>> {
+        // Recorded at creation; a server from before the record boots what a
+        // launch would pick.
+        let recorded = self
+            .server(handle)
+            .await?
+            .and_then(|s| s["metadata"]["cf.studio.image"].as_str().map(str::to_owned));
+        match recorded {
+            Some(image) => Ok(Some(image)),
+            None => Ok(Some(self.guest_image()?.0.to_string())),
+        }
+    }
+    async fn image_gib(&self, image: &str) -> Result<Option<u64>> {
+        let id: Uuid = image.parse()?;
         let info = self
             .auth()
             .await?
-            .get("image", &format!("images/{image}"))
+            .get("image", &format!("images/{id}"))
             .await?;
         Ok(Some(crate::boot::image_gib(&info)))
     }
