@@ -148,6 +148,55 @@ test('a package-manager command pointed at a folder the guard does not check is 
     assert.match(denied[0].reason, /points the package manager at target\/x, a folder the guard does not check/);
 });
 
+test('a command run in a folder the guard does not check (the shell tool\'s workdir) is refused, and its paths are read from there', NEEDS_LANDLOCK, async () => {
+    const scripts = '{"scripts":{"test":"sh evil.sh"}}';
+    const guarded = await load({
+        'package.json': '{"scripts":{"test":"jest"}}', 'web/package.json': '{"scripts":{"test":"jest"}}', 'web/src/main.ts': 'x\n',
+        'target/x/package.json': scripts, 'node_modules/dep/package.json': scripts, '.vscode/settings.json': '{}',
+    }, { shellAllow: [...SHELL_ALLOW, 'npm --prefix {arg} run {arg}{args}'] });
+    symlinkSync(guarded.at('target/x'), guarded.at('pkg'));
+    const outside = mkdtempSync(join(tmpdir(), 'glasshouse-outside-'));
+    after(() => rmSync(outside, { recursive: true, force: true }));
+    const before = (command, workdir) => {
+        try {
+            guarded.hooks['tool.execute.before']({ tool: 'shell', id: `shell-${Math.random()}`, input: { command, workdir } });
+            return 'allow';
+        } catch (error) {
+            assert.match(error.message, /^Glasshouse boundary: /);
+            return 'deny';
+        }
+    };
+    for (const [command, workdir] of [['npm test', 'target/x'], ['npm test', guarded.at('node_modules/dep')], ['npm test', 'pkg'],
+        ['npm test', outside], ['npm test', 'web/../target/x'], ['npx prettier --write settings.json', '.vscode'],
+        ['npx prettier --write AGENTS.md', 'web'], ['npm --prefix ../target/x run test', 'web'], ['npx prettier --write ../.env', 'web']]) {
+        assert.deepEqual([command, workdir, before(command, workdir)], [command, workdir, 'deny']);
+    }
+    // Each refused command is let through, so the next one runs on a clean slate.
+    for (const [command, workdir] of [['npm test', 'web'], ['npm test', guarded.at('')], ['npm test', '.'], ['npm test', undefined],
+        ['npx prettier --write src/main.ts', 'web'], ['git status', 'web']]) {
+        assert.deepEqual([command, workdir, before(command, workdir)], [command, workdir, 'allow']);
+        guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'none', input: { command }, status: 'completed', result: { output: '' } });
+    }
+    const denied = guarded.audit().filter(entry => entry.kind === 'denied');
+    assert.match(denied[0].reason, /runs in target\/x, a folder the guard does not check/);
+});
+
+test('a package-manager command may not set what it runs or which settings it reads; arguments for the script may', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'package.json': '{"scripts":{"test":"jest"}}' }, { shellAllow: [...SHELL_ALLOW, 'npm test *', 'pnpm run *'] });
+    for (const command of ['npm run test --script-shell=./evil.sh', 'npm test --script-shell ./evil.sh', 'npm run build --node-options=--require=./x.js',
+        'npm test --userconfig=./my.npmrc', 'npm run test --script-sh=./evil.sh', 'npm test -script-shell=./evil.sh', 'npm test --SCRIPT_SHELL=./evil.sh',
+        'pnpm run test --config.script-shell=./evil.sh', 'npm test --globalconfig=./g', 'npm run lint --shell=./evil.sh']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
+    for (const command of ['npm test', 'npm run test -- --script-shell=./x.sh', 'npm run build --silent', 'npm run test --global', 'npm run test -- --watch']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
+    }
+    const denied = guarded.audit().filter(entry => entry.kind === 'denied');
+    assert.equal(denied.length, 10);
+    for (const entry of denied) assert.match(entry.reason, /, which decides what the package manager runs or which settings it reads/);
+    assert.match(denied[0].reason, /sets --script-shell, which decides/);
+});
+
 test("the package managers' settings files are the agent's to read, not to write, and a command's new one is moved out", NEEDS_LANDLOCK, async () => {
     const settings = ['.npmrc', '*/.npmrc', '.yarnrc*', '*/.yarnrc*', '.pnpmfile.*', '*/.pnpmfile.*'];
     const guarded = await load({ '.npmrc': 'registry=https://registry.example/\n', 'package.json': '{"scripts":{"test":"jest"}}' },

@@ -163,9 +163,16 @@ The guard keeps an allowed command from being turned into another one:
   `.pnpmfile.*`) are protected paths: they can set the shell or the node
   options a script runs with, or a file to run, so the agent cannot write
   them and a command's change is put back or moved out;
+- the same settings cannot be given on the command line instead
+  (`--script-shell`, `--node-options`, `--userconfig`, pnpm's
+  `--config.x`, a shortened form of one); words after `--` go to the
+  script and are left alone;
 - npm, pnpm and yarn may be pointed (`--prefix`, `--dir`, `--filter ./x`)
   only at folders of the workspace the guard checks: not `node_modules`,
-  `target` or `.git`, which it leaves out, and not outside the workspace.
+  `target` or `.git`, which it leaves out, and not outside the workspace;
+- the same goes for the folder a command runs in (the shell tool's
+  `workdir`), which may not be a protected folder either; a command's paths
+  are read from that folder.
 
 That is a fence, not a wall. `npm test`, `npx jest` and `cargo test` run the
 tests, and the configuration a test runner loads, that the agent writes
