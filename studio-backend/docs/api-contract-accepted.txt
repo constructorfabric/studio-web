@@ -7481,6 +7481,11 @@ response	GET /studio-spec-graph/v1/graph/shared-concepts	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/subgraph	answer	Value	always
 response	GET /studio-spec-graph/v1/metrics	answer	Value	always
 response	GET /studio-spec-graph/v1/profile	answer	Value	always
+response	GET /studio-spec-graph/v1/project	folders	Vec<{}>	always
+response	GET /studio-spec-graph/v1/project	folders.chosen	bool	always
+response	GET /studio-spec-graph/v1/project	folders.documents	u32	always
+response	GET /studio-spec-graph/v1/project	folders.path	String	always
+response	GET /studio-spec-graph/v1/project	folders.specs	u32	always
 response	GET /studio-spec-graph/v1/project	project	Value	always
 response	GET /studio-spec-graph/v1/project	project_id	String	always
 response	GET /studio-spec-graph/v1/project	proposed_scope	String	always
@@ -12747,6 +12752,11 @@ response	PUT /studio-reports/v1/reports/{}/source	snapshot.sha	String	optional
 response	PUT /studio-reports/v1/reports/{}/source	snapshot.size	u32	optional
 response	PUT /studio-spec-graph/v1/findings/{}/label	label	Value	always
 response	PUT /studio-spec-graph/v1/profile	answer	Value	always
+response	PUT /studio-spec-graph/v1/project	folders	Vec<{}>	always
+response	PUT /studio-spec-graph/v1/project	folders.chosen	bool	always
+response	PUT /studio-spec-graph/v1/project	folders.documents	u32	always
+response	PUT /studio-spec-graph/v1/project	folders.path	String	always
+response	PUT /studio-spec-graph/v1/project	folders.specs	u32	always
 response	PUT /studio-spec-graph/v1/project	project	Value	always
 response	PUT /studio-spec-graph/v1/project	project_id	String	always
 response	PUT /studio-spec-graph/v1/project	proposed_scope	String	always

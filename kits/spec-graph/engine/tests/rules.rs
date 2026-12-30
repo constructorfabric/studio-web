@@ -14,12 +14,12 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use common::{Files, Unpacked};
+use common::{Files, Unpacked, files};
 use serde_json::{Value as Json, json};
 use spec_graph_engine::datalog::Budget;
 use spec_graph_engine::rules::{
     Check, Decided, Finding, Gate, Label, Outcome, Registry, Scope, Settings, Verdict, calibration,
-    check, delta, problems,
+    check, delta, graphs, problems,
 };
 
 fn verdict(v: &Verdict) -> Json {
@@ -76,7 +76,8 @@ fn differences(root: PathBuf, golden: &Json) -> (Check, Vec<String>) {
         s if s.get("gears").is_some() => Scope::Gears(texts(&s["gears"])),
         s => Scope::Documents {
             project: text(&s["project"]),
-            folder: text(&s["documents"]),
+            folders: vec![text(&s["documents"])],
+            gears: Vec::new(),
         },
     };
     let settings = &golden["settings"];
@@ -253,7 +254,8 @@ fn a_rule_that_does_not_finish_is_a_problem_and_the_others_run() {
     let files = Files(files);
     let scope = Scope::Documents {
         project: "p".into(),
-        folder: "docs".into(),
+        folders: vec!["docs".into()],
+        gears: Vec::new(),
     };
     let budget = Budget {
         derived_facts: 1000,
@@ -302,7 +304,8 @@ fn an_id_of_the_projects_own_system_is_defined_somewhere() {
     let repository = common::files(&[("docs/PRD.md", prd), ("docs/DESIGN.md", design)]);
     let scope = Scope::Documents {
         project: "shop".to_owned(),
-        folder: "docs".to_owned(),
+        folders: vec!["docs".to_owned()],
+        gears: Vec::new(),
     };
     let check = check(&repository, &scope, Settings::default()).unwrap();
     let found: Vec<_> = check
@@ -315,5 +318,74 @@ fn an_id_of_the_projects_own_system_is_defined_somewhere() {
     assert_eq!(
         found,
         [("docs/DESIGN.md->cpt-shop-fr-refund", Gate::Advise)]
+    );
+}
+
+/// General documents, and those of a part of the repository beside its code.
+#[test]
+fn documents_in_several_folders_are_one_graph() {
+    let repository = files(&[
+        (
+            "docs/README.md",
+            "# Docs\n\n[Design](../architecture/DESIGN.md), [pay](../gears/pay/docs/PRD.md), [gone](gone.md)\n",
+        ),
+        (
+            "architecture/DESIGN.md",
+            "# Design\n\n- [ ] `p1` - **ID**: `cpt-cf-pay-component-core`\n\nRealizes `cpt-cf-pay-fr-a`.\n",
+        ),
+        (
+            "gears/pay/docs/PRD.md",
+            "# Pay\n\n- [ ] `p1` - **ID**: `cpt-cf-pay-fr-a`\n",
+        ),
+        (
+            "gears/pay/src/lib.rs",
+            "// @cpt-dod:cpt-cf-pay-dod-gone:p1\n",
+        ),
+        ("web/main.rs", "// @cpt-dod:cpt-cf-web-dod-gone:p1\n"),
+        ("web/docs/README.md", "# Not chosen\n"),
+    ]);
+    let scope = Scope::Documents {
+        project: "shop".into(),
+        folders: vec!["docs".into(), "architecture".into()],
+        gears: vec!["gears/pay".into()],
+    };
+    let found = check(&repository, &scope, Settings::default()).unwrap();
+    let documents: Vec<&str> = found
+        .graph
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.node_type == "document")
+        .map(|(k, _)| k.as_str())
+        .collect();
+    assert_eq!(
+        documents,
+        [
+            "doc:architecture/DESIGN.md",
+            "doc:docs/README.md",
+            "doc:gears/pay/docs/PRD.md"
+        ]
+    );
+    let of = |rule: &str| found.findings.iter().filter(|f| f.rule == rule).count();
+    // each once, though the code of `gears/pay` is within the repository's
+    assert_eq!((of("link.resolves"), of("orphan.code-marker")), (1, 2));
+    assert_eq!(of("reference.defined"), 0);
+    let realized = found
+        .graph
+        .edges
+        .iter()
+        .any(|e| (e.edge_type.as_str(), e.dst.as_str()) == ("realizes", "cpt-cf-pay-fr-a"));
+    assert!(realized);
+
+    let places = graphs(&repository, &scope, Settings::default()).unwrap();
+    let of = |i: usize| {
+        let code = |k: &&String| k.starts_with("code:");
+        let (name, graph) = &places[i];
+        let code: Vec<&String> = graph.nodes.keys().filter(code).collect();
+        (name.as_str(), code)
+    };
+    assert_eq!(of(0), ("shop", vec![&"code:web/main.rs".to_owned()]));
+    assert_eq!(
+        of(1),
+        ("pay", vec![&"code:gears/pay/src/lib.rs".to_owned()])
     );
 }

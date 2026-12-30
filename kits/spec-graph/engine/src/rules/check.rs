@@ -29,8 +29,13 @@ const TRACING: [&str; 4] = [
 pub enum Scope {
     /// The folders of gears, each with its `docs/`.
     Gears(Vec<String>),
-    /// A project's documents in one folder, its code anywhere.
-    Documents { project: String, folder: String },
+    /// A project's documents in these folders, its code anywhere, but for the
+    /// gears that keep their own documents.
+    Documents {
+        project: String,
+        folders: Vec<String>,
+        gears: Vec<String>,
+    },
 }
 
 impl Scope {
@@ -38,11 +43,20 @@ impl Scope {
     pub fn places(&self) -> Vec<Place> {
         match self {
             Self::Gears(folders) => folders.iter().map(|f| Place::gear(f)).collect(),
-            Self::Documents { project, folder } => vec![Place {
-                name: project.clone(),
-                folder: String::new(),
-                documents: folder.clone(),
-            }],
+            Self::Documents {
+                project,
+                folders,
+                gears,
+            } => {
+                let general = Place {
+                    name: project.clone(),
+                    folder: String::new(),
+                    documents: folders.clone(),
+                    others: gears.clone(),
+                };
+                let gears = gears.iter().map(|f| Place::gear(f));
+                std::iter::once(general).chain(gears).collect()
+            }
         }
     }
 }
@@ -147,9 +161,10 @@ fn in_force(
 /// The graph of each place of a scope, to be indexed in this order: a check's
 /// graph is all of them in one.
 ///
-/// A gear inside another shares its code with it, and the storage lets one
-/// place alone bring an edge. What both have is the inner one's. The outer one
-/// goes first and so lets go of what it brought when it was indexed alone.
+/// The storage lets one place alone bring an edge, and two may have the same: a
+/// gear inside another shares its code with it. What several have is the last
+/// one's, the innermost. The outer one goes first and so lets go of what it
+/// brought when it was indexed alone.
 ///
 /// # Errors
 /// A file cannot be read.
@@ -164,13 +179,15 @@ pub fn graphs(
         .into_iter()
         .map(|p| Projection::view(vec![p]));
     let mut out: Vec<(Place, GraphView)> = parts.places.into_iter().zip(views).collect();
-    out.sort_by_key(|(place, _)| place.folder.split('/').count());
+    out.sort_by_key(|(place, _)| place.folder.split('/').filter(|p| !p.is_empty()).count());
     for i in 0..out.len() {
-        let (outer, inner) = out.split_at_mut(i + 1);
-        let (place, view) = &mut outer[i];
-        let within = format!("{}/", place.folder);
-        let inner = inner.iter().filter(|(p, _)| p.folder.starts_with(&within));
-        let theirs: HashSet<EdgeId> = inner.flat_map(|(_, v)| &v.edges).map(edge_id).collect();
+        let (before, after) = out.split_at_mut(i + 1);
+        let view = &mut before[i].1;
+        let theirs: HashSet<EdgeId> = after
+            .iter()
+            .flat_map(|(_, v)| &v.edges)
+            .map(edge_id)
+            .collect();
         view.edges.retain(|e| !theirs.contains(&edge_id(e)));
     }
     let named = out.into_iter().map(|(place, view)| (place.name, view));
@@ -202,7 +219,7 @@ impl Parts {
         let places = scope.places();
         let root = match scope {
             Scope::Gears(_) => None,
-            Scope::Documents { folder, .. } => Some(folder.as_str()),
+            Scope::Documents { folders, .. } => folders.first().map(String::as_str),
         };
         let config = read(repository, CONFIG)?;
         let (profile, problems) = Profile::resolve(config.as_deref(), root, settings.profile);

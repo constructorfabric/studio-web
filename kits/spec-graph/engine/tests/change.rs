@@ -151,7 +151,8 @@ fn a_repositorys_change_brings_what_it_did_in_the_python_engine() {
 fn docs() -> Scope {
     Scope::Documents {
         project: "p".into(),
-        folder: "docs".into(),
+        folders: vec!["docs".into()],
+        gears: Vec::new(),
     }
 }
 

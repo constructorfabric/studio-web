@@ -1,53 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { documentsOf, gearList, invalid, labelOf, scopeOf } from './scope';
+import { documentsOf, folderOf, invalid, labelOf, needsName, scopeOf } from './scope';
 
 describe('the documents a graph reads', () => {
-  it('turns one documentation tree into --docs-root and --name', () => {
-    expect(scopeOf({ layout: 'docs', root: './docs/', name: 'My Insight', gears: '' })).toBe(
-      '--docs-root docs --name my-insight .',
+  it('turns folders into roots under one name, and parts with their own docs into their paths', () => {
+    expect(scopeOf({ folders: ['docs'], name: 'My Shop' })).toBe('--docs-root docs --name my-shop');
+    expect(scopeOf({ folders: ['docs', 'gears/a/docs', 'architecture'], name: 'shop', trace: 'mixed' })).toBe(
+      '--trace mixed --docs-root docs --docs-root architecture --name shop gears/a',
     );
-  });
-
-  it('turns gear directories into a list, once each', () => {
-    expect(gearList('gears/a\n gears/b, gears/a /gears/c/')).toEqual(['gears/a', 'gears/b', 'gears/c']);
-    expect(scopeOf({ layout: 'gears', root: '', name: '', gears: 'gears/a\ngears/b' })).toBe('gears/a gears/b');
+    expect(scopeOf({ folders: ['gears/a/docs', 'gears/b/docs'], name: '', trace: 'auto' })).toBe('gears/a gears/b');
   });
 
   it('says what is missing', () => {
-    expect(invalid({ layout: 'docs', root: ' ', name: 'x', gears: '' })).toBe('setup_need_root');
-    expect(invalid({ layout: 'docs', root: 'docs', name: '***', gears: '' })).toBe('setup_need_name');
-    expect(invalid({ layout: 'gears', root: '', name: '', gears: ' ' })).toBe('setup_need_gears');
-    expect(invalid({ layout: 'docs', root: 'docs', name: 'insight', gears: '' })).toBeNull();
-    expect(labelOf('  Insight  Front ')).toBe('insight-front');
+    expect(invalid({ folders: [], name: 'x' })).toBe('setup_need_folder');
+    expect(invalid({ folders: ['docs'], name: '***' })).toBe('setup_need_name');
+    expect(invalid({ folders: ['docs'], name: 'shop' })).toBeNull();
+    // the parts are named by their paths
+    expect(invalid({ folders: ['gears/a/docs'], name: '' })).toBeNull();
+    expect(needsName({ folders: ['gears/a/docs', 'docs'], name: '' })).toBe(true);
+    expect(labelOf('  Shop  Front ')).toBe('shop-front');
+    expect(['./docs/', '/a/b', '.', ' '].map(folderOf)).toEqual(['docs', 'a/b', '', '']);
   });
 
   it('reads a scope string back', () => {
-    expect(documentsOf('--docs-root docs --name insight .')).toEqual({
-      layout: 'docs',
-      root: 'docs',
-      name: 'insight',
-      gears: '',
-      trace: 'auto',
+    // as it used to end
+    expect(documentsOf('--docs-root docs --name shop .')).toEqual({ folders: ['docs'], name: 'shop', trace: 'auto' });
+    const mixed = '--trace none --docs-root docs --docs-root specs --name shop gears/a gears/b';
+    expect(documentsOf(mixed)).toEqual({
+      folders: ['docs', 'specs', 'gears/a/docs', 'gears/b/docs'],
+      name: 'shop',
+      trace: 'none',
     });
-    expect(documentsOf('gears/a gears/b').gears).toBe('gears/a\ngears/b');
-    expect(documentsOf(undefined, 'insight')).toEqual({
-      layout: 'docs',
-      root: 'docs',
-      name: 'insight',
-      gears: '',
-      trace: 'auto',
-    });
-  });
-
-  it('carries the trace mode as --trace, auto when absent', () => {
-    expect(scopeOf({ layout: 'docs', root: 'docs', name: 'insight', gears: '', trace: 'mixed' })).toBe(
-      '--trace mixed --docs-root docs --name insight .',
-    );
-    expect(scopeOf({ layout: 'gears', root: '', name: '', gears: 'gears/a', trace: 'auto' })).toBe('gears/a');
-    const back = documentsOf('--trace none gears/a gears/b');
-    expect(back.trace).toBe('none');
-    expect(back.gears).toBe('gears/a\ngears/b');
-    expect(documentsOf('--docs-root docs --name x --trace strict .').trace).toBe('strict');
+    expect(scopeOf(documentsOf(mixed))).toBe(mixed);
     expect(documentsOf('--trace sometimes gears/a').trace).toBe('auto');
+    expect(documentsOf(undefined).folders).toEqual([]);
   });
 });

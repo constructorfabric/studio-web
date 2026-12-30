@@ -41,7 +41,8 @@ fn differences(root: PathBuf, golden: &Json) -> Vec<String> {
             Some(documents) => Place {
                 name: text(&p[0]),
                 folder,
-                documents: documents.to_owned(),
+                documents: vec![documents.to_owned()],
+                others: Vec::new(),
             },
             None => Place::gear(&folder),
         });
@@ -146,7 +147,8 @@ fn shop() -> Place {
     Place {
         name: "shop".into(),
         folder: String::new(),
-        documents: "docs".into(),
+        documents: vec!["docs".into()],
+        others: Vec::new(),
     }
 }
 

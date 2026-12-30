@@ -100,7 +100,8 @@ pub fn scope(v: &Json) -> Scope {
     }
     Scope::Documents {
         project: v["project"].as_str().unwrap().to_owned(),
-        folder: v["documents"].as_str().unwrap().to_owned(),
+        folders: vec![v["documents"].as_str().unwrap().to_owned()],
+        gears: Vec::new(),
     }
 }
 

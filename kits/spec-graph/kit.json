@@ -120,7 +120,6 @@
       "GET /studio-spec-graph/v1/runs",
       "GET /studio-spec-graph/v1/reviews",
       "GET /studio-spec-graph/v1/metrics",
-      "GET /studio-git/v1/sources",
       "GET /studio-artifact-ingest/v1/open-pull-requests"
     ],
     "writes": [

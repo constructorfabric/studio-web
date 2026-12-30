@@ -41,7 +41,7 @@ use crate::graph::ProjectGraph;
 use crate::jobs::Job;
 use crate::model_runs::{self, Asked};
 use crate::runs::{MODEL_FREE, Runs};
-use crate::scope::Reading;
+use crate::scope::{Folder, Found, MANIFESTS, Reading};
 use crate::store::{Settings, Store, now};
 use crate::work::{self, Commit, FromModels, Own, Project, never_written};
 
@@ -257,30 +257,31 @@ async fn repository_of(
         .map(|s| s.full_path)
 }
 
-/// The scope to propose for the project's source `source` (its name in the
-/// Git proxy; the first source when `None`): read off the CyPilot registry
-/// in the server's checkout of it (`scope`), else the default. Best effort:
-/// a source never synced, or a config the caller does not read, proposes
-/// the default.
-async fn proposed_scope(
-    st: &State,
-    ctx: &SecurityContext,
-    project_id: Uuid,
-    source: Option<&str>,
-) -> String {
+/// Where the documents of the project's source `source` are (its name in the
+/// Git proxy; the first source when `None`), read off the server's checkout of
+/// it. Best effort: a source never synced, or a config the caller does not
+/// read, has none, and proposes `docs`.
+async fn found(st: &State, ctx: &SecurityContext, project_id: Uuid, source: Option<&str>) -> Found {
+    let nothing = |source: &str| Found::read(&[], None, source);
     let Ok(sources) = st.hub.get::<dyn ProjectSources>() else {
-        return crate::scope::DEFAULT_SCOPE.to_owned();
+        return nothing("");
     };
-    // Every candidate is read at one synced commit; the first found wins,
-    // and one that proposes nothing proposes the default.
-    match sources
-        .first_synced_file(ctx, project_id, source, crate::scope::MANIFESTS)
-        .await
-    {
-        Ok(Some((_, text))) => crate::scope::propose(&text)
-            .map_or_else(|| crate::scope::DEFAULT_SCOPE.to_owned(), |p| p.scope()),
-        _ => crate::scope::DEFAULT_SCOPE.to_owned(),
-    }
+    let source = match source {
+        Some(name) => name.to_owned(),
+        None => match sources.sources(ctx, project_id).await {
+            Some(all) if !all.is_empty() => all[0].dir.clone(),
+            _ => return nothing(""),
+        },
+    };
+    let Ok(Some(tree)) = sources.synced_tree(ctx, project_id, &source).await else {
+        return nothing(&source);
+    };
+    let kept = MANIFESTS.map(str::to_owned);
+    let texts = sources.synced_texts(ctx, project_id, &source, &tree.commit, &kept);
+    let texts = texts.await.unwrap_or_default();
+    // in the order asked: the first found wins
+    let registry = texts.first().map(|(_, text)| text.as_str());
+    Found::read(&tree.files, registry, &source)
 }
 
 fn caller(headers: &HeaderMap) -> Option<HeaderValue> {
@@ -399,7 +400,9 @@ pub struct CalibrationQuery {
 }
 
 /// How the project is read: which of its sources, at which branch, and which
-/// documents (`gears/a gears/b`, or `--docs-root docs --name LABEL .`).
+/// documents: folders of them (`--docs-root docs --docs-root architecture
+/// --name LABEL`), parts of the repository with a `docs/` of their own
+/// (`gears/a gears/b`), or both.
 #[derive(Debug)]
 #[toolkit_macros::api_dto(request)]
 pub struct SpecGraphProjectRequest {
@@ -407,8 +410,7 @@ pub struct SpecGraphProjectRequest {
     pub source: Option<String>,
     /// The branch to read; the source's own when absent.
     pub branch: Option<String>,
-    /// The documents; when absent or blank, the scope the repository's
-    /// CyPilot registry proposes (`proposed_scope`), else `docs`.
+    /// The documents; when absent or blank, `proposed_scope`.
     pub scope: Option<String>,
 }
 
@@ -425,14 +427,40 @@ pub struct SpecGraphProjectDto {
     /// from the project's source; null when the source is no longer among the
     /// project's. A pull request of another repository is not this graph's.
     pub repository: Option<String>,
-    /// The scope a setup with none proposes, for the source the graph reads
-    /// (the first source before setup): the docs root and system the
-    /// repository's CyPilot registry names
-    /// (`--docs-root documentation/architecture --name learn .`), else
-    /// `--docs-root docs --name docs .`.
+    /// The scope a setup with none takes, for the source the graph reads (the
+    /// first source before setup): the chosen ones of `folders`
+    /// (`--docs-root docs --name shop gears/pay`), else `docs`.
     pub proposed_scope: String,
+    /// The folders of documents the repository has, as last synced: named as
+    /// such, or by its CyPilot registry.
+    pub folders: Vec<SpecGraphFolderDto>,
     /// Deprecated, always null: the kit runs the jobs with a model itself.
     pub service: Value,
+}
+
+/// A folder of a repository's documents. In a scope, `gears/pay/docs` is
+/// `gears/pay`, and any other is a `--docs-root`.
+#[derive(Debug)]
+#[toolkit_macros::api_dto(response)]
+pub struct SpecGraphFolderDto {
+    pub path: String,
+    /// The Markdown files in it.
+    pub documents: u32,
+    /// The PRDs, designs, features and decisions among them.
+    pub specs: u32,
+    /// It is in `proposed_scope`.
+    pub chosen: bool,
+}
+
+impl From<Folder> for SpecGraphFolderDto {
+    fn from(f: Folder) -> Self {
+        Self {
+            path: f.path,
+            documents: f.documents,
+            specs: f.specs,
+            chosen: f.chosen,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -623,12 +651,14 @@ async fn project_page(
         Some(name) => repository_of(st, ctx, project_id, name).await,
         None => None,
     };
+    let found = found(st, ctx, project_id, source).await;
     SpecGraphProjectDto {
         project_id: project_id.to_string(),
         registered: settings.is_some(),
         project: settings.map_or(Value::Null, |s| State::shown(project_id, s)),
         repository,
-        proposed_scope: proposed_scope(st, ctx, project_id, source).await,
+        proposed_scope: found.scope(),
+        folders: found.folders.into_iter().map(Into::into).collect(),
         service: Value::Null,
     }
 }
@@ -685,10 +715,10 @@ async fn upsert_project(
     let name = text(source, "name").ok_or_else(|| unavailable("the source has no name"))?;
     let given = |s: Option<String>| s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     let branch = given(req.branch).or_else(|| text(source, "branch"));
-    // No scope named: the one the repository's registry proposes.
+    // No scope named: the one its files propose.
     let scope = match given(req.scope) {
         Some(scope) => scope,
-        None => proposed_scope(&st, &ctx, project_id, Some(&name)).await,
+        None => found(&st, &ctx, project_id, Some(&name)).await.scope(),
     };
     Reading::parse(&scope).map_err(|e| invalid("scope", e))?;
     let settings = Settings {
@@ -1505,8 +1535,8 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .description(
             "How the project is read (`registered`, and its repository, branch \
          and scope), the repository it reads as the provider names it (`repository`, \
-         `owner/name`), the scope a setup with none proposes (`proposed_scope`: the docs root \
-         and system the repository's CyPilot registry names, else `docs`).",
+         `owner/name`), the folders of documents the repository has (`folders`) and the \
+         scope of the chosen ones, which a setup with none takes (`proposed_scope`).",
         )
         .tag("StudioSpecGraph")
         .authenticated()
@@ -1526,9 +1556,9 @@ pub fn register_routes(router: Router, openapi: &dyn OpenApiRegistry, state: Arc
         .description(
             "Says what to read: one of the project's Git sources (the first when `source` is \
          absent), at `branch` (the source's own when absent), reading the documents \
-         `scope` names (`gears/a gears/b`, or `--docs-root docs --name LABEL .`; when absent, \
-         the scope the repository's CyPilot registry proposes, else `docs`). The graph lives \
-         in the project's tenant. Again replaces it.",
+         `scope` names (folders, `--docs-root docs --docs-root specs --name LABEL`, parts of the \
+         repository with a `docs/` of their own, `gears/a gears/b`, or both; when absent, \
+         `proposed_scope`). The graph lives in the project's tenant. Again replaces it.",
         )
         .tag("StudioSpecGraph")
         .authenticated()

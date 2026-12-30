@@ -296,7 +296,8 @@ async fn an_id_defined_later_and_a_place_renamed_are_indexed() {
     let after = common::files(&[("docs/FEATURE.md", feature), ("docs/DESIGN.md", design)]);
     let named = |project: &str| Scope::Documents {
         project: project.to_owned(),
-        folder: "docs".into(),
+        folders: vec!["docs".into()],
+        gears: Vec::new(),
     };
     let (hub, _) = hub();
     let real = graph(&hub, PROJECT);

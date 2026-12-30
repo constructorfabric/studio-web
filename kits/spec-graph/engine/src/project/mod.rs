@@ -51,8 +51,10 @@ pub struct Place {
     pub name: String,
     /// Its code: a folder, or empty for the whole repository.
     pub folder: String,
-    /// Its documents.
-    pub documents: String,
+    /// The folders of its documents.
+    pub documents: Vec<String>,
+    /// Folders in it that are places of their own.
+    pub others: Vec<String>,
 }
 
 impl Place {
@@ -62,7 +64,8 @@ impl Place {
         Self {
             name: folder.strip_prefix("gears/").unwrap_or(folder).to_owned(),
             folder: folder.to_owned(),
-            documents: format!("{folder}/docs"),
+            documents: vec![format!("{folder}/docs")],
+            others: Vec::new(),
         }
     }
 }
@@ -251,7 +254,10 @@ pub fn project(
     elsewhere: &HashMap<String, String>,
 ) -> Result<Projection, ProjectError> {
     let all: BTreeSet<String> = repository.files().into_iter().collect();
-    let docs_root = format!("{}/", place.documents.trim_end_matches('/'));
+    let under = |folder: &String| format!("{}/", folder.trim_end_matches('/'));
+    let roots: Vec<String> = place.documents.iter().map(under).collect();
+    let others: Vec<String> = place.others.iter().map(under).collect();
+    let documented = |f: &str| roots.iter().any(|r| f.starts_with(r));
     let code_root = match place.folder.trim_end_matches('/') {
         "" | "." => String::new(),
         folder => format!("{folder}/"),
@@ -259,7 +265,10 @@ pub fn project(
     let files: Vec<&str> = all
         .iter()
         .map(String::as_str)
-        .filter(|f| f.starts_with(&code_root) || f.starts_with(&docs_root))
+        .filter(|f| {
+            let own = f.starts_with(&code_root) && !others.iter().any(|o| f.starts_with(o));
+            own || documented(f)
+        })
         .collect();
     let mut folders = HashSet::new();
     for file in &all {
@@ -271,7 +280,7 @@ pub fn project(
     let documents: BTreeSet<&str> = files
         .iter()
         .copied()
-        .filter(|f| f.starts_with(&docs_root) && is_markdown(f))
+        .filter(|f| documented(f) && is_markdown(f))
         .collect();
     let mut texts = BTreeMap::new();
     for path in &documents {
@@ -282,7 +291,7 @@ pub fn project(
         place,
         profile,
         markup,
-        docs_root: &docs_root,
+        roots: &roots,
         code_root: &code_root,
         all: &all,
         folders,
@@ -367,7 +376,8 @@ struct Projector<'a> {
     place: &'a Place,
     profile: &'a Profile,
     markup: bool,
-    docs_root: &'a str,
+    /// The folders of the documents, each with its `/`.
+    roots: &'a [String],
     code_root: &'a str,
     all: &'a BTreeSet<String>,
     folders: HashSet<&'a str>,
@@ -424,13 +434,18 @@ impl Projector<'_> {
 
     // -- documents --------------------------------------------------------------------
 
+    /// A document's path in its folder of documents; `None` outside them.
+    fn below<'p>(&self, path: &'p str) -> Option<&'p str> {
+        self.roots.iter().find_map(|r| path.strip_prefix(r))
+    }
+
     /// A README outside the documents that links into them is where a reader
     /// starts: it is kept with those links and its headings.
     fn outside_entries(&mut self, files: &[&str]) -> Result<(), ProjectError> {
         let names = &self.profile.documents.outside_entries;
         for path in files {
             let name = base_name(path).to_lowercase();
-            if path.starts_with(self.docs_root) || !names.iter().any(|n| n.to_lowercase() == name) {
+            if self.below(path).is_some() || !names.iter().any(|n| n.to_lowercase() == name) {
                 continue;
             }
             let text = read(self.repository, path)?;
@@ -458,7 +473,7 @@ impl Projector<'_> {
     /// Adds a document, and gives back its markup where the rules read it.
     fn document<'t>(&mut self, path: &'t str, text: &'t str) -> Option<Marked<'t>> {
         let doc = Document::read(text);
-        let below = &path[self.docs_root.len()..];
+        let below = self.below(path).unwrap_or(path);
         let named = self
             .kinds
             .iter()
@@ -966,7 +981,7 @@ impl Projector<'_> {
         let head = literal_head(&self.profile.ids.pattern);
         let hidden = |f: &str| folder(f).split('/').any(|part| part.starts_with('.'));
         for path in files {
-            if path.starts_with(self.docs_root)
+            if self.below(path).is_some()
                 || !markers.matches(path)
                 || exclude.matches(path)
                 || (!code.hidden && hidden(path))

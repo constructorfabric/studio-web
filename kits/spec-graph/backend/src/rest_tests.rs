@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use studio_kit_ports::models::{Completion, CompletionError, CompletionRequest, ModelInfo};
-use studio_kit_ports::project::{SourceRef, SourceSnapshot};
+use studio_kit_ports::project::{SourceRef, SourceSnapshot, SyncedTree};
 use studio_kit_ports::reach::{RunReach, TenantReach, Voucher};
 use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
@@ -73,6 +73,29 @@ impl ProjectSources for Sources {
         _: &[&str],
     ) -> anyhow::Result<Option<(usize, String)>> {
         Ok(None)
+    }
+    async fn synced_tree(
+        &self,
+        _: &SecurityContext,
+        _: Uuid,
+        source: &str,
+    ) -> anyhow::Result<Option<SyncedTree>> {
+        let files = self.0.get("main").filter(|_| source == "shop");
+        Ok(files.map(|files| SyncedTree {
+            commit: "main".into(),
+            files: files.keys().cloned().collect(),
+        }))
+    }
+    async fn synced_texts(
+        &self,
+        _: &SecurityContext,
+        _: Uuid,
+        _: &str,
+        commit: &str,
+        paths: &[String],
+    ) -> anyhow::Result<Vec<(String, String)>> {
+        let kept = |p: &String| Some((p.clone(), self.0[commit].get(p)?.clone()));
+        Ok(paths.iter().filter_map(kept).collect())
     }
     async fn snapshot(
         &self,
@@ -354,6 +377,33 @@ async fn a_review_brings_what_the_branch_adds_and_is_kept() {
     assert!(nowhere.contains("no branch `nowhere`"), "{nowhere}");
     let model = format!("{:?}", review("pr", Some(true)).await.unwrap_err());
     assert!(model.contains("no model provider"), "{model}");
+}
+
+#[tokio::test]
+async fn the_folders_of_documents_are_found_and_proposed() {
+    let registry = "[[systems]]\nslug = \"store\"\n";
+    let main = [
+        ("docs/README.md", README),
+        ("gears/pay/docs/PRD.md", "# Pay\n"),
+        ("web/docs/run.md", "# Run\n"),
+        (".cypilot/config/artifacts.toml", registry),
+    ];
+    let st = with(Sources(BTreeMap::from([("main", files(&main))])), None).await;
+    let page = get_project(Extension(who()), Extension(Arc::clone(&st)), project()).await;
+    let page = page.unwrap().0;
+    let found: Vec<_> = page.folders.iter().map(|f| (&*f.path, f.chosen)).collect();
+    assert_eq!(
+        found,
+        [
+            ("docs", true),
+            ("gears/pay/docs", true),
+            ("web/docs", false)
+        ]
+    );
+    assert_eq!(
+        page.proposed_scope,
+        "--docs-root docs --name store gears/pay"
+    );
 }
 
 #[tokio::test]

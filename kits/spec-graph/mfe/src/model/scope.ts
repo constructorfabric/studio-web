@@ -1,36 +1,35 @@
 /**
  * Which documents a project's graph reads, as the setup form asks for them, and
- * the scope string they become (issue: the form used to take the
- * engine's flags as they are).
+ * the scope string they become.
  *
- * Two layouts:
- * - **docs**: one documentation tree, every Markdown file under one directory,
- *   named by a label (`--docs-root docs --name insight .`);
- * - **gears**: a repository laid out by gears, each with its own `docs/`
- *   (`gears/a gears/b`); each gear's directory names its documents.
+ * They are folders of the repository. One named `…/docs` is a part of the
+ * repository with documents of its own, beside its code (`gears/a/docs` is
+ * `gears/a` in the scope): its graph is named by its path. The others are read
+ * together, under one name (`--docs-root docs --docs-root architecture --name shop`).
  *
  * And how the project traces requirements to design (`--trace`): `auto` lets the
  * engine read it from the repository; `strict` (by CPT id), `mixed` (ids, labels, prose: the
  * trace rules are advice) or `none` (no CPT: the graph and the rules leave the CPT layer out).
  */
 
-export type Layout = 'docs' | 'gears';
 export type TraceMode = 'auto' | 'strict' | 'mixed' | 'none';
 export const TRACE_MODES: TraceMode[] = ['auto', 'strict', 'mixed', 'none'];
 
 export interface Documents {
-  layout: Layout;
-  /** docs: the directory, relative to the repository's root. */
-  root: string;
-  /** docs: the label its nodes and findings carry. */
+  /** The folders, relative to the repository's root. */
+  folders: string[];
+  /** The label of the folders read together. */
   name: string;
-  /** gears: the gear directories, one per line or space-separated. */
-  gears: string;
   /** How requirements are traced to design; auto when absent. */
   trace?: TraceMode;
 }
 
-const clean = (s: string) => s.trim().replace(/^\.?\/+|\/+$/g, '');
+/** A folder as it is typed: one word, without the slashes around it. */
+export const folderOf = (s: string) =>
+  s
+    .trim()
+    .replace(/^\.?\/+|\/+$/g, '')
+    .replace(/^\.$/, '');
 
 /** A label the gear accepts: letters, digits, `.`, `_`, `-`. */
 export const labelOf = (s: string) =>
@@ -40,48 +39,44 @@ export const labelOf = (s: string) =>
     .replace(/[^a-z0-9._-]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
-/** The gear directories, in order, once each. */
-export function gearList(raw: string): string[] {
-  return [
-    ...new Set(
-      raw
-        .split(/[\s,]+/)
-        .map(clean)
-        .filter(Boolean),
-    ),
-  ];
-}
+const OWN = '/docs';
+/** Whether a folder's documents are a graph's under its own name. */
+const ownName = (folder: string) => folder.endsWith(OWN);
+
+/** Whether the name is asked for: some folders go under it. */
+export const needsName = (d: Documents) => !d.folders.every(ownName);
 
 /** What is missing, as a translation key; null when the documents can be read. */
 export function invalid(d: Documents): string | null {
-  if (d.layout === 'gears') return gearList(d.gears).length ? null : 'setup_need_gears';
-  if (!clean(d.root)) return 'setup_need_root';
-  if (!labelOf(d.name)) return 'setup_need_name';
+  if (!d.folders.length) return 'setup_need_folder';
+  if (needsName(d) && !labelOf(d.name)) return 'setup_need_name';
   return null;
 }
 
 /** The scope string the gear reads. */
 export function scopeOf(d: Documents): string {
-  const trace = d.trace && d.trace !== 'auto' ? `--trace ${d.trace} ` : '';
-  if (d.layout === 'gears') return trace + gearList(d.gears).join(' ');
-  return `${trace}--docs-root ${clean(d.root)} --name ${labelOf(d.name)} .`;
+  const together = d.folders.filter((f) => !ownName(f));
+  return [
+    ...(d.trace && d.trace !== 'auto' ? [`--trace ${d.trace}`] : []),
+    ...together.map((f) => `--docs-root ${f}`),
+    ...(together.length ? [`--name ${labelOf(d.name)}`] : []),
+    ...d.folders.filter(ownName).map((f) => f.slice(0, -OWN.length)),
+  ].join(' ');
 }
 
-/** A scope string read back into the form (a project set up before, or by MCP). */
-export function documentsOf(scope: string | undefined, fallbackName = 'docs'): Documents {
-  const raw = (scope ?? '').trim();
-  const asked = /--trace\s+(\S+)/.exec(raw)?.[1] as TraceMode | undefined;
-  const trace: TraceMode = asked && TRACE_MODES.includes(asked) ? asked : 'auto';
-  const s = raw.replace(/--trace\s+\S+\s*/, '').trim();
-  const root = /--docs-root\s+(\S+)/.exec(s)?.[1];
-  if (root || !s) {
-    return {
-      layout: 'docs',
-      root: root ?? 'docs',
-      name: /--name\s+(\S+)/.exec(s)?.[1] ?? fallbackName,
-      gears: '',
-      trace,
-    };
+/** A scope string read back into the form (proposed, or of a project set up before). */
+export function documentsOf(scope: string | undefined): Documents {
+  const read: Documents = { folders: [], name: '', trace: 'auto' };
+  const words = (scope ?? '').split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    if (word === '--docs-root') read.folders.push(folderOf(words[(i += 1)] ?? ''));
+    else if (word === '--name') read.name = words[(i += 1)] ?? '';
+    else if (word === '--trace') {
+      const asked = words[(i += 1)] as TraceMode;
+      if (TRACE_MODES.includes(asked)) read.trace = asked;
+    } else if (word !== '.') read.folders.push(folderOf(word) + OWN);
   }
-  return { layout: 'gears', root: 'docs', name: fallbackName, gears: s.split(/\s+/).join('\n'), trace };
+  read.folders = [...new Set(read.folders)].filter(Boolean);
+  return read;
 }

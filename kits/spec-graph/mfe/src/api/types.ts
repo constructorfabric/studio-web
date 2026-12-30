@@ -59,11 +59,21 @@ export interface SpecGraphProject {
   } | null;
   /** The repository the graph reads, as the provider names it (`owner/name`); null when unknown. */
   repository?: string | null;
-  /**
-   * The scope a setup with none proposes: the docs root and system the repository's CyPilot
-   * registry names (`--docs-root documentation/architecture --name learn .`), else `docs`.
-   */
+  /** The scope a setup with none takes: the chosen ones of `folders`, else `docs`. */
   proposed_scope?: string;
+  /** The folders of documents found in the repository, as last synced. */
+  folders?: DocumentFolder[];
+}
+
+/** A folder of a repository's documents. */
+export interface DocumentFolder {
+  path: string;
+  /** The Markdown files in it. */
+  documents: number;
+  /** The PRDs, designs, features and decisions among them. */
+  specs: number;
+  /** It is proposed. */
+  chosen: boolean;
 }
 
 /** A project's profile: how its repository maps onto the model. */

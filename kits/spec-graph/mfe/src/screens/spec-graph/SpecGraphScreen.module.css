@@ -590,6 +590,23 @@
   margin-top: var(--space-3);
 }
 
+/* A column: a label's width, as `.label` asks for it, would be its height. */
+.setupForm > .label {
+  flex: none;
+}
+
+.folderPath {
+  flex: 0 1 24rem;
+}
+
+.folders {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
 .fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));

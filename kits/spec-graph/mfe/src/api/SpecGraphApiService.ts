@@ -120,12 +120,6 @@ export class SpecGraphApiService extends BaseApiService {
     ({ projectId }) => `${BASE}/reviews?${q({ project_id: projectId })}`
   );
 
-  /** The project's Git sources (the first is the one the graph reads by default). */
-  readonly sources = this.protocol(RestEndpointProtocol).queryWith<
-    { items: { name: string }[] },
-    { projectId: string }
-  >(({ projectId }) => `/studio-git/v1/sources?${q({ project_id: projectId })}`);
-
   /** Search the project's graph (full text and vectors). */
   search(projectId: string) {
     return this.protocol(RestEndpointProtocol).mutation<

@@ -21,7 +21,7 @@ fn setup() -> Value {
             "project_id": { "type": "string", "description": PROJECT },
             "source": { "type": "string", "description": "The Git source's name; the project's first when absent." },
             "branch": { "type": "string", "description": "The branch to read; the source's own when absent." },
-            "scope": { "type": "string", "description": "The documents: `gears/a gears/b`, or `--docs-root docs --name LABEL .`; when absent, the scope the repository's CyPilot registry proposes (spec_graph_project's proposed_scope), else docs." }
+            "scope": { "type": "string", "description": "The documents: folders (`--docs-root docs --docs-root specs --name LABEL`), parts of the repository with a `docs/` of their own (`gears/a gears/b`), or both; when absent, spec_graph_project's proposed_scope, the folders found in the repository." }
         }),
         &["project_id"],
     )
@@ -224,8 +224,8 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "spec_graph_setup",
             description: "Set a project up for the spec graph: which of its Git sources, which \
-                branch, and which documents (`gears/a gears/b`, or `--docs-root docs --name LABEL \
-                .`). Its graph lives in the project's tenant. Then build it with spec_graph_run_start \
+                branch, and which documents (`--docs-root docs --name LABEL gears/a`; when absent, those \
+                spec_graph_project finds). Its graph lives in the project's tenant. Then build it with spec_graph_run_start \
                 (job index).",
             input_schema: setup,
             effect: Effect::Write,

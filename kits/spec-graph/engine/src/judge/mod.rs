@@ -291,14 +291,15 @@ impl<'r> Texts<'r> {
         line.unwrap_or("").to_owned()
     }
 
-    /// The Markdown files under a folder, in order.
-    pub fn documents(&self, folder: &str) -> Vec<String> {
-        let folder = folder.trim_end_matches('/');
+    /// The Markdown files under folders, in order.
+    pub fn documents(&self, folders: &[String]) -> Vec<String> {
+        let within = |p: &String, folder: &str| {
+            folder.is_empty()
+                || folder == "."
+                || p.strip_prefix(folder).is_some_and(|r| r.starts_with('/'))
+        };
         let under = |p: &String| {
-            p.ends_with(".md")
-                && (folder.is_empty()
-                    || folder == "."
-                    || p.strip_prefix(folder).is_some_and(|r| r.starts_with('/')))
+            p.ends_with(".md") && folders.iter().any(|f| within(p, f.trim_end_matches('/')))
         };
         let mut out: Vec<String> = self.repository.files().into_iter().filter(under).collect();
         out.sort();

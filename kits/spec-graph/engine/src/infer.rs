@@ -112,7 +112,11 @@ pub fn infer(
         repository,
         now: &now,
         roots: match scope {
-            Scope::Documents { folder, .. } => vec![format!("{}/", folder.trim_end_matches('/'))],
+            Scope::Documents { folders, gears, .. } => folders
+                .iter()
+                .map(|f| format!("{}/", f.trim_end_matches('/')))
+                .chain(gears.iter().map(|f| format!("{f}/docs/")))
+                .collect(),
             Scope::Gears(folders) => folders.iter().map(|f| format!("{f}/docs/")).collect(),
         },
         code: match scope {

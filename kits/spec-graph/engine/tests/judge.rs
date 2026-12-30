@@ -122,7 +122,8 @@ fn conflict(a: &str, b: &str) -> Value {
 fn documents() -> Scope {
     Scope::Documents {
         project: "demo".to_owned(),
-        folder: "docs".to_owned(),
+        folders: vec!["docs".to_owned()],
+        gears: Vec::new(),
     }
 }
 

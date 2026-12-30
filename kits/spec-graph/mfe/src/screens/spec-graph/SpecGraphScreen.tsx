@@ -11,7 +11,7 @@
  * that is not set up gets a form for the documents to read.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import type { ChildMfeBridge } from '@gears-frontx/react';
 import {
   apiRegistry,
@@ -27,14 +27,15 @@ import {
 } from '@constructor-studio/assistant-shared';
 import { STUDIO_SHARED_PROPERTY_CONTEXT_PROJECT, refusalText, useScreenAvailability } from '@constructor-studio/mfe-shared';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
-import type { DocumentFindings, Finding, Ontology, SpecGraphProject } from '../../api/types';
+import type { DocumentFindings, DocumentFolder, Finding, Ontology, SpecGraphProject } from '../../api/types';
 import { counts, decide, documentsInOrder, grouped, onlyRules, ruleCounts } from '../../model/findings';
 import { findingNode } from '../../model/graph';
 import { byOf, findingKey } from '../../model/scene';
 import { familyColour, familyOf } from '../../model/picture';
-import { documentsOf, invalid, scopeOf, TRACE_MODES, type Documents } from '../../model/scope';
+import { documentsOf, invalid, needsName, scopeOf, TRACE_MODES, type Documents } from '../../model/scope';
 import { useSpecGraphTranslations } from '../../i18n';
 import { BuildChoice, GraphStatus, startBuild } from './GraphStatus';
+import { FolderChoice } from './FolderChoice';
 import { findingActions } from './decisions';
 import { GraphView } from './GraphView';
 import { OntologyView } from './OntologyView';
@@ -248,6 +249,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
         projectId={projectId}
         t={t}
         proposed={setup.proposed_scope}
+        found={setup.folders}
         onDone={(p, e) => {
           setSetup(p);
           setBuildError(e ?? null);
@@ -262,6 +264,7 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
         keyPicker={keyPicker}
         projectId={projectId}
         scope={setup.project?.scope}
+        found={setup.folders}
         t={t}
         // the run bar was away while Settings was open: a run may have ended meanwhile, read again
         onCancel={() => {
@@ -573,9 +576,6 @@ const ProjectSpecGraph: React.FC<{ projectId: string; bridge: ChildMfeBridge; t:
   );
 };
 
-/** The scope the backend proposes when the repository has no CyPilot registry. */
-const DEFAULT_SCOPE = '--docs-root docs --name docs .';
-
 const SetupForm: React.FC<{
   projectId: string;
   /** A registered project's scope: the form edits it (Settings); absent: a first set-up. */
@@ -584,40 +584,22 @@ const SetupForm: React.FC<{
   modelKey?: string;
   keyPicker: React.ReactNode;
   t: Text;
-  /** A first set-up: the scope the repository's CyPilot registry proposes, else the backend's default. */
+  /** A first set-up: the scope proposed for the repository. */
   proposed?: string;
+  /** The folders of documents it has. */
+  found?: DocumentFolder[];
   /** The setup is saved; `buildError` when the build asked with it did not start. */
   onDone: (p: SpecGraphProject, buildError?: string) => void;
   onCancel?: () => void;
-}> = ({ projectId, scope, modelKey, keyPicker, t, proposed, onDone, onCancel }) => {
+}> = ({ projectId, scope, modelKey, keyPicker, t, proposed, found, onDone, onCancel }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const editing = scope !== undefined;
-  const offered = !editing && !!proposed?.trim() ? proposed.trim() : undefined;
-  const [docs, setDocs] = useState<Documents>(documentsOf(scope ?? offered));
-  // a name the registry gives is kept; the default's `docs` gives way to the first source's name
-  const [named, setNamed] = useState(editing || (!!offered && offered !== DEFAULT_SCOPE));
-  // read by the default name's late answer: a name the person typed meanwhile stays
-  const namedRef = useRef(named);
+  const [docs, setDocs] = useState<Documents>(documentsOf(scope ?? proposed));
   // a changed trace mode reshapes the graph (none drops the CPT layer): build again by default
   const [buildNow, setBuildNow] = useState(!editing);
   const [model, setModel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The label defaults to the first source's name (the repository the graph reads).
-  useEffect(() => {
-    let live = true;
-    api
-      .sources({ projectId })
-      .fetch({ staleTime: 0 })
-      .then((r) => {
-        const name = r.items?.find((s) => s.name && s.name !== '_root')?.name;
-        if (live && name && !namedRef.current) setDocs((d) => ({ ...d, name }));
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [api, projectId]);
   const why = invalid(docs);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -645,48 +627,20 @@ const SetupForm: React.FC<{
       <CardContent>
         <p className={styles.muted}>{editing ? t('settings_hint') : t('setup_hint')}</p>
         <form className={styles.setupForm} onSubmit={(e) => void submit(e)}>
-          <fieldset className={styles.traceModes}>
-            <legend className={styles.label}>{t('setup_layout')}</legend>
-            <label className={styles.radio}>
-              <input type="radio" name="layout" checked={docs.layout === 'docs'} onChange={() => set({ layout: 'docs' })} />
-              {t('setup_layout_docs')}
-            </label>
-            <label className={styles.radio}>
-              <input type="radio" name="layout" checked={docs.layout === 'gears'} onChange={() => set({ layout: 'gears' })} />
-              {t('setup_layout_gears')}
-            </label>
-          </fieldset>
-          {docs.layout === 'docs' ? (
-            <div className={styles.fields}>
-              <label className={styles.label}>
-                {t('setup_root')}
-                <input className={styles.input} value={docs.root} onChange={(e) => set({ root: e.target.value })} />
-              </label>
-              <label className={styles.label}>
-                {t('setup_name')}
-                <input
-                  className={styles.input}
-                  value={docs.name}
-                  onChange={(e) => {
-                    namedRef.current = true;
-                    setNamed(true);
-                    set({ name: e.target.value });
-                  }}
-                />
-                <span className={styles.muted}>{t('setup_name_hint')}</span>
-              </label>
-            </div>
-          ) : (
+          <FolderChoice
+            found={found ?? []}
+            chosen={docs.folders}
+            t={t}
+            onChange={(folders) => {
+              set({ folders });
+              if (editing) setBuildNow(true);
+            }}
+          />
+          {needsName(docs) && (
             <label className={styles.label}>
-              {t('setup_gears')}
-              <textarea
-                className={styles.input}
-                rows={4}
-                value={docs.gears}
-                placeholder={'gears/file-storage\ngears/system/oagw'}
-                onChange={(e) => set({ gears: e.target.value })}
-              />
-              <span className={styles.muted}>{t('setup_gears_hint')}</span>
+              {t('setup_name')}
+              <input className={styles.input} value={docs.name} onChange={(e) => set({ name: e.target.value })} />
+              <span className={styles.muted}>{t('setup_name_hint')}</span>
             </label>
           )}
           <fieldset className={styles.traceModes}>

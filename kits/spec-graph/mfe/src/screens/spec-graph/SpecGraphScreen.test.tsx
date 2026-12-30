@@ -59,7 +59,6 @@ describe('SpecGraphScreen', () => {
       ontology: query({ answer: { nodes: {}, edges: {}, counts: {} } }),
       runs: query({ items: [], total: 0 }),
       reviews: query({ items: [], total: 0 }),
-      sources: query({ items: [{ name: 'insight' }] }),
       overview: query({ answer: { nodes: [], edges: [] } }),
       findings: query({ items: [], total: 0, dismissed: 0 }),
     });
@@ -71,7 +70,7 @@ describe('SpecGraphScreen', () => {
       project: query({
         project_id: 'p1',
         registered: true,
-        project: { scope: '--docs-root docs --name insight .', repository: { ref: 'main' } },
+        project: { scope: '--docs-root docs --name shop .', repository: { ref: 'main' } },
       }),
       check: () => ({
         fetch: () =>
@@ -107,19 +106,41 @@ describe('SpecGraphScreen', () => {
     const start = vi.fn((..._args: unknown[]) => Promise.resolve({ run: { id: 'r1', job: 'index', state: 'queued' } }));
     Object.assign(service, {
       startRun: () => ({ fetch: start }),
-      project: query({ project_id: 'p1', registered: false, project: null }),
+      project: query({
+        project_id: 'p1',
+        registered: false,
+        project: null,
+        proposed_scope: '--docs-root docs --name shop gears/a',
+        folders: [
+          { path: 'docs', documents: 9, specs: 4, chosen: true },
+          { path: 'gears/a/docs', documents: 2, specs: 2, chosen: true },
+          { path: 'web/docs', documents: 1, specs: 0, chosen: false },
+        ],
+      }),
       setup: () => ({ fetch: setup }),
       check: () => ({ fetch: () => Promise.resolve({ revision: 'abc', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
     });
     render(<SpecGraphScreen bridge={bridge()} />);
-    // One documentation directory by default, named after the project's first source.
-    expect(await screen.findByDisplayValue('insight')).toBeTruthy();
-    expect(screen.getByText('--docs-root docs --name insight .')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText('setup_layout_gears'));
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'gears/a\ngears/b' } });
-    expect(screen.getByText('gears/a gears/b', { selector: 'code' })).toBeTruthy();
+    // the folders found in the repository, the proposed ones chosen
+    expect(await screen.findByDisplayValue('shop')).toBeTruthy();
+    const box = (path: string) => screen.getByRole('checkbox', { name: new RegExp(`^${path}( |$)`) }) as HTMLInputElement;
+    expect(['docs', 'gears/a/docs', 'web/docs'].map((p) => box(p).checked)).toEqual([true, true, false]);
+    expect(screen.getByText('--docs-root docs --name shop gears/a')).toBeTruthy();
+    // another one by its path: Enter adds it, and does not send the form
+    const other = screen.getByLabelText('setup_folder_other');
+    fireEvent.change(other, { target: { value: '/plans/shop/' } });
+    fireEvent.keyDown(other, { key: 'Enter' });
+    expect(box('plans/shop').checked).toBe(true);
+    fireEvent.click(box('web/docs'));
+    expect(screen.getByText('--docs-root docs --docs-root plans/shop --name shop gears/a web')).toBeTruthy();
+    // the parts are named by their paths: no name is asked for them alone
+    fireEvent.click(box('docs'));
+    fireEvent.click(box('plans/shop'));
+    expect(box('plans/shop').checked).toBe(false);
+    expect(screen.queryByText('setup_name')).toBeNull();
+    expect(setup).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('setup_submit'));
-    await waitFor(() => expect(setup).toHaveBeenCalledWith({ scope: 'gears/a gears/b' }));
+    await waitFor(() => expect(setup).toHaveBeenCalledWith({ scope: 'gears/a web' }));
     // the graph is built at once: the structure and the deterministic findings, no model unless asked
     await waitFor(() => expect(start).toHaveBeenCalledWith({ job: 'index', params: { facts: false } }));
     expect(start).toHaveBeenCalledTimes(1);
@@ -136,7 +157,7 @@ describe('SpecGraphScreen', () => {
         project_id: 'p1',
         registered: true,
         project: {
-          scope: '--docs-root docs --name insight .',
+          scope: '--docs-root docs --name shop .',
           repository: { ref: 'main' },
           trace: { mode: 'mixed', asked: 'auto', share: 0.63, why: 'DESIGN/ADR name only 83 of 132 p1 requirements by id' },
         },
@@ -152,15 +173,15 @@ describe('SpecGraphScreen', () => {
     expect(chip.getAttribute('title')).toBe('DESIGN/ADR name only 83 of 132 p1 requirements by id (63%)');
     fireEvent.click(screen.getByText('settings'));
     // the form opens on the project's documents, auto, without building unless the mode changes
-    expect(await screen.findByDisplayValue('insight')).toBeTruthy();
+    expect(await screen.findByDisplayValue('shop')).toBeTruthy();
     const radio = (mode: string) => screen.getByRole('radio', { name: new RegExp(`^trace_${mode} `) }) as HTMLInputElement;
     expect(radio('auto').checked).toBe(true);
     expect((screen.getByLabelText('setup_build') as HTMLInputElement).checked).toBe(false);
     fireEvent.click(radio('none'));
-    expect(screen.getByText('--trace none --docs-root docs --name insight .')).toBeTruthy();
+    expect(screen.getByText('--trace none --docs-root docs --name shop')).toBeTruthy();
     expect((screen.getByLabelText('setup_build') as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByText('settings_save'));
-    await waitFor(() => expect(setup).toHaveBeenCalledWith({ scope: '--trace none --docs-root docs --name insight .' }));
+    await waitFor(() => expect(setup).toHaveBeenCalledWith({ scope: '--trace none --docs-root docs --name shop' }));
     await waitFor(() => expect(start).toHaveBeenCalled());
     expect(await screen.findByText('nothing')).toBeTruthy();
   });
@@ -172,7 +193,7 @@ describe('SpecGraphScreen', () => {
       project: query({
         project_id: 'p1',
         registered: true,
-        project: { scope: '--docs-root docs --name insight .', repository: { ref: 'main' } },
+        project: { scope: '--docs-root docs --name shop .', repository: { ref: 'main' } },
       }),
       check: () => ({ fetch: () => Promise.resolve({ revision: 'abc', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
       profile: query({ answer: { profile: { preset: 'cf-sdlc', sources: {} }, overrides: {}, errors: [] } }),
@@ -182,20 +203,6 @@ describe('SpecGraphScreen', () => {
     fireEvent.click(await screen.findByText('settings'));
     fireEvent.click(await screen.findByText('settings_cancel'));
     await waitFor(() => expect(ontology).toHaveBeenCalledTimes(2));
-  });
-
-  it('keeps a name typed before the source name arrives', async () => {
-    let answer: (v: unknown) => void = () => undefined;
-    Object.assign(service, {
-      project: query({ project_id: 'p1', registered: false }),
-      sources: () => ({ fetch: () => new Promise((r) => (answer = r)) }),
-    });
-    render(<SpecGraphScreen bridge={bridge()} />);
-    const name = (await screen.findByText('setup_name')).closest('label')?.querySelector('input') as HTMLInputElement;
-    fireEvent.change(name, { target: { value: 'mine' } });
-    answer({ items: [{ name: 'insight' }] });
-    await new Promise((r) => setTimeout(r, 0));
-    expect(name.value).toBe('mine');
   });
 
   it('builds the graph from the bar, and offers Show in graph only once it is built', async () => {
@@ -278,7 +285,7 @@ describe('SpecGraphScreen', () => {
     expect(rows.find((r) => r?.includes('contradiction.value'))).toContain('90% (≥ 60%)');
   });
 
-  it('prefills the scope the repository registry proposes, and keeps its name over the source', async () => {
+  it('prefills the proposed scope', async () => {
     const setup = vi.fn(() => Promise.resolve({ project_id: 'p1', registered: true, project: null }));
     const start = vi.fn((..._args: unknown[]) => Promise.resolve({ run: { id: 'r1', job: 'index', state: 'queued' } }));
     Object.assign(service, {
@@ -286,19 +293,19 @@ describe('SpecGraphScreen', () => {
         project_id: 'p1',
         registered: false,
         project: null,
-        proposed_scope: '--docs-root documentation/architecture --name learn .',
+        proposed_scope: '--docs-root documentation/architecture --name learn',
       }),
       setup: () => ({ fetch: setup }),
       startRun: () => ({ fetch: start }),
       check: () => ({ fetch: () => Promise.resolve({ revision: 'abc', count: 0, blocking: 0, dismissed: 0, documents: [] }) }),
     });
     render(<SpecGraphScreen bridge={bridge()} />);
-    expect(await screen.findByDisplayValue('documentation/architecture')).toBeTruthy();
+    expect(await screen.findByRole('checkbox', { name: 'documentation/architecture' })).toBeTruthy();
     expect(screen.getByDisplayValue('learn')).toBeTruthy();
-    expect(screen.getByText('--docs-root documentation/architecture --name learn .')).toBeTruthy();
+    expect(screen.getByText('--docs-root documentation/architecture --name learn')).toBeTruthy();
     fireEvent.click(screen.getByText('setup_submit'));
     await waitFor(() =>
-      expect(setup).toHaveBeenCalledWith({ scope: '--docs-root documentation/architecture --name learn .' }),
+      expect(setup).toHaveBeenCalledWith({ scope: '--docs-root documentation/architecture --name learn' }),
     );
   });
 
