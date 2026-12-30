@@ -540,7 +540,10 @@ brings new vendor lines the index has not synced yet, so all its diffs go
 whole. This is decided once for the whole answer, and a patch the host cut
 short, or an index that had to leave a code file out (too large, too many
 files), always takes the safe side. A hunk header keeps only its range, not
-the function line git adds after it. Diffs of documents and configuration, and text outside a diff, go by
+the function line git adds after it. A renamed or copied file is held to the
+index only when both its names are code the index covers, and the lines of a
+hunk are counted from its header, so a removed or added line that reads like a
+header is still checked as a line. Diffs of documents and configuration, and text outside a diff, go by
 the rule below, plus any line the index holds. Where that index cannot be read (a source
 never synced, a checkout that cannot be read), and for every other tool, the
 check reads only the answer's text and takes out everything that reads as

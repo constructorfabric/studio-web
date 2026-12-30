@@ -284,6 +284,14 @@ fn clean_text_held(
     // context line the index holds, and the synced index does not hold its
     // lines yet), so it goes whole.
     let mut new_file = false;
+    // The paths a file's headers name, old and new (a rename names both):
+    // the file is held to the index only when every one is a file the index
+    // reads, so a document renamed to `.sql` is not taken for code.
+    let mut paths = DiffPaths::default();
+    // The lines the current hunk still has, old and new, from its `@@`
+    // range: inside them a line is content, even one that reads as a header
+    // (a removed `-- a/x.sql` comment is written `--- a/x.sql`).
+    let mut left: Option<(usize, usize)> = None;
     // A hunk header lost its function context: the text changed though
     // nothing was counted as removed.
     let mut trimmed = false;
@@ -325,24 +333,28 @@ fn clean_text_held(
             removed.code_lines += 1;
             continue;
         }
-        if is_diff_header(line) || (in_hunk && is_diff_meta(line)) {
-            in_hunk = true;
-            if line.starts_with("diff --git ") {
+        let in_range = left.is_some_and(|(old, new)| old > 0 || new > 0);
+        if in_hunk && in_range && !is_hunk_line(line) {
+            // Not a hunk's line where one was due: the diff is not what its
+            // range said, so nothing more of it is trusted.
+            left = None;
+            in_hunk = false;
+            covered = false;
+        } else if !in_range && (is_diff_header(line) || (in_hunk && is_diff_meta(line))) {
+            if line.starts_with("diff --git ") || (line.starts_with("--- ") && !paths.in_header) {
                 // A new file: nothing of the last one's carries over, until
-                // this one's path is read and checked.
+                // this one's paths are read and checked.
                 new_file = false;
-                covered = false;
+                paths = DiffPaths::default();
             }
-            if line.starts_with("--- a/") || line.starts_with("--- \"a/") {
-                new_file = false;
-            }
+            in_hunk = true;
+            left = hunk_counts(line);
+            paths.in_header = left.is_none();
             if line.starts_with("new file mode ") || line.trim_end() == "--- /dev/null" {
                 new_file = true;
-                covered = false;
             }
-            if let Some(path) = diff_path(line) {
-                covered = !new_file && diff_index.is_some_and(|i| i.covers(path));
-            }
+            paths.read(line, diff_index);
+            covered = !new_file && paths.covered();
             if covered {
                 marked = false;
                 // Git puts the enclosing function's line after a hunk's
@@ -358,11 +370,10 @@ fn clean_text_held(
             continue;
         }
         if in_hunk {
-            if line.starts_with('+')
-                || line.starts_with('-')
-                || line.starts_with(' ')
-                || line.starts_with('\\')
-            {
+            if in_range || (is_hunk_line(line) && !line.is_empty()) {
+                if let Some((old, new)) = left.as_mut() {
+                    count_hunk_line(line, old, new);
+                }
                 match diff_index.filter(|_| covered) {
                     Some(i) if !vendor_holds(i, line.get(1..).unwrap_or("")) => {
                         marked = false;
@@ -435,9 +446,25 @@ fn clean_text_held(
 /// unchanged line of a hunk is one the index holds.
 fn touches_vendor(text: &str, index: &dyn VendorLines) -> bool {
     let mut in_hunk = false;
+    let mut left: Option<(usize, usize)> = None;
     for line in text.lines() {
-        if is_diff_header(line) {
+        let in_range = left.is_some_and(|(old, new)| old > 0 || new > 0);
+        if in_range && is_hunk_line(line) {
+            // Inside a hunk's range every line is content, header-like or not.
+            if let Some((old, new)) = left.as_mut() {
+                count_hunk_line(line, old, new);
+            }
+            if (line.starts_with('-') || line.starts_with(' '))
+                && vendor_holds(index, line.get(1..).unwrap_or(""))
+            {
+                return true;
+            }
+        } else if in_range {
+            left = None;
+            in_hunk = false;
+        } else if is_diff_header(line) {
             in_hunk = true;
+            left = hunk_counts(line);
             let context = &line[hunk_range(line).len()..];
             if !context.trim().is_empty() && vendor_holds(index, context) {
                 return true;
@@ -487,23 +514,105 @@ fn is_diff_meta(line: &str) -> bool {
 
 /// The file a diff header names (`diff --git a/x b/y`: `y`; `+++ b/y`;
 /// `--- a/x`), if it names one.
-fn diff_path(line: &str) -> Option<&str> {
+fn diff_paths(line: &str) -> (Option<&str>, Option<&str>) {
     if let Some(rest) = line.strip_prefix("diff --git ") {
         // Git quotes a name with a blank or an unusual character: "b/x y.md".
-        if let Some((_, b)) = rest.rsplit_once(" \"b/") {
-            return b.strip_suffix('"').map(str::trim);
+        if let Some((a, b)) = rest.rsplit_once(" \"b/") {
+            let old = a.strip_prefix("\"a/").and_then(|a| a.strip_suffix('"'));
+            return (old, b.strip_suffix('"').map(str::trim));
         }
-        return rest.rsplit_once(" b/").map(|(_, b)| b.trim());
+        return match rest.rsplit_once(" b/") {
+            Some((a, b)) => (a.strip_prefix("a/"), Some(b.trim())),
+            None => (None, None),
+        };
     }
-    if let Some(quoted) = line
-        .strip_prefix("+++ \"b/")
-        .or_else(|| line.strip_prefix("--- \"a/"))
+    if let Some(quoted) = line.strip_prefix("+++ \"b/") {
+        return (None, quoted.trim_end().strip_suffix('"'));
+    }
+    if let Some(quoted) = line.strip_prefix("--- \"a/") {
+        return (quoted.trim_end().strip_suffix('"'), None);
+    }
+    if let Some(new) = line
+        .strip_prefix("+++ b/")
+        .or_else(|| line.strip_prefix("rename to "))
+        .or_else(|| line.strip_prefix("copy to "))
     {
-        return quoted.trim_end().strip_suffix('"');
+        return (None, Some(new.trim()));
     }
-    line.strip_prefix("+++ b/")
-        .or_else(|| line.strip_prefix("--- a/"))
-        .map(str::trim)
+    if let Some(old) = line
+        .strip_prefix("--- a/")
+        .or_else(|| line.strip_prefix("rename from "))
+        .or_else(|| line.strip_prefix("copy from "))
+    {
+        return (Some(old.trim()), None);
+    }
+    (None, None)
+}
+
+/// What a file's diff headers named so far.
+#[derive(Default)]
+struct DiffPaths {
+    /// A path was named.
+    seen: bool,
+    /// Every path named is one the index reads.
+    all_covered: bool,
+    /// One was not.
+    any_uncovered: bool,
+    /// Still in the file's header lines, before its first hunk.
+    in_header: bool,
+}
+
+impl DiffPaths {
+    fn read(&mut self, line: &str, index: Option<&dyn VendorLines>) {
+        let (old, new) = diff_paths(line);
+        for path in [old, new].into_iter().flatten() {
+            self.seen = true;
+            if index.is_some_and(|i| i.covers(path)) {
+                self.all_covered = true;
+            } else {
+                self.any_uncovered = true;
+            }
+        }
+    }
+
+    fn covered(&self) -> bool {
+        self.seen && self.all_covered && !self.any_uncovered
+    }
+}
+
+/// A hunk header's line counts, old and new (`@@ -3,7 +3,8 @@`: 7 and 8; a
+/// count left out is 1).
+fn hunk_counts(line: &str) -> Option<(usize, usize)> {
+    let rest = line.strip_prefix("@@ -")?;
+    let (ranges, _) = rest.split_once(" @@")?;
+    let (old, new) = ranges.split_once(" +")?;
+    let count = |range: &str| match range.split_once(',') {
+        Some((_, n)) => n.parse::<usize>().ok(),
+        None => range.parse::<usize>().ok().map(|_| 1),
+    };
+    Some((count(old)?, count(new)?))
+}
+
+/// A line a hunk can hold: context, removed, added, "no newline", or a
+/// context line whose blank a copy took off.
+fn is_hunk_line(line: &str) -> bool {
+    line.is_empty()
+        || line.starts_with(' ')
+        || line.starts_with('-')
+        || line.starts_with('+')
+        || line.starts_with('\\')
+}
+
+/// Counts one of a hunk's lines against what its range has left.
+fn count_hunk_line(line: &str, old: &mut usize, new: &mut usize) {
+    if line.starts_with('-') {
+        *old = old.saturating_sub(1);
+    } else if line.starts_with('+') {
+        *new = new.saturating_sub(1);
+    } else if !line.starts_with('\\') {
+        *old = old.saturating_sub(1);
+        *new = new.saturating_sub(1);
+    }
 }
 
 /// Whether `line` is one of the vendor's lines, as an answer may wrap it: a
@@ -1083,6 +1192,7 @@ mod tests {
             "fn price_with_tax(net: u64) -> u64 {",
             "net * 119 / 100",
             "let licence = verify_signature(&key, &blob)?;",
+            "-- \"a/src/vendor_rates.rs\"",
         ])
     }
 
@@ -1261,6 +1371,48 @@ mod tests {
         assert!(
             cleaned.contains(" fn our_discount(p: u64) -> u64 {"),
             "{cleaned}"
+        );
+    }
+
+    #[test]
+    fn a_renamed_file_is_held_to_the_index_only_when_both_its_names_are_code() {
+        let renamed = "diff --git a/docs/rates.md b/src/rates.rs\nsimilarity index 80%\nrename from docs/rates.md\nrename to src/rates.rs\n--- a/docs/rates.md\n+++ b/src/rates.rs\n@@ -1,2 +1,2 @@\n Rates are set by region, as the vendor wrote them.\n-The old rate table, as the vendor wrote it.\n+fn rate(region: &str) -> u64 { 19 }";
+        let (cleaned, _) = clean_text_with(renamed, Some(&vendor()));
+        assert!(
+            !cleaned.contains("as the vendor wrote") && !cleaned.contains("fn rate"),
+            "a document renamed to code goes whole: {cleaned}"
+        );
+        let code = COMPANY_DIFF
+            .replace("diff --git a/src/discount.rs b/src/discount.rs", "diff --git a/src/discount.rs b/src/price.rs\nrename from src/discount.rs\nrename to src/price.rs")
+            .replace("+++ b/src/discount.rs", "+++ b/src/price.rs");
+        let (cleaned, _) = clean_text_with(&code, Some(&vendor()));
+        assert!(
+            cleaned.contains(" fn our_discount(p: u64) -> u64 {"),
+            "code renamed to code is held to the index: {cleaned}"
+        );
+    }
+
+    #[test]
+    fn a_hunk_line_that_reads_as_a_header_is_still_a_hunk_line() {
+        // A removed line `-- "a/src/vendor_rates.rs"` (a comment) is written
+        // `--- "a/src/vendor_rates.rs"`: inside the hunk's range it is content.
+        let text = "diff --git a/src/q.rs b/src/q.rs\n--- a/src/q.rs\n+++ b/src/q.rs\n@@ -1,3 +1,2 @@\n fn q() {\n--- \"a/src/vendor_rates.rs\"\n }";
+        let (cleaned, removed) = clean_text_with(text, Some(&vendor()));
+        assert!(
+            removed.all_code_fallback,
+            "the vendor's removed line touches its code"
+        );
+        assert!(!cleaned.contains("vendor_rates"), "{cleaned}");
+        // An added line `++ x` is written `+++ x`: content too.
+        let added = "diff --git a/src/q.rs b/src/q.rs\n--- a/src/q.rs\n+++ b/src/q.rs\n@@ -1,2 +1,3 @@\n fn q() {\n+++ b/src/secret_plan.rs\n }\ndiff --git a/docs/plan.md b/docs/plan.md\n--- a/docs/plan.md\n+++ b/docs/plan.md\n@@ -1 +1 @@\n-Old plan.\n+New plan.";
+        let (cleaned, _) = clean_text_with(added, Some(&vendor()));
+        assert!(
+            cleaned.contains("+++ b/src/secret_plan.rs"),
+            "kept as the company's line: {cleaned}"
+        );
+        assert!(
+            !cleaned.contains("New plan"),
+            "the document after it still goes whole: {cleaned}"
         );
     }
 
