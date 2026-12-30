@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { SourceRow } from './sourceRows';
 import { sourceRow } from './sourceRows.fixture';

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRunFollower, readCursor, RUN_MAX_READ_FAILURES, RUN_POLL_INTERVAL_MS } from './followRuns';
 import type { RunUpdate } from './runs';

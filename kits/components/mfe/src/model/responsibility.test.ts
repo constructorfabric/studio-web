@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/responsibility.test.ts at 00828880); only the import of the API types moved.
 import { describe, expect, it } from "vitest";
 import { responsibilityOf } from "./responsibility";

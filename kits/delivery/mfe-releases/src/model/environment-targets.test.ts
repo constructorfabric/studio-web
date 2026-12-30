@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { DeployEnvironment } from "../api/types";
 import type { IdeBuild } from "@constructor-studio/project-git-shared";

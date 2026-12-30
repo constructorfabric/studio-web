@@ -56,6 +56,8 @@ export default defineConfig({
     globals: true,
     passWithNoTests: false,
     environment: 'jsdom',
+    // Worker threads, as vitest.mfe.base.ts says.
+    pool: 'threads',
     execArgv: vitestNodeWorkerExecArgv(),
     setupFiles: [...SHARED_VITEST_SETUP_FILES],
     include: ['**/*.test.{ts,tsx}', '**/*.spec.{ts,tsx}'],

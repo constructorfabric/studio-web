@@ -51,7 +51,7 @@
     "lint:kits": "cd ../kits && eslint --max-warnings 0 .",
     "arch:deps": "npx dependency-cruiser src-app/ ../kits/ --config .dependency-cruiser.cjs --output-type err-long",
     "test": "npm run test:unit",
-    "test:unit": "vitest --run --passWithNoTests=false && vitest --run --config src-app/vitest.config.ts --passWithNoTests=false && npm run test:unit --workspaces --if-present",
+    "test:unit": "vitest --run --passWithNoTests=false",
     "test:unit:watch": "vitest --watch",
     "e2e": "playwright test -c e2e",
     "e2e:ui": "playwright test -c e2e --ui"

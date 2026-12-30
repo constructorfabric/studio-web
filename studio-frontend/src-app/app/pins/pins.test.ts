@@ -1,3 +1,4 @@
+// @vitest-environment node
 /* The prototype's pins.test.ts, over the address-shaped pin. The two failure
  * shapes are the same: a pin that silently replaces another, and defaults that
  * come back after somebody deliberately cleared them. */

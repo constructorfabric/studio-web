@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/roadmap-report.test.ts at 00828880).
 import { describe, expect, it } from "vitest";
 import { demandText, type RoadmapReport, type RoadmapRow } from "./roadmap-report";

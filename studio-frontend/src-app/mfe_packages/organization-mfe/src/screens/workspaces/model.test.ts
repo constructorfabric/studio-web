@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { Tenant } from '@constructor-studio/mfe-shared';
 import type { OrgOverview, OrgWorkspace } from '../../overview/types';

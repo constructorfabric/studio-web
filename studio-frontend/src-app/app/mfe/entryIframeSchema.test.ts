@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The iframe entry subtype (ADR-0021). Two properties matter enough to pin:
  * it descends from entry.v1~ and NOT from entry_mf.v1~, which is what keeps

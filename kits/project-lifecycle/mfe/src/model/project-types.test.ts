@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Moved unchanged from the prototype (00828880:studio-frontend-prototype/src/project-types.test.ts); only its imports point at ./project-tabs.
 import { describe, expect, it } from "vitest";
 

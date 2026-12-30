@@ -1,3 +1,4 @@
+// @vitest-environment node
 /* eslint-disable @typescript-eslint/ban-ts-comment -- a type test: every @ts-expect-error below is an assertion that a query must not compile */
 /**
  * The query client typed by the generated model: what compiles and what does

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { ProjectTypeKit } from '../api/ProjectStatusApiService';
 import type { ProjectPathStep } from './projectStatus';

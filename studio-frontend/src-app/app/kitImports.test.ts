@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Who may import a kit's package (ADR-0068, ADR-0079,
  * `docs/design/core-names-no-kit.md`).

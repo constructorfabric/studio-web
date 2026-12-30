@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { CatalogNode, ComponentDetail, RegistryEntry } from "../api/types";
 import { detailType, hostsOf, neededItems, projectsUsing, providedItems, rowType, typeCounts, usedItems } from "./component-page";

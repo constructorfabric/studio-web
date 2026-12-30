@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/infra-gdl.test.ts at 00828880); only the import paths changed.
 import { describe, expect, it } from "vitest";
 import { homeSource, readInfra, useServiceText, writeInfra, type UseService } from "./infra-gdl";

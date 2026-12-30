@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { IconName } from 'lucide-react/dynamic';
 import { levelIconName } from './levelIcon';

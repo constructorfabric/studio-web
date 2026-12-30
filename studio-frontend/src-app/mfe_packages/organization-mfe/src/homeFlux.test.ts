@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { initHomeEffects } from './effects/homeEffects';
 import { homeSlice } from './slices/homeSlice';

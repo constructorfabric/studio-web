@@ -1,3 +1,4 @@
+// @vitest-environment node
 // @cpt-dod:cpt-frontx-dod-unit-test-generation-and-agent-verification-blank-mfe-tests:p1
 import { describe, expect, it } from 'vitest';
 import type { GetBlankStatusResponse } from './types';

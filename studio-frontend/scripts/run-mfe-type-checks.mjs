@@ -17,7 +17,7 @@ const defaultTypeCheckTimeoutMs = 15 * 60 * 1000;
 
 function printUsage() {
   console.log(
-    `Usage: node scripts/run-mfe-type-checks.mjs [--parallel] [--jobs=<n>] [--timeout=<ms>]
+    `Usage: node scripts/run-mfe-type-checks.mjs [--parallel] [--jobs=<n>] [--timeout=<ms>] [--only=<pkg,...>]
 
 Options:
   --parallel     Run per-MFE type-check concurrently. Defaults to sequential,
@@ -30,6 +30,11 @@ Options:
   --timeout=<ms> Per-child timeout in milliseconds. Default ${defaultTypeCheckTimeoutMs}
                  (15 minutes); 0 disables. On timeout the child is sent
                  SIGTERM, then SIGKILL after a 5 s grace period.
+  --only=<pkg,...>
+                 Type-check only these packages: names as this script
+                 prints them, or package.json names, comma-separated. An
+                 empty list checks nothing. CI passes the packages a branch
+                 changed and their dependants (scripts/frontend-test-scope.mjs).
   -h, --help     Print this message.
 `,
   );
@@ -42,6 +47,8 @@ function parseArgs(argv) {
   let timeoutMs = null;
   /** @type {number | null} */
   let jobs = null;
+  /** @type {string[] | null} */
+  let only = null;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -75,6 +82,23 @@ function parseArgs(argv) {
       continue;
     }
 
+    if (arg.startsWith('--only=')) {
+      only = parseOnlyValue(arg.slice('--only='.length));
+      continue;
+    }
+
+    if (arg === '--only') {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('-')) {
+        console.error('Missing value for --only. Expected --only=<pkg,...>.');
+        printUsage();
+        process.exit(1);
+      }
+      only = parseOnlyValue(next);
+      i++;
+      continue;
+    }
+
     if (arg.startsWith('--timeout=')) {
       timeoutMs = parseTimeoutValue(arg.slice('--timeout='.length));
       continue;
@@ -102,7 +126,16 @@ function parseArgs(argv) {
     help,
     timeoutMs: timeoutMs ?? defaultTypeCheckTimeoutMs,
     jobs: jobs ?? Number.POSITIVE_INFINITY,
+    only,
   };
+}
+
+/**
+ * @param {string} raw
+ * @returns {string[]}
+ */
+function parseOnlyValue(raw) {
+  return raw.split(',').map((name) => name.trim()).filter(Boolean);
 }
 
 /**
@@ -161,6 +194,7 @@ async function discoverMfeProjects() {
     projects.push({
       cwd,
       name: entry.name,
+      packageName: typeof packageJson.name === 'string' ? packageJson.name : entry.name,
     });
   }
 
@@ -322,7 +356,7 @@ async function runParallel(projects, { timeoutMs, jobs }) {
 }
 
 async function main() {
-  const { parallel, help, timeoutMs, jobs } = parseArgs(process.argv.slice(2));
+  const { parallel, help, timeoutMs, jobs, only } = parseArgs(process.argv.slice(2));
 
   if (help) {
     printUsage();
@@ -342,10 +376,23 @@ async function main() {
     return;
   }
 
+  let selected = projects;
+  if (only) {
+    const known = new Set(projects.flatMap((project) => [project.name, project.packageName]));
+    const unknown = only.filter((name) => !known.has(name));
+    if (unknown.length > 0) {
+      throw new Error(`--only names no package with a type-check: ${unknown.join(', ')}.`);
+    }
+    const wanted = new Set(only);
+    selected = projects.filter((project) => wanted.has(project.name) || wanted.has(project.packageName));
+    console.log(`Type-checking ${selected.length} of ${projects.length} package(s) (--only).`);
+    if (selected.length === 0) return;
+  }
+
   if (parallel) {
-    await runParallel(projects, { timeoutMs, jobs });
+    await runParallel(selected, { timeoutMs, jobs });
   } else {
-    await runSequential(projects, { timeoutMs });
+    await runSequential(selected, { timeoutMs });
   }
 }
 
