@@ -16,13 +16,15 @@
 //! does not send, or a project whose place in the tenant tree cannot be read
 //! all exclude the object rather than admit it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use authz_resolver_sdk::pep::{AccessRequest, EnforcerError, PolicyEnforcer, ResourceType};
+use futures_util::StreamExt;
 use serde_json::Value;
+use tokio::sync::OnceCell;
 use toolkit_security::{AccessScope, ScopeFilter, SecurityContext, pep_properties};
 use uuid::Uuid;
 
@@ -144,6 +146,18 @@ pub trait TenantParents: Send + Sync {
 /// moved under another parent shows within this.
 const CHAIN_KEPT_FOR: Duration = Duration::from_secs(45);
 
+/// Past this age a kept chain is still served, and one background read
+/// renews it (studio-web#1351): a caller who keeps working never meets an
+/// expired chain, so no request walks the tree in its own time and no
+/// stampede of walks starts at expiry. A chain is never older than
+/// [`CHAIN_KEPT_FOR`] when served.
+const CHAIN_REFRESH_AFTER: Duration = Duration::from_secs(30);
+
+/// How many owners one request checks at once. A query over a hundred
+/// projects checked them one after another, each a walk of up to eight
+/// account-management reads for a caller with a project grant.
+pub(super) const OWNERS_AT_ONCE: usize = 8;
+
 /// The most chains kept at once; past it the oldest goes.
 const CHAINS_KEPT_MAX: usize = 4096;
 
@@ -159,9 +173,30 @@ const CHAINS_KEPT_MAX: usize = 4096;
 /// no parent at all is not kept: that may be a failed read, which only
 /// excludes, and it is asked again next request rather than excluding for the
 /// whole time a chain is kept.
-#[derive(Debug, Default)]
+///
+/// Concurrent requests that need the same chain share one walk, and a chain
+/// past [`CHAIN_REFRESH_AFTER`] is renewed in the background while it is
+/// still served (studio-web#1351).
+///
+/// Nothing here needs telling about a grant or a membership changing: a
+/// chain is where a tenant sits in the tree, not what the caller may do
+/// there, and the PDP is asked afresh on every request. A revoked grant
+/// refuses on the next request whatever chain is kept. The one staleness is
+/// the tree's own: a project moved under another parent is seen within
+/// [`CHAIN_KEPT_FOR`].
+#[derive(Debug)]
 pub struct TenantChains {
     kept: Mutex<HashMap<ChainKey, KeptChain>>,
+    /// The walk in flight per chain, shared by everyone who needs it.
+    walking: Mutex<HashMap<ChainKey, Arc<OnceCell<Vec<Uuid>>>>>,
+    kept_for: Duration,
+    refresh_after: Duration,
+}
+
+impl Default for TenantChains {
+    fn default() -> Self {
+        Self::with_times(CHAIN_KEPT_FOR, CHAIN_REFRESH_AFTER)
+    }
 }
 
 /// The caller's subject, the caller's tenant, and the owner tenant.
@@ -170,27 +205,118 @@ type ChainKey = (Uuid, Uuid, Uuid);
 type KeptChain = (Instant, Vec<Uuid>);
 
 impl TenantChains {
+    fn with_times(kept_for: Duration, refresh_after: Duration) -> Self {
+        Self {
+            kept: Mutex::new(HashMap::new()),
+            walking: Mutex::new(HashMap::new()),
+            kept_for,
+            refresh_after: refresh_after.min(kept_for),
+        }
+    }
+
     fn key(ctx: &SecurityContext, tenant: Uuid) -> (Uuid, Uuid, Uuid) {
         (ctx.subject_id(), ctx.subject_tenant_id(), tenant)
     }
 
-    fn get(&self, ctx: &SecurityContext, tenant: Uuid) -> Option<Vec<Uuid>> {
+    /// The kept chain and its age, while it may still be served.
+    fn get(&self, key: &ChainKey) -> Option<(Duration, Vec<Uuid>)> {
         let kept = self.kept.lock().ok()?;
-        kept.get(&Self::key(ctx, tenant))
-            .filter(|(at, _)| at.elapsed() < CHAIN_KEPT_FOR)
-            .map(|(_, chain)| chain.clone())
+        kept.get(key)
+            .map(|(at, chain)| (at.elapsed(), chain))
+            .filter(|(age, _)| *age < self.kept_for)
+            .map(|(age, chain)| (age, chain.clone()))
     }
 
-    fn put(&self, ctx: &SecurityContext, tenant: Uuid, chain: &[Uuid]) {
+    /// `tenant`'s chain for `ctx`: the kept one, renewed in the background
+    /// when it is old; else one walk shared by every concurrent caller.
+    async fn chain(
+        self: &Arc<Self>,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        tenants: Option<Arc<dyn TenantParents>>,
+    ) -> Vec<Uuid> {
+        let key = Self::key(ctx, tenant);
+        if let Some((age, chain)) = self.get(&key) {
+            if age >= self.refresh_after {
+                self.renew(key, ctx, tenant, tenants);
+            }
+            return chain;
+        }
+        let (cell, _) = self.walk_cell(key);
+        self.walk_into(&cell, key, ctx, tenant, tenants.as_deref())
+            .await
+    }
+
+    /// Walk the chain again in the background, unless a walk is running.
+    fn renew(
+        self: &Arc<Self>,
+        key: ChainKey,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        tenants: Option<Arc<dyn TenantParents>>,
+    ) {
+        let (cell, started) = self.walk_cell(key);
+        if !started {
+            return;
+        }
+        let this = Arc::clone(self);
+        let ctx = ctx.clone();
+        tokio::spawn(async move {
+            this.walk_into(&cell, key, &ctx, tenant, tenants.as_deref())
+                .await;
+        });
+    }
+
+    /// The walk to join for `key`, and whether it is a new one.
+    fn walk_cell(&self, key: ChainKey) -> (Arc<OnceCell<Vec<Uuid>>>, bool) {
+        let Ok(mut walking) = self.walking.lock() else {
+            // A poisoned lock: walk alone rather than fail.
+            return (Arc::new(OnceCell::new()), true);
+        };
+        if let Some(cell) = walking.get(&key) {
+            return (Arc::clone(cell), false);
+        }
+        let cell = Arc::new(OnceCell::new());
+        walking.insert(key, Arc::clone(&cell));
+        (cell, true)
+    }
+
+    /// Run (or wait for) the walk in `cell`, keep what it found, and stop
+    /// offering the walk to later callers: they find the kept chain.
+    async fn walk_into(
+        &self,
+        cell: &Arc<OnceCell<Vec<Uuid>>>,
+        key: ChainKey,
+        ctx: &SecurityContext,
+        tenant: Uuid,
+        tenants: Option<&dyn TenantParents>,
+    ) -> Vec<Uuid> {
+        let chain = cell
+            .get_or_init(|| async {
+                let chain = walk(tenants, ctx, tenant).await;
+                self.put(key, &chain);
+                chain
+            })
+            .await
+            .clone();
+        if let Ok(mut walking) = self.walking.lock()
+            && walking.get(&key).is_some_and(|c| Arc::ptr_eq(c, cell))
+        {
+            walking.remove(&key);
+        }
+        chain
+    }
+
+    fn put(&self, key: ChainKey, chain: &[Uuid]) {
         if chain.len() < 2 {
             return;
         }
         let Ok(mut kept) = self.kept.lock() else {
             return;
         };
-        let key = Self::key(ctx, tenant);
         if kept.len() >= CHAINS_KEPT_MAX && !kept.contains_key(&key) {
-            kept.retain(|_, (at, _)| at.elapsed() < CHAIN_KEPT_FOR);
+            let kept_for = self.kept_for;
+            kept.retain(|_, (at, _)| at.elapsed() < kept_for);
             let oldest = (kept.len() >= CHAINS_KEPT_MAX)
                 .then(|| kept.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| *k))
                 .flatten();
@@ -328,56 +454,87 @@ impl Access {
         self.admits_owner(ctx, self.owner_of(&node.value)).await
     }
 
-    /// The objects the caller may see, in their order.
+    /// The objects the caller may see, in their order. Each distinct owner
+    /// is asked once ([`Self::admitted_owners`]).
     pub async fn retain(&self, ctx: &SecurityContext, nodes: Vec<ObjectNode>) -> Vec<ObjectNode> {
         if self.is_unconstrained() {
             return nodes;
         }
-        let mut out = Vec::with_capacity(nodes.len());
-        for n in nodes {
-            if self.admits(ctx, &n).await {
-                out.push(n);
-            }
-        }
-        out
+        let admitted = self
+            .admitted_owners(ctx, nodes.iter().map(|n| self.owner_of(&n.value)))
+            .await;
+        nodes
+            .into_iter()
+            .filter(|n| admitted.contains(&self.owner_of(&n.value)))
+            .collect()
     }
 
-    /// `tenant` and its ancestors, nearest first. Bounded, because a cycle in
-    /// the tree is a fault and not a reason to hang; an unreadable parent
-    /// ends the chain, which can only exclude.
+    /// Which of `owners` the caller may touch: each distinct owner asked once,
+    /// [`OWNERS_AT_ONCE`] at a time (studio-web#1351).
+    pub async fn admitted_owners(
+        &self,
+        ctx: &SecurityContext,
+        owners: impl IntoIterator<Item = Uuid>,
+    ) -> HashSet<Uuid> {
+        let distinct: HashSet<Uuid> = owners.into_iter().collect();
+        if self.is_unconstrained() {
+            return distinct;
+        }
+        let checks: Vec<_> = distinct
+            .into_iter()
+            .map(|owner| async move { (owner, self.admits_owner(ctx, owner).await) })
+            .collect();
+        let answers: Vec<(Uuid, bool)> = futures_util::stream::iter(checks)
+            .buffer_unordered(OWNERS_AT_ONCE)
+            .collect()
+            .await;
+        answers
+            .into_iter()
+            .filter_map(|(owner, admitted)| admitted.then_some(owner))
+            .collect()
+    }
+
+    /// `tenant` and its ancestors, nearest first: read once per request, and
+    /// across requests when the policy keeps chains ([`TenantChains`]).
     async fn chain(&self, ctx: &SecurityContext, tenant: Uuid) -> Vec<Uuid> {
         if let Ok(chains) = self.chains.lock()
             && let Some(c) = chains.get(&tenant)
         {
             return c.clone();
         }
-        if let Some(c) = self.shared.as_ref().and_then(|s| s.get(ctx, tenant)) {
-            if let Ok(mut chains) = self.chains.lock() {
-                chains.insert(tenant, c.clone());
-            }
-            return c;
-        }
-        let mut chain = vec![tenant];
-        if let Some(tenants) = &self.tenants {
-            let mut at = tenant;
-            for _ in 0..8 {
-                match tenants.parent_of(ctx, at).await {
-                    Some(p) if !chain.contains(&p) => {
-                        chain.push(p);
-                        at = p;
-                    }
-                    _ => break,
-                }
-            }
-        }
-        if let Some(shared) = &self.shared {
-            shared.put(ctx, tenant, &chain);
-        }
+        let chain = match &self.shared {
+            Some(shared) => shared.chain(ctx, tenant, self.tenants.clone()).await,
+            None => walk(self.tenants.as_deref(), ctx, tenant).await,
+        };
         if let Ok(mut chains) = self.chains.lock() {
             chains.insert(tenant, chain.clone());
         }
         chain
     }
+}
+
+/// `tenant` and its ancestors, nearest first. Bounded, because a cycle in the
+/// tree is a fault and not a reason to hang; an unreadable parent ends the
+/// chain, which can only exclude.
+async fn walk(
+    tenants: Option<&dyn TenantParents>,
+    ctx: &SecurityContext,
+    tenant: Uuid,
+) -> Vec<Uuid> {
+    let mut chain = vec![tenant];
+    if let Some(tenants) = tenants {
+        let mut at = tenant;
+        for _ in 0..8 {
+            match tenants.parent_of(ctx, at).await {
+                Some(p) if !chain.contains(&p) => {
+                    chain.push(p);
+                    at = p;
+                }
+                _ => break,
+            }
+        }
+    }
+    chain
 }
 
 /// One filter against one object, failing closed on anything not understood.
@@ -596,6 +753,149 @@ mod tests {
         .sharing_chains(shared);
         assert!(!narrow.admits(&ctx(), &object(Some(P1))).await);
         assert!(narrow.admits(&ctx(), &object(Some(P2))).await);
+    }
+
+    /// [`CountingTree`], taking its time over each parent, so concurrent
+    /// requests overlap.
+    #[derive(Default)]
+    struct SlowTree(CountingTree);
+    #[async_trait]
+    impl TenantParents for SlowTree {
+        async fn parent_of(&self, ctx: &SecurityContext, t: Uuid) -> Option<Uuid> {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            self.0.parent_of(ctx, t).await
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_requests_walk_each_chain_once() {
+        // Twenty requests of one caller arrive together over two projects,
+        // as a page's parallel reads do when the kept chains have expired.
+        let tree = Arc::new(SlowTree::default());
+        let shared = Arc::new(TenantChains::default());
+        let mut joins = Vec::new();
+        for i in 0..20 {
+            let tree = tree.clone();
+            let shared = shared.clone();
+            joins.push(tokio::spawn(async move {
+                let a = Access::new(&ctx(), org_subtree(), Some(tree)).sharing_chains(shared);
+                let p = if i % 2 == 0 { P1 } else { P2 };
+                a.admits(&ctx(), &object(Some(p))).await
+            }));
+        }
+        for j in joins {
+            assert!(j.await.unwrap());
+        }
+        // Each project's chain is two reads (its parent, then ORG's none),
+        // walked once for all twenty requests.
+        assert_eq!(tree.0.asked(), 4);
+    }
+
+    #[tokio::test]
+    async fn an_old_chain_is_served_and_renewed_in_the_background() {
+        let tree = Arc::new(SlowTree::default());
+        let shared = Arc::new(TenantChains::with_times(
+            Duration::from_secs(30),
+            Duration::from_millis(200),
+        ));
+        let request = || {
+            Access::new(&ctx(), org_subtree(), Some(tree.clone())).sharing_chains(shared.clone())
+        };
+        assert!(request().admits(&ctx(), &object(Some(P1))).await);
+        assert_eq!(tree.0.asked(), 2);
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        // Past the refresh age: answered from the kept chain without waiting
+        // for a walk (two slow reads would take 60 ms)...
+        let started = Instant::now();
+        for _ in 0..5 {
+            assert!(request().admits(&ctx(), &object(Some(P1))).await);
+        }
+        assert!(started.elapsed() < Duration::from_millis(30));
+        // ...and renewed once behind them.
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        assert_eq!(tree.0.asked(), 4);
+        // Renewed means fresh again: nothing more is read.
+        assert!(request().admits(&ctx(), &object(Some(P1))).await);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(tree.0.asked(), 4);
+    }
+
+    #[tokio::test]
+    async fn an_expired_chain_is_walked_again() {
+        // What a moved project relies on: past the keeping time the tree is
+        // read again rather than the old place served.
+        let tree = Arc::new(CountingTree::default());
+        let shared = Arc::new(TenantChains::with_times(
+            Duration::from_millis(30),
+            Duration::from_millis(30),
+        ));
+        for _ in 0..2 {
+            let a = Access::new(&ctx(), org_subtree(), Some(tree.clone()))
+                .sharing_chains(shared.clone());
+            assert!(a.admits(&ctx(), &object(Some(P1))).await);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(tree.asked(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_revoked_grant_refuses_at_once_though_the_chain_is_kept() {
+        // A grant or membership change needs no invalidation here: the PDP
+        // answer is asked per request, and the next one carries no project.
+        let tree = Arc::new(CountingTree::default());
+        let shared = Arc::new(TenantChains::default());
+        let granted = Access::new(
+            &ctx(),
+            AccessScope::from_constraints(vec![ScopeConstraint::new(vec![
+                subtree(ORG),
+                owner_in(&[P1]),
+            ])]),
+            Some(tree.clone()),
+        )
+        .sharing_chains(shared.clone());
+        assert!(granted.admits(&ctx(), &object(Some(P1))).await);
+        let revoked = Access::new(
+            &ctx(),
+            AccessScope::from_constraints(vec![ScopeConstraint::new(vec![owner_in(&[ORG])])]),
+            Some(tree.clone()),
+        )
+        .sharing_chains(shared);
+        assert!(!revoked.admits(&ctx(), &object(Some(P1))).await);
+    }
+
+    #[tokio::test]
+    async fn each_distinct_owner_is_checked_once() {
+        let tree = Arc::new(CountingTree::default());
+        let a = access_with(org_subtree(), tree.clone());
+        let owners = [P1, P1, P2, P1, P2, ELSEWHERE, ELSEWHERE];
+        let admitted = a.admitted_owners(&ctx(), owners).await;
+        assert_eq!(admitted, HashSet::from([P1, P2]));
+        // P1: two reads, P2: two, ELSEWHERE: one (no parent) — once each.
+        assert_eq!(tree.asked(), 5);
+    }
+
+    #[tokio::test]
+    async fn retain_asks_each_owner_once_and_keeps_the_order() {
+        let tree = Arc::new(CountingTree::default());
+        let a = access_with(org_subtree(), tree.clone());
+        let mut nodes = Vec::new();
+        for (i, owner) in [P1, ELSEWHERE, P2, P1, P2].into_iter().enumerate() {
+            let mut n = object(Some(owner));
+            n.instance_id = i.to_string();
+            nodes.push(n);
+        }
+        let kept: Vec<String> = a
+            .retain(&ctx(), nodes)
+            .await
+            .into_iter()
+            .map(|n| n.instance_id)
+            .collect();
+        assert_eq!(kept, ["0", "2", "3", "4"]);
+        assert_eq!(tree.asked(), 5);
+    }
+
+    fn access_with(scope: AccessScope, tree: Arc<CountingTree>) -> Access {
+        Access::new(&ctx(), scope, Some(tree))
     }
 
     #[tokio::test]

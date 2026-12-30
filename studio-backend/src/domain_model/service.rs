@@ -3318,13 +3318,14 @@ impl DomainModelService {
         let owners = if read.is_unconstrained() {
             None
         } else {
-            let mut admitted = Vec::new();
-            for owner in mirror.owners(tenant, &type_ids, scopes.as_deref()).await? {
-                if read.admits_owner(ctx, owner).await {
-                    admitted.push(owner);
-                }
-            }
-            Some(admitted)
+            let owners = mirror.owners(tenant, &type_ids, scopes.as_deref()).await?;
+            let admitted = read.admitted_owners(ctx, owners.iter().copied()).await;
+            Some(
+                owners
+                    .into_iter()
+                    .filter(|o| admitted.contains(o))
+                    .collect(),
+            )
         };
         let root = super::mirror::RootSelect {
             type_ids,
@@ -3366,7 +3367,9 @@ impl DomainModelService {
             .await
             .map_err(|e| super::query::QueryError::Failed(e.into()))?;
         // Several projects at once: each one the caller may read, or the
-        // request is refused whole, naming the first it may not.
+        // request is refused whole, naming the first it may not. Each owner
+        // is asked once, several at a time (studio-web#1351); the query's own
+        // check of the owners it finds then reads the chains this kept.
         if let Some(projects) = &q.scopes {
             if projects.len() > super::query::MAX_PROJECT_IDS {
                 return Err(super::query::QueryError::Invalid(format!(
@@ -3375,12 +3378,21 @@ impl DomainModelService {
                     projects.len()
                 )));
             }
-            for p in projects.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
-                if !read.admits_owner(ctx, read.owner_of_scope(Some(p))).await {
-                    return Err(super::query::QueryError::Failed(
-                        super::query::ProjectNotReadable(p.to_string()).into(),
-                    ));
-                }
+            let named: Vec<&str> = projects
+                .iter()
+                .map(|p| p.trim())
+                .filter(|p| !p.is_empty())
+                .collect();
+            let admitted = read
+                .admitted_owners(ctx, named.iter().map(|p| read.owner_of_scope(Some(*p))))
+                .await;
+            if let Some(p) = named
+                .iter()
+                .find(|p| !admitted.contains(&read.owner_of_scope(Some(**p))))
+            {
+                return Err(super::query::QueryError::Failed(
+                    super::query::ProjectNotReadable((*p).to_string()).into(),
+                ));
             }
         }
         super::query::run(
