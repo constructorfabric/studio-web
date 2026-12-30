@@ -49,7 +49,11 @@ The same credential serves the publish script below and the backend.
 ## 2. Build the guest image
 
 The guest image is the edition's session image baked into an Ubuntu LTS cloud
-disk (§9 of the design), shipped as a `containerDisk` OCI image.
+disk (§9 of the design), shipped as a `containerDisk` OCI image. The session
+image is already loaded into the guest's Docker at build time: a session's
+first boot runs no `docker load` (on a real cloud that load of the ~8 GB
+archive took longer than the 15 minutes a session start waited). The disk is
+24 GiB virtual, so keep `boot_gib` at 24 or more (40 by default).
 
 For the Glasshouse edition there is usually nothing to do: every push to
 `main` and every `v*` tag publishes
@@ -65,11 +69,15 @@ push) and for the studio edition:
    summary the containerDisk by digest,
    `<registry>/<repo>/cf-studio-session-vm[-<edition>]@sha256:<digest>`, the
    session image it holds and the disk's SHA-512, and scans it with the
-   session image's severity gate. Before pushing, the job boots the disk in
-   QEMU under BIOS and under UEFI and waits for the guest to report the
-   IPv4 it took by DHCP on the serial console
+   session image's severity gate. The job first bakes the session image
+   into the disk (`kits/vm-sessions/image/bake.sh`: one boot that loads it
+   and cleans every trace of that boot) and reports the disk's size without
+   and with it. Before pushing, it boots the disk in QEMU under BIOS and
+   under UEFI and waits for the guest to report on the serial console the
+   IPv4 it took by DHCP and that Docker holds the session image
    (`kits/vm-sessions/image/boot-check.sh`): a guest image that does not
-   boot to an address under both is never published.
+   boot to an address with its session image under both is never
+   published.
 
 The base disk is pinned in `kits/vm-sessions/image/base-image.env`; a newer
 Ubuntu release is a reviewed change of that file. The guest has no network
@@ -160,8 +168,8 @@ every later boot volume of the same image is then a fast clone. **Copy
 request** includes this as an optional line.
 
 A VM session waits for that copy: its start may take five minutes plus a
-minute per 2 GiB of the guest image (at most 30; 13 minutes for a 16 GiB
-image) before it fails, and the loader says *Creating the virtual
+minute per 2 GiB of the guest image (at most 30; 17 minutes for the
+24 GiB Glasshouse guest image) before it fails, and the loader says *Creating the virtual
 machine's disk from the guest image*, then *Starting the virtual machine*,
 then *Starting the editor*. Nova has its own limit on waiting for a boot
 volume (`block_device_allocate_retries`, 180 s by default): a cloud that

@@ -495,7 +495,7 @@ larger Nova setting is the cloud's fix.
 |---|---|
 | Base | a distribution's cloud image, LTS, pinned by checksum |
 | Docker | Docker Engine, rootful; the bridge and the address pools in a range that overlaps no routed network (the installation may set its own through the session's environment); log rotation; the installation's mirror when it names one |
-| Session image | the edition's, pulled by digest at build time, so the first start pulls nothing |
+| Session image | the edition's, pulled by digest at build time and **loaded into the guest's Docker storage** by the build (`bake.sh`), so the first start neither pulls nor loads anything |
 | Boot agent | §4.2, with its systemd units |
 | cloud-init | the `ConfigDrive` and `NoCloud` data sources only, so it never waits on a metadata service |
 | Guest support | the virtio drivers, the QEMU guest agent |
@@ -545,7 +545,44 @@ KubeVirt.
    So `machine-id.sh` leaves an **empty** `/etc/machine-id`, as a stock
    cloud disk ships (systemd writes the guest's own id at first boot, and
    D-Bus's id links to it), and the build asserts it is there and empty.
-3. The disk is converted to compressed qcow2 and wrapped as a
+   The root is grown to 24 GiB (`DISK_SIZE`): the OS and the loaded
+   Glasshouse session image (~8 GB of layers) with headroom. The image's
+   `min_disk` follows from that virtual size, and the boot volume
+   (`boot_gib`, 40 GiB by default) must not be smaller; cloud-init grows the
+   root to the volume at first boot.
+3. **The bake: the session image is loaded at build time.** The first disk
+   carried the session image as an archive (`/opt/studio/session.tar`), and
+   the boot agent ran `docker load` on every VM's first boot. On a real
+   OpenStack cloud the guest booted fine (UEFI, DHCPv4, cloud-init done in
+   69 s) and then sat on *Starting the virtual machine* for more than
+   15 minutes: loading the ~8 GB archive over a network block volume on
+   4 vCPUs took longer than the session start waits. So `build.sh` runs
+   `bake.sh` on the customised disk: one boot under UEFI with KVM, written
+   in place, with the archive attached as a read-only raw virtio disk
+   (serial `studio-session-tar`, so the root never holds the archive beside
+   the loaded layers) and a NoCloud seed whose user-data writes a script
+   into `/run` and starts it as a transient unit after `cloud-final`. The
+   script runs `docker load` from that device, checks `docker image
+   inspect` of `/opt/studio/image-id`, removes any `session.tar`, stops
+   Docker, runs `cloud-init clean --logs`, leaves an empty
+   `/etc/machine-id` (as `machine-id.sh`), clears `/var/lib/cloud`, the
+   DHCP leases, the journal (relinquished to `/run` first), the logs of
+   that boot, the random seed and what cloud-init rendered for the seed
+   (netplan, SSH host keys), runs `fstrim -av`, prints `STUDIO-BAKE-DONE`
+   on the serial console and powers off. The seed creates no user, keeps
+   the hostname and writes no APT sources, and nothing of it stays on the
+   disk: the data sources are still `ConfigDrive` and `NoCloud`, and the
+   first boot on a cloud finds no instance and runs cloud-init as a new
+   one. `bake.sh` fails on a `STUDIO-BAKE-FAILED` line, on QEMU exiting
+   without the marker, or after 20 minutes; `build.sh` then asserts with
+   libguestfs that Docker's image store is there, the archive and
+   cloud-init's instance are not, `/etc/machine-id` is empty and the data
+   sources are unchanged. The boot agent keeps the `docker load` fallback
+   only for a disk that still has the archive; with neither, it fails the
+   session with a message to the journal and the console. The job's
+   summary reports the archive's size and the compressed disk's without
+   and with the loaded image.
+4. The disk is converted to compressed qcow2 and wrapped as a
    **`containerDisk`**: an OCI image with the disk under `/disk/`, owned by
    the hypervisor's user. It is pushed **by digest to the same registry as
    the session image**, as `cf-studio-session-vm` (and
@@ -554,25 +591,27 @@ KubeVirt.
    session image's digest, the source revision and the disk's SHA-512
    (`studio.session.image`, `org.opencontainers.image.revision`,
    `studio.disk.sha512`).
-4. **The boot check.** After the build, `boot-check.sh` boots the disk in
+5. **The boot check.** After the build and the bake, `boot-check.sh` boots the disk in
    QEMU with KVM, once under **BIOS** (SeaBIOS on an i440fx machine, a
    cloud's default) and once under **UEFI** (OVMF on q35, what the Glance
    hints ask for), on a throwaway overlay, with a virtio NIC on QEMU's user
    network and a NoCloud seed as a cloud's config drive would carry it
    (network-config v2 with DHCPv4 on the virtio NIC; user-data whose
-   `runcmd` prints `STUDIO-BOOTCHECK-IPV4 <address>` to the serial
-   console). It waits up to five minutes for that line with an IPv4. A
-   disk that does not boot, or boots without an address, under either
-   firmware fails the job before anything is pushed, with the console's
+   `runcmd` prints `STUDIO-BOOTCHECK-IPV4 <address> image=<ok|missing>`
+   to the serial console, `image=` telling whether Docker holds the session
+   image). It waits up to five minutes for that line with an IPv4 and
+   `image=ok`. A disk that does not boot, boots without an address, or
+   without the session image, under either firmware fails the job before anything is pushed, with the console's
    tail (or the note that it stayed empty) in the log. Both findings above
    fail it.
-5. Before the build, Trivy scans the session image the guest will carry, by
+6. Before the build, Trivy scans the session image the guest will carry, by
    its digest; before the push, it reads the guest's root filesystem, the
-   session image's tar left out. Both are held to one gate: no fixable
+   session image's layers in Docker's storage (`/var/lib/docker/overlay2`)
+   left out. Both are held to one gate: no fixable
    CRITICAL, and a finding fails the job before anything is pushed. The
    session image's own publishing step pushes it unscanned: this job is
    where it is gated, for the images a guest carries.
-6. **Rebuilt** when the session image changes, and weekly for the operating
+7. **Rebuilt** when the session image changes, and weekly for the operating
    system's updates. The guest has no network to update from, so a security
    fix is a rebuild. *Not yet automatic:* the delivery workflow has no
    schedule, so an installation that runs VM sessions dispatches the rebuild
