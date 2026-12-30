@@ -178,7 +178,8 @@ pub fn clean(answer: &Value) -> (Value, Removed) {
 /// cut off may be what touches it.
 pub fn clean_with(answer: &Value, index: Option<&dyn VendorLines>) -> (Value, Removed) {
     let mut removed = Removed::default();
-    let diff_index = index.filter(|i| !is_truncated(answer) && !value_touches_vendor(answer, *i));
+    let diff_index = index
+        .filter(|i| i.complete() && !is_truncated(answer) && !value_touches_vendor(answer, *i));
     removed.all_code_fallback = index.is_some() && diff_index.is_none();
     let cleaned = clean_value(answer, index, diff_index, &mut removed);
     (cleaned, removed)
@@ -260,7 +261,7 @@ pub fn clean_text(text: &str) -> (String, Removed) {
 ///   index holds goes as well, though it may not read as code.
 #[cfg(test)]
 pub fn clean_text_with(text: &str, index: Option<&dyn VendorLines>) -> (String, Removed) {
-    let diff_index = index.filter(|i| !touches_vendor(text, *i));
+    let diff_index = index.filter(|i| i.complete() && !touches_vendor(text, *i));
     let (cleaned, mut removed) = clean_text_held(text, index, diff_index);
     removed.all_code_fallback = index.is_some() && diff_index.is_none();
     (cleaned, removed)
@@ -326,7 +327,13 @@ fn clean_text_held(
         }
         if is_diff_header(line) || (in_hunk && is_diff_meta(line)) {
             in_hunk = true;
-            if line.starts_with("diff --git ") || line.starts_with("--- a/") {
+            if line.starts_with("diff --git ") {
+                // A new file: nothing of the last one's carries over, until
+                // this one's path is read and checked.
+                new_file = false;
+                covered = false;
+            }
+            if line.starts_with("--- a/") || line.starts_with("--- \"a/") {
                 new_file = false;
             }
             if line.starts_with("new file mode ") || line.trim_end() == "--- /dev/null" {
@@ -482,7 +489,17 @@ fn is_diff_meta(line: &str) -> bool {
 /// `--- a/x`), if it names one.
 fn diff_path(line: &str) -> Option<&str> {
     if let Some(rest) = line.strip_prefix("diff --git ") {
+        // Git quotes a name with a blank or an unusual character: "b/x y.md".
+        if let Some((_, b)) = rest.rsplit_once(" \"b/") {
+            return b.strip_suffix('"').map(str::trim);
+        }
         return rest.rsplit_once(" b/").map(|(_, b)| b.trim());
+    }
+    if let Some(quoted) = line
+        .strip_prefix("+++ \"b/")
+        .or_else(|| line.strip_prefix("--- \"a/"))
+    {
+        return quoted.trim_end().strip_suffix('"');
     }
     line.strip_prefix("+++ b/")
         .or_else(|| line.strip_prefix("--- a/"))
@@ -627,6 +644,7 @@ fn is_diff_header(line: &str) -> bool {
         || line.starts_with("@@ ")
         || line.starts_with("+++ ")
         || line.starts_with("--- a/")
+        || line.starts_with("--- \"a/")
         || line.starts_with("--- /dev/null")
 }
 
@@ -1220,6 +1238,50 @@ mod tests {
             !cleaned.contains("price_with_tax") && !cleaned.contains("base.max"),
             "{cleaned}"
         );
+    }
+
+    #[test]
+    fn a_file_whose_name_git_quotes_does_not_inherit_the_last_files_cover() {
+        let quoted = "diff --git \"a/docs/my plan.md\" \"b/docs/my plan.md\"\n--- \"a/docs/my plan.md\"\n+++ \"b/docs/my plan.md\"\n@@ -1 +1 @@\n-The old pricing plan, as the vendor wrote it.\n+The new pricing plan, as the vendor wrote it.";
+        let (cleaned, _) = clean_text_with(&format!("{COMPANY_DIFF}\n{quoted}"), Some(&vendor()));
+        assert!(!cleaned.contains("pricing plan"), "{cleaned}");
+        assert!(
+            cleaned.contains(" fn our_discount(p: u64) -> u64 {"),
+            "the code file before it is still held to the index: {cleaned}"
+        );
+        // A quoted code file's name is read, so it is held to the index too.
+        let code = COMPANY_DIFF
+            .replace(
+                "a/src/discount.rs b/src/discount.rs",
+                "\"a/src/our discount.rs\" \"b/src/our discount.rs\"",
+            )
+            .replace("--- a/src/discount.rs", "--- \"a/src/our discount.rs\"")
+            .replace("+++ b/src/discount.rs", "+++ \"b/src/our discount.rs\"");
+        let (cleaned, _) = clean_text_with(&code, Some(&vendor()));
+        assert!(
+            cleaned.contains(" fn our_discount(p: u64) -> u64 {"),
+            "{cleaned}"
+        );
+    }
+
+    #[test]
+    fn an_incomplete_index_is_a_fallback_for_the_audit() {
+        struct Incomplete(Vendor);
+        impl VendorLines for Incomplete {
+            fn holds(&self, line: &str) -> bool {
+                self.0.holds(line)
+            }
+            fn covers(&self, _: &str) -> bool {
+                false
+            }
+            fn complete(&self) -> bool {
+                false
+            }
+        }
+        let answer = serde_json::json!({"patch": COMPANY_DIFF, "truncated": false});
+        let (cleaned, removed) = clean_with(&answer, Some(&Incomplete(vendor())));
+        assert!(removed.all_code_fallback, "recorded as all_code");
+        assert!(!cleaned.to_string().contains("our_discount"), "{cleaned}");
     }
 
     #[test]

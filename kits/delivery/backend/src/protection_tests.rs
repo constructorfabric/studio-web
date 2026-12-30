@@ -471,4 +471,15 @@ fn the_index_answers_the_safe_answers_port_as_it_masks_a_log() {
         "a code file was left out, so no file is covered"
     );
     assert!(index.holds("return applyLoyaltyRules(base, order.customer);"));
+    assert!(!index.complete());
+}
+
+#[test]
+fn a_protected_line_that_starts_with_a_minus_sign_is_still_known() {
+    use studio_kit_ports::session::VendorLines as _;
+    let mut index = ProtectedLines::default();
+    index.add("VALUES = [\n    1,\n    -vendor_price_schedule(plan),\n]\n");
+    assert!(index.holds("-vendor_price_schedule(plan),"), "as written");
+    assert!(index.holds("    -vendor_price_schedule(plan),"));
+    assert!(index.complete());
 }

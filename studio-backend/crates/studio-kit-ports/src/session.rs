@@ -545,6 +545,11 @@ pub trait VendorLines: Send + Sync {
     /// file): a line of any other file (a document, configuration) is not
     /// in it, so its absence says nothing.
     fn covers(&self, path: &str) -> bool;
+    /// Whether every file the index would read was read. An incomplete index
+    /// covers no file, and an exit that leans on it says it fell back.
+    fn complete(&self) -> bool {
+        true
+    }
 }
 
 /// The protected code of a project, for an exit that answers outside

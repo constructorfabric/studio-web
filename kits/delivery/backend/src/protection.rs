@@ -161,6 +161,10 @@ impl studio_kit_ports::session::VendorLines for ProtectedLines {
     fn covers(&self, path: &str) -> bool {
         !self.incomplete && is_code(path)
     }
+
+    fn complete(&self) -> bool {
+        !self.incomplete
+    }
 }
 
 /// A text, masked.
@@ -192,8 +196,14 @@ impl ProtectedLines {
         }
     }
 
-    /// Whether `line` of a log is one of the protected lines.
+    /// Whether `line` of a log is one of the protected lines: as written
+    /// first (a line of code may itself start with `-` or `+`), then as the
+    /// code a log line may quote.
     pub fn holds(&self, line: &str) -> bool {
+        let written = normalize(line);
+        if significant(&written) && self.lines.contains(&fingerprint(&written)) {
+            return true;
+        }
         let candidate = bare(line);
         if !significant(&candidate) {
             return false;
