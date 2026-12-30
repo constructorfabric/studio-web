@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ReadinessReport, Settings } from './SettingsApi';
 import {
+  backendProblem,
+  cidrProblem,
   cloudSummary,
   detailLine,
   detailParts,
@@ -13,6 +15,7 @@ import {
   shorten,
   stale,
   stateOf,
+  suggestedCidr,
   syncProgress,
   updateOf,
   withFlavor,
@@ -200,5 +203,47 @@ describe('the guest image sync', () => {
       total: '1.0 KiB',
     });
     expect(syncProgress({ state: 'running', bytes_done: 2048, attempt: 1 })).toEqual({ percent: null, done: '2.0 KiB', total: null });
+  });
+});
+
+describe('the backend address and network', () => {
+  it('takes one IPv4 address, and tells a network typed there from garbage', () => {
+    expect(backendProblem('')).toBeNull();
+    expect(backendProblem(' 10.0.0.1 ')).toBeNull();
+    expect(backendProblem('10.0.30.0/23')).toBe('network');
+    expect(backendProblem('10.0.0.256')).toBe('address');
+    expect(backendProblem('backend.example.com')).toBe('address');
+    expect(() => updateOf({ ...stateOf(cloud), backend_ip: '10.0.30.0/23' })).toThrow('backend_network');
+    expect(() => updateOf({ ...stateOf(cloud), backend_ip: '10.0.0' })).toThrow(/^backend$/);
+  });
+
+  it('checks a backend_cidr as the backend does: CIDR form, at most a /16, no host bits, private', () => {
+    expect(cidrProblem('')).toBeNull();
+    expect(cidrProblem('10.0.30.0/23')).toBeNull();
+    expect(cidrProblem('172.16.0.0/16')).toBeNull();
+    expect(cidrProblem('192.168.1.7/32')).toBeNull();
+    expect(cidrProblem('10.0.30.0')).toEqual({ kind: 'form' });
+    expect(cidrProblem('10.0.30.0/')).toEqual({ kind: 'form' });
+    expect(cidrProblem('10.0.0.0/8')).toEqual({ kind: 'prefix' });
+    expect(cidrProblem('10.0.0.0/33')).toEqual({ kind: 'prefix' });
+    expect(cidrProblem('10.0.31.0/23')).toEqual({ kind: 'host_bits', network: '10.0.30.0/23' });
+    expect(cidrProblem('192.0.2.0/23')).toEqual({ kind: 'private' });
+    expect(cidrProblem('172.31.255.0/16')).toEqual({ kind: 'host_bits', network: '172.31.0.0/16' });
+  });
+
+  it('always sends backend_cidr, "" clearing it, and refuses a wrong one', () => {
+    expect(updateOf(stateOf(cloud)).settings.backend_cidr).toBe('');
+    const set = stateOf({ ...cloud, backend_cidr: '10.0.30.0/23' });
+    expect(set.backend_cidr).toBe('10.0.30.0/23');
+    expect(updateOf(set).settings.backend_cidr).toBe('10.0.30.0/23');
+    expect(() => updateOf({ ...set, backend_cidr: '10.0.31.0/23' })).toThrow('backend_cidr');
+  });
+
+  it('reads the backend_cidr a readiness check suggests, and nothing from a check without one', () => {
+    const fix = 'Set backend_cidr to 10.0.30.0/23 (the /23 around it; widen it to the nodes\' network if the address moves farther) so the session group admits it';
+    expect(suggestedCidr({ detail: 'reached', fix })).toBe('10.0.30.0/23');
+    expect(suggestedCidr({ detail: `the address changed from 10.0.30.4: … ${fix}` })).toBe('10.0.30.0/23');
+    expect(suggestedCidr({ detail: 'x', fix: 'Set backend_cidr to the network the backend\'s traffic leaves from (it holds 10.0.30.4; at most a /16)' })).toBeNull();
+    expect(suggestedCidr({ detail: 'reached from 10.0.0.1' })).toBeNull();
   });
 });

@@ -240,4 +240,103 @@ describe('the Virtual machines screen', () => {
     expect(document.querySelector('[data-runtime-reason]')?.textContent).toBe('readiness_missing');
     expect(stepStatus('vm-readiness')).toBe('status_not_checked');
   });
+
+  describe('the backend network under Advanced', () => {
+    const openAdvanced = async () => fireEvent.click(await screen.findByRole('button', { name: /advanced/ }));
+    const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
+    const saved = () => (service.save.fetch.mock.lastCall?.[0] as { settings: Settings }).settings;
+
+    it('shows the stored network with its help, and saves a new one', async () => {
+      load({ settings: { ...settings(report(true)), backend_cidr: '10.0.30.0/24' }, credential_set: true });
+      render(<SettingsScreen />);
+      await openAdvanced();
+      expect(field('backend_cidr').value).toBe('10.0.30.0/24');
+      expect(screen.getByText('backend_cidr_help')).toBeTruthy();
+      fireEvent.change(field('backend_cidr'), { target: { value: '10.0.30.0/23' } });
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      await waitFor(() => expect(service.save.fetch).toHaveBeenCalled());
+      expect(saved().backend_cidr).toBe('10.0.30.0/23');
+    });
+
+    it('clears the network with ""', async () => {
+      load({ settings: { ...settings(report(true)), backend_cidr: '10.0.30.0/23' }, credential_set: true });
+      render(<SettingsScreen />);
+      await openAdvanced();
+      fireEvent.change(field('backend_cidr'), { target: { value: '' } });
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      await waitFor(() => expect(service.save.fetch).toHaveBeenCalled());
+      expect(saved().backend_cidr).toBe('');
+    });
+
+    it('says what is wrong with a network once left, and refuses to save it', async () => {
+      load({ settings: settings(report(true)), credential_set: true });
+      render(<SettingsScreen />);
+      await openAdvanced();
+      fireEvent.change(field('backend_cidr'), { target: { value: '10.0.31.0/23' } });
+      expect(screen.queryByRole('alert')).toBeNull();
+      fireEvent.blur(field('backend_cidr'));
+      expect(screen.getByRole('alert').textContent).toBe('invalid_cidr_host_bits:10.0.30.0/23');
+      expect(field('backend_cidr').getAttribute('aria-invalid')).toBe('true');
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      expect(await screen.findByText('invalid_cidr_host_bits:10.0.30.0/23', { selector: 'output' })).toBeTruthy();
+      expect(service.save.fetch).not.toHaveBeenCalled();
+    });
+
+    it('refuses a network in the address field, offers to move it, and moves it on blur when its field is free', async () => {
+      load({ settings: { ...settings(report(true)), backend_cidr: '10.0.40.0/24' }, credential_set: true });
+      render(<SettingsScreen />);
+      await openAdvanced();
+      fireEvent.change(field('backend'), { target: { value: '10.0.30.0/23' } });
+      expect(document.querySelector('[data-backend-network]')?.textContent).toContain('backend_is_network');
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      expect(await screen.findByText('backend_is_network', { selector: 'output' })).toBeTruthy();
+      expect(service.save.fetch).not.toHaveBeenCalled();
+      // Its own field holds a network already: blur leaves both; the button moves it.
+      fireEvent.blur(field('backend'));
+      expect(field('backend').value).toBe('10.0.30.0/23');
+      fireEvent.click(screen.getByRole('button', { name: 'backend_move' }));
+      expect(field('backend').value).toBe('');
+      expect(field('backend_cidr').value).toBe('10.0.30.0/23');
+      // The field free, a network typed as the address moves on blur.
+      fireEvent.change(field('backend_cidr'), { target: { value: '' } });
+      fireEvent.change(field('backend'), { target: { value: '10.0.50.0/24' } });
+      fireEvent.blur(field('backend'));
+      expect(field('backend_cidr').value).toBe('10.0.50.0/24');
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      await waitFor(() => expect(service.save.fetch).toHaveBeenCalled());
+      expect(saved().backend_cidr).toBe('10.0.50.0/24');
+      expect(saved().backend_ip).toBeUndefined();
+    });
+
+    it('refuses an address field that is not IPv4', async () => {
+      load({ settings: settings(report(true)), credential_set: true });
+      render(<SettingsScreen />);
+      await openAdvanced();
+      fireEvent.change(field('backend'), { target: { value: 'backend.example.com' } });
+      fireEvent.blur(field('backend'));
+      expect(screen.getByRole('alert').textContent).toBe('invalid_backend');
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      expect(await screen.findByText('invalid_backend', { selector: 'output' })).toBeTruthy();
+      expect(service.save.fetch).not.toHaveBeenCalled();
+    });
+
+    it('offers the network the Backend → VM check suggests in one click', async () => {
+      const moved: ReadinessReport = {
+        ...report(true),
+        checks: [{
+          id: 'backend_path',
+          ok: true,
+          detail: 'the VM sees the backend connect from 10.0.31.4; the address changed from 10.0.30.4',
+          fix: 'Set backend_cidr to 10.0.30.0/23 (the /23 around it) so the session group admits the network the backend\'s traffic leaves from',
+        }],
+      };
+      load({ settings: settings(moved), credential_set: true });
+      render(<SettingsScreen />);
+      fireEvent.click(await screen.findByRole('button', { name: 'cidr_use:10.0.30.0/23' }));
+      expect(field('backend_cidr').value).toBe('10.0.30.0/23');
+      expect(screen.getByText('cidr_used:10.0.30.0/23')).toBeTruthy();
+      // Taken, it is no longer offered.
+      expect(screen.queryByRole('button', { name: 'cidr_use:10.0.30.0/23' })).toBeNull();
+    });
+  });
 });

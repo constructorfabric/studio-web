@@ -26,6 +26,8 @@ export interface FormState {
   gpu_organizations: string;
   egress_allow: string;
   backend_ip: string;
+  /** The backend's network, set by the administrator alone; empty clears it. */
+  backend_cidr: string;
   gateway_url: string;
   rows: SizeRow[];
   default_size: string;
@@ -65,6 +67,7 @@ export function stateOf(settings: Settings | null): FormState {
     gpu_organizations: (settings?.gpu_organizations ?? []).join('\n'),
     egress_allow: settings?.egress_allow ? JSON.stringify(settings.egress_allow, null, 2) : '',
     backend_ip: text(settings?.backend_ip),
+    backend_cidr: text(settings?.backend_cidr),
     gateway_url: text(settings?.gateway_url),
     rows: rowsOf(settings?.sizes),
     default_size: settings?.default_size ?? 'standard',
@@ -93,12 +96,74 @@ function egressOf(value: string): Pick<Settings, 'egress_allow'> {
   return { egress_allow: list as NonNullable<Settings['egress_allow']> };
 }
 
-/** The settings to save, or an error naming what is wrong (`size`, `egress`). */
+// ---------------------------------------------------------------- the backend's address and network
+
+const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
+const IPV4 = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}$`);
+/** The narrowest prefix `backend_cidr` may widen to (the backend's `WIDEST_BACKEND_PREFIX`). */
+export const WIDEST_BACKEND_PREFIX = 16;
+/** The private IPv4 ranges, as first and last address. */
+const PRIVATE: [number, number][] = [
+  [0x0a000000, 0x0affffff],
+  [0xac100000, 0xac1fffff],
+  [0xc0a80000, 0xc0a8ffff],
+];
+
+export const isIpv4 = (value: string): boolean => IPV4.test(value);
+const toNumber = (ip: string): number => ip.split('.').reduce((n, octet) => n * 256 + Number(octet), 0);
+const toIp = (n: number): string => [24, 16, 8, 0].map((shift) => Math.floor(n / 2 ** shift) % 256).join('.');
+const isPrivate = (n: number) => PRIVATE.some(([first, last]) => n >= first && n <= last);
+
+/** Whether a value typed as one address is a network instead (`192.0.2.0/23`). */
+export function isNetwork(value: string): boolean {
+  const [ip, bits, ...rest] = value.trim().split('/');
+  return !rest.length && bits !== undefined && isIpv4(ip ?? '') && /^\d{1,2}$/.test(bits);
+}
+
+/** What is wrong with a `backend_cidr`, as the backend checks it; null when it is right (or empty, which clears it). */
+export type CidrProblem = { kind: 'form' | 'prefix' | 'private' } | { kind: 'host_bits'; network: string };
+
+export function cidrProblem(value: string): CidrProblem | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!isNetwork(trimmed)) return { kind: 'form' };
+  const [ip, bits] = trimmed.split('/') as [string, string];
+  const prefix = Number(bits);
+  if (prefix < WIDEST_BACKEND_PREFIX || prefix > 32) return { kind: 'prefix' };
+  const block = 2 ** (32 - prefix);
+  const address = toNumber(ip);
+  const network = address - (address % block);
+  if (network !== address) return { kind: 'host_bits', network: `${toIp(network)}/${prefix}` };
+  if (!isPrivate(network) || !isPrivate(network + block - 1)) return { kind: 'private' };
+  return null;
+}
+
+/** What is wrong with the backend address typed: not one IPv4 address, or a network; null when right or empty. */
+export function backendProblem(value: string): 'network' | 'address' | null {
+  const trimmed = value.trim();
+  if (!trimmed || isIpv4(trimmed)) return null;
+  return isNetwork(trimmed) ? 'network' : 'address';
+}
+
+/** The `backend_cidr` a readiness check suggests ("Set backend_cidr to 192.0.2.0/23 …"), if it names one. */
+export function suggestedCidr(check: { detail: string; fix?: string }): string | null {
+  const found = /backend_cidr to (\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2})\b/.exec(`${check.fix ?? ''}\n${check.detail}`);
+  return found && !cidrProblem(found[1] as string) ? (found[1] as string) : null;
+}
+
+/**
+ * The settings to save, or an error naming what is wrong: `size`, `egress`,
+ * `backend` (not one IPv4 address), `backend_network` (a network typed as the
+ * address) or `backend_cidr`.
+ */
 export function updateOf(
   state: FormState,
   options: { credential?: { id: string; secret: string }; confirmVmsOnly?: boolean } = {},
 ): Update {
   const { credential } = options;
+  const backend = backendProblem(state.backend_ip);
+  if (backend) throw new Error(backend === 'network' ? 'backend_network' : 'backend');
+  if (cidrProblem(state.backend_cidr)) throw new Error('backend_cidr');
   const names = state.rows.map((r) => r.name.trim());
   if (!names.length || names.some((n) => !n) || new Set(names).size !== names.length || !names.includes(state.default_size)) {
     throw new Error('size');
@@ -134,6 +199,8 @@ export function updateOf(
       gpu_organizations: state.gpu_organizations.split(/\s+/).filter(Boolean),
       ...egressOf(state.egress_allow),
       ...(state.backend_ip.trim() ? { backend_ip: state.backend_ip.trim() } : {}),
+      // The administrator's own: always sent, and "" clears it (absent would keep the stored one).
+      backend_cidr: state.backend_cidr.trim(),
       ...(state.gateway_url.trim() ? { gateway_url: state.gateway_url.trim() } : {}),
       runtime: state.runtime,
     },

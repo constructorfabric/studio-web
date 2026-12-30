@@ -213,7 +213,8 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
 - `lock`: where the kernel has Landlock ABI 3 (Linux 6.2) and the image has
   Python 3 (the image build checks it), the guard sets OpenCode's `SHELL` to
   `glasshouse-guard/shell/bash`, which runs `landlock.py --shell`. The
-  launcher restricts itself, then runs bash:
+  launcher starts bash and restricts it before it runs anything; the
+  launcher itself stays outside the lock:
   - a command may write ordinary files in the workspace, a private scratch
     folder (`TMPDIR`, `XDG_CACHE_HOME` and npm's cache point there) and
     `/dev`; the protected paths, `.git`, the git folders a `.git` file, link
@@ -229,6 +230,11 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
     that had none (`src/AGENTS.md`) can still be created. After each command
     the guard moves such entries to `glasshouse-quarantine/` beside the audit
     file and tells the agent; nothing is deleted;
+  - for the same reason, another name (a hard link) for a protected file in a
+    folder the lock grants would let a command change the file through it. A
+    command cannot make one under the lock; while one made before is there,
+    commands are refused and the agent is told to ask the developer to remove
+    it (`restore` puts back a change made that way, as any other);
   - commands cannot create, remove or rename entries in a folder that holds
     a protected file: the top of a repository with `AGENTS.md`, a package
     with its own `jest.config.js`. Builds write there (`dist/`, `.next/`,
@@ -242,14 +248,32 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   - without Landlock ABI 3, no agent command runs (see above);
   - from Landlock ABI 6 (Linux 6.12) a locked command also cannot send
     signals to, or connect to the abstract Unix sockets of, processes outside
-    its lock. Network access (ABI 4, by port only) and pathname Unix sockets
+    its lock. The launcher is one of them, so a command cannot end it
+    (`kill $PPID`) to keep a process it started running after the guard's
+    check; below ABI 6 it can. Network access (ABI 4, by port only) and pathname Unix sockets
     (ABI 9) are not limited; the IDE's and the server's processes run as the
     same user in the same container;
 - `off`: neither; the guard still refuses the agent's own edits.
-- in every mode, a command can still change files outside `protectedPaths`,
-  such as the `scripts` section of `package.json`: the guard keeps the agent's
-  own edits to it, not a command's. Comparing it before and after each command
-  is a follow-up.
+- under `restore` and `lock`, the `scripts` of every `package.json` in the
+  workspace (outside `node_modules`, `.git` and `target`) are compared before and after each
+  command, since they decide what the allowed commands run: changed scripts
+  are put back and the rest of the file is kept (an install's new
+  dependencies stay), a new `package.json` loses the scripts it brought
+  (one in a build's output folder, `dist/package.json`, keeps them when they
+  are scripts a `package.json` of the workspace had before the command: a
+  build's copy), a
+  link put in place of one is replaced by the file, the scripts of a
+  workspace file a link points at are checked there too (a target outside the
+  workspace is not followed), the version the command left goes to the
+  quarantine (with a developer's own edit made while the command ran, which
+  the agent is told of too), and the agent is told. One the guard cannot read before or
+  after a command, or that sits in a folder it cannot read, is reported as
+  not checked, and its earlier scripts are held until it can be. Scripts the
+  guard could not put back are tried again before the next command, and
+  commands are refused until they are, since a command would run them; other
+  tool calls go on. The agent's own edits to
+  the scripts are refused in every mode. Other files outside `protectedPaths`
+  a command changes stay as it left them.
 
 The boundary governs what the **agent** may do. It does not govern what a
 **client of the agent's server** may ask the server for: the server's own
