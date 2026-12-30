@@ -13,9 +13,10 @@
 #   1. pulls the containerDisk by digest and takes the disk out of it;
 #   2. uploads it as a private Glance image (qcow2, bare) with the properties
 #      cf_studio_artifact, cf_studio_session_image, cf_studio_revision and the
-#      guest hints (QEMU guest agent, virtio disk and network); an active
-#      image of the same artifact whose hash checks out is reused instead, so
-#      a rerun uploads nothing;
+#      guest hints (QEMU guest agent, virtio disk and network, UEFI firmware
+#      on a q35 machine); an active image of the same artifact whose hash
+#      checks out is reused instead, so a rerun uploads nothing (it is given
+#      the firmware hints where an older run left them out);
 #   3. checks Glance's own SHA-512 against the one the build recorded; a new
 #      image that fails the check is deleted;
 #   4. prints the image id and the SHA-512: the vm-sessions kit's `image` and
@@ -48,7 +49,7 @@ while [ $# -gt 0 ]; do
     --prune) prune=true ;;
     --prune-only) prune=true; prune_only=true ;;
     --apply) apply=true ;;
-    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) [ -z "$ref" ] || die "one image reference only"; ref="$1" ;;
   esac
@@ -147,6 +148,12 @@ if [ "$prune_only" = false ]; then
     if hash_matches "$id"; then
       image_id="$id"
       echo "Glance already holds $ref as image $image_id: reusing it."
+      # An image an older run published lacks the firmware hints: set them
+      # in place (the disk boots under UEFI wherever its BIOS path fails).
+      os image set "$image_id" \
+        --property hw_firmware_type=uefi \
+        --property hw_machine_type=q35 >/dev/null \
+        || die "setting the firmware hints on image $image_id failed"
       break
     fi
     echo "image $id carries $ref but not its SHA-512: not reused" >&2
@@ -172,6 +179,8 @@ if [ "$prune_only" = false ]; then
       --property hw_qemu_guest_agent=yes \
       --property hw_disk_bus=virtio \
       --property hw_vif_model=virtio \
+      --property hw_firmware_type=uefi \
+      --property hw_machine_type=q35 \
       --property os_type=linux \
       -f value -c id)
     [[ "$image_id" =~ ^[0-9a-f-]{36}$ ]] || die "Glance returned no image id"

@@ -1279,6 +1279,45 @@ fn hash_matches(image: &Value, sha512: &str) -> bool {
     image["os_hash_algo"] == "sha512" && image["os_hash_value"] == sha512
 }
 
+/// The firmware a guest image boots with, as Glance properties Nova reads:
+/// UEFI on a q35 machine. The disk boots under BIOS too, but an older build's
+/// did not on every cloud (the server went ACTIVE with an empty console);
+/// UEFI boots it through the ESP whatever the build.
+pub(super) const BOOT_HINTS: [(&str, &str); 2] =
+    [("hw_firmware_type", "uefi"), ("hw_machine_type", "q35")];
+
+/// Whether `image` lacks one of [`BOOT_HINTS`].
+fn lacks_boot_hints(image: &Value) -> bool {
+    BOOT_HINTS.iter().any(|(key, value)| image[*key] != *value)
+}
+
+impl Cloud {
+    /// JSON-patch `ops` onto image `id`.
+    async fn patch(&self, id: Uuid, ops: &Value) -> Result<Value> {
+        self.json(
+            self.request(Method::PATCH, &format!("{}/images/{id}", self.image))
+                .header(CONTENT_TYPE, "application/openstack-images-v2.1-json-patch")
+                .body(serde_json::to_vec(ops)?),
+        )
+        .await?
+        .ok_or_else(|| anyhow!("Glance has no image {id}"))
+    }
+
+    /// [`BOOT_HINTS`] set on image `id` in place: an image an older release
+    /// published keeps its disk and gains the firmware hints. `add` replaces
+    /// a property that is there already (Glance's v2.1 patch).
+    async fn hint_boot(&self, id: Uuid) -> Result<()> {
+        let ops: Vec<Value> = BOOT_HINTS
+            .iter()
+            .map(|(key, value)| json!({"op": "add", "path": format!("/{key}"), "value": value}))
+            .collect();
+        self.patch(id, &Value::Array(ops))
+            .await
+            .map(drop)
+            .map_err(|e| e.context(format!("setting the firmware hints on image {id} failed")))
+    }
+}
+
 // ---------------------------------------------------------------- settings
 
 /// The cloud settings a sync reads. The one place this file reads
@@ -1384,6 +1423,12 @@ async fn publish(
     // uploads to clear.
     let images = published(&cloud, &art.artifact).await?;
     for image in images.iter().filter(|i| i["status"] == "active") {
+        let reusable =
+            hash_matches(image, &art.sha512) || import_volume::reusable(image, &art).is_some();
+        if reusable && lacks_boot_hints(image) {
+            progress.phase("setting the image's firmware hints");
+            cloud.hint_boot(uuid(&image["id"])?).await?;
+        }
         if hash_matches(image, &art.sha512) {
             found = Some((
                 uuid(&image["id"])?,
@@ -1490,6 +1535,8 @@ async fn upload(
             "hw_qemu_guest_agent": "yes",
             "hw_disk_bus": "virtio",
             "hw_vif_model": "virtio",
+            "hw_firmware_type": BOOT_HINTS[0].1,
+            "hw_machine_type": BOOT_HINTS[1].1,
             "os_type": "linux",
         }))
         .await?;
@@ -2153,16 +2200,11 @@ impl ImageSync {
                 Ok(Some(info)) if !studio_image(&info, &repo) => {
                     // The administrator's own image: launches boot it as it is.
                     return if info["status"] == "active" && hash_matches(&info, &sha512) {
-                        (
-                            Check::pass(
-                                ID,
-                                format!(
-                                    "image {image} the settings name is active with its SHA-512 \
-                                     (not a Studio guest image: Studio leaves it as it is)"
-                                ),
-                            ),
-                            None,
-                        )
+                        let detail = format!(
+                            "image {image} the settings name is active with its SHA-512 \
+                             (not a Studio guest image: Studio leaves it as it is)"
+                        );
+                        (firmware_warning(Check::pass(ID, detail), &info), None)
                     } else {
                         fail(
                             format!(
@@ -2187,14 +2229,18 @@ impl ImageSync {
             .filter(|p| p.cloud == key && p.artifact == art.artifact);
         if let Some(pin) = pinned {
             match api.image(pin.image).await {
-                Ok(Some(info))
+                Ok(Some(mut info))
                     if info["status"] == "active" && hash_matches(&info, &pin.sha512) =>
                 {
+                    // Pinned before Studio set the firmware hints: set now.
+                    if lacks_boot_hints(&info) && api.hint_boot(pin.image).await.is_ok() {
+                        for (key, value) in BOOT_HINTS {
+                            info[key] = json!(value);
+                        }
+                    }
+                    let detail = format!("image {} of {} is active", pin.image, art.artifact);
                     return (
-                        Check::pass(
-                            ID,
-                            format!("image {} of {} is active", pin.image, art.artifact),
-                        ),
+                        firmware_warning(Check::pass(ID, detail), &info),
                         Some((pin.image, pin.sha512)),
                     );
                 }
@@ -2241,6 +2287,23 @@ impl ImageSync {
             "Wait for the sync to finish (vm_image_sync shows its progress), then check again",
         )
     }
+}
+
+/// A passing image check, with a warning where the image does not ask for
+/// UEFI: some clouds' BIOS boot of a guest image ends before the kernel.
+fn firmware_warning(mut check: Check, info: &Value) -> Check {
+    if info["hw_firmware_type"] != "uefi" {
+        check.detail.push_str(
+            "; warning: the image lacks hw_firmware_type=uefi, so the cloud boots it with \
+             BIOS, where some clouds start a guest image that never reaches the kernel",
+        );
+        check.fix = Some(
+            "Set the image's firmware hints: openstack image set --property \
+             hw_firmware_type=uefi --property hw_machine_type=q35 <image>"
+                .into(),
+        );
+    }
+    check
 }
 
 /// `image` (order 100): this release's guest image in Glance, recorded in

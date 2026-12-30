@@ -66,7 +66,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{Artifact, Cloud, CloudSettings, Env, Layer, Progress, Reference, Registry};
-use super::{cloud_key, lock, lower_hex, permanent};
+use super::{BOOT_HINTS, cloud_key, lock, lower_hex, permanent};
 use crate::egress::Protocol;
 use crate::openstack::{Catalog, root_volume, uuid};
 use crate::security_group::{self as group, Rule};
@@ -1091,17 +1091,11 @@ async fn upload(
         add("hw_qemu_guest_agent", json!("yes")),
         add("hw_disk_bus", json!("virtio")),
         add("hw_vif_model", json!("virtio")),
+        add(BOOT_HINTS[0].0, json!(BOOT_HINTS[0].1)),
+        add(BOOT_HINTS[1].0, json!(BOOT_HINTS[1].1)),
         add("os_type", json!("linux")),
     ]);
-    cloud
-        .json(
-            cloud
-                .request(Method::PATCH, &format!("{}/images/{id}", cloud.image))
-                .header(CONTENT_TYPE, "application/openstack-images-v2.1-json-patch")
-                .body(serde_json::to_vec(&ops)?),
-        )
-        .await?
-        .ok_or_else(|| anyhow!("Glance lost the image Cinder uploaded"))?;
+    cloud.patch(id, &ops).await?;
     phase(progress, "verifying Glance's hash");
     let image = cloud
         .image(id)
