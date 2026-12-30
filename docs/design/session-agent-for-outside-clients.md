@@ -231,8 +231,9 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
     again later. Other tool calls do not wait. A command let through that
     has no process of its own after `commandStart` (3 seconds by default)
     never started (a waiting call the stop button cancelled still wakes, and
-    no hook after it comes): the guard checks after it as after one that
-    ended, and the next command runs;
+    no hook after it comes): the guard checks after it then, as after one
+    that ended, even when no other command comes, so the developer's own
+    edits after it are kept, and the next command runs;
   - if the lock cannot be applied, or a workspace folder cannot be read to
     plan it, the command does not run (exit 126);
   - Landlock grants rights per folder, so a new protected file in a folder

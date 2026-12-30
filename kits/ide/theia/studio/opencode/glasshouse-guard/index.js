@@ -1645,6 +1645,22 @@ export default {
       }
       wakeWaiting();
     };
+    /**
+     * A command the guard lets through is running until the hook after it. Past `commandStart` it is looked at again
+     * even when no other command comes: one that never started is checked after then, not when the next command
+     * comes, so the developer's own edits in between are not taken for its changes and put back.
+     */
+    const startRunning = (key, job) => {
+      running.set(key, job);
+      const timer = setTimeout(() => {
+        try {
+          releaseUnstarted();
+        } catch (error) {
+          audit({ kind: "error", command: job.command, reason: `checking after a command that never started failed: ${error?.message ?? error}` });
+        }
+      }, commandStart + 50);
+      timer.unref?.();
+    };
     /** Resolves when no command is running, or rejects with a refusal at the deadline. */
     const untilIdle = (event, deadline) => new Promise((resolve, reject) => {
       const wake = () => {
@@ -1971,7 +1987,7 @@ export default {
           }
           // They share the earliest scripts too: a command's snapshot must never hold another's changed scripts.
           const scripts = [...running.values()][0]?.scripts ?? scriptsSnapshot();
-          running.set(event.id ?? command, { command, entries, scripts, processes: markedProcesses(), since: Date.now() });
+          startRunning(event.id ?? command, { command, entries, scripts, processes: markedProcesses(), since: Date.now() });
           return;
         }
         // Without the lock, one copy serves all the commands that run at the same time, so one command's change
@@ -1988,7 +2004,7 @@ export default {
           audit({ kind: "denied", action: "shell", resources: [command], reason });
           throw new Error(PREFIX + reason);
         }
-        running.set(event.id ?? command, { command, processes: markedProcesses(), since: Date.now() });
+        startRunning(event.id ?? command, { command, processes: markedProcesses(), since: Date.now() });
         return;
       }
       // The scripts of package.json are what `npm test` runs: keep them as they are.

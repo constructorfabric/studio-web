@@ -278,6 +278,20 @@ test('a waiting command cancelled by the stop button, which never starts, does n
     assert.equal(guarded.call('shell', { command: 'npm test' }), 'done', 'the next command runs at once');
 });
 
+test('a command that never starts is checked after on its own, so the developer\'s edits after it are kept', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'restore', commandWait: 5, commandStart: 0.2 });
+    // OpenCode lets the command through (a waiting call cancelled by the stop button still wakes), but it never starts
+    // and no hook after it comes.
+    guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'cancelled', input: { command: 'npm test' } });
+    await new Promise(resolve => setTimeout(resolve, 600));
+    assert.ok(guarded.audit().some(entry => entry.kind === 'released' && entry.command === 'npm test'),
+        'released once commandStart has passed, with no other command coming');
+    // The developer then edits a protected file by hand; the next command does not take it for the cancelled one's.
+    writeFileSync(guarded.at('AGENTS.md'), 'rules the developer wrote\n');
+    assert.equal(guarded.call('shell', { command: 'npm test' }), 'done');
+    assert.equal(guarded.read('AGENTS.md'), 'rules the developer wrote\n');
+});
+
 test('a command still running with a process of its own is not taken as never started', NEEDS_LANDLOCK, async () => {
     const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandWait: 1, commandStart: 0.1 });
     const env = guarded.shellEnv({ PATH: process.env.PATH });
