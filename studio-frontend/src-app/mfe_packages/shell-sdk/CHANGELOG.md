@@ -16,6 +16,13 @@ change raises is the README's "Versions"; how a kit installs the SDK is
 Additions only (a patch while the version is 0.x); `version` is unchanged
 until a release is cut.
 
+- `@constructor-studio/shell-sdk/testing` carries the checks every MFE's
+  `init.test.ts` and `lifecycle.test.tsx` repeated: `frontxInitDouble` (a
+  `@gears-frontx/react` double for `init.ts`), `expectMfeInit` (services
+  registered and initialized before `build()`, the plugins in order with
+  `authShared` last, `mfeApp` exported), `withFakeStudioMfeLifecycle`,
+  `expectLifecycleApp` and `lifecycleContent` (what `renderContent` draws,
+  without rendering). Test helpers only; nothing a bundle loads.
 - `KitContentSlotName` names `organization.workspaces.content`, the anchor
   Organization › Workspaces draws above its list (its shell slot domain
   `…shell.slots.organization_workspaces_content.v1`). A kit contributes to it

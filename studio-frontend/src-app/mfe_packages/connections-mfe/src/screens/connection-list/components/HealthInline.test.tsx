@@ -1,9 +1,11 @@
 import { withOwnQueryCache } from '@frontx-test-utils/withOwnQueryCache';
+import { createTestApp } from '@frontx-test-utils/createTestApp';
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FrontXProvider, i18nRegistry } from '@gears-frontx/react';
+import { FrontXProvider, apiRegistry, i18nRegistry } from '@gears-frontx/react';
 import { CONNECTION_LIST_NAMESPACE } from '../../../i18n';
 import en from '../i18n/en.json';
+import { HealthInline } from './HealthInline';
 
 /**
  * The four outcomes of `cpt-studiofrontend-algo-connection-list-health`, one
@@ -51,18 +53,22 @@ const REFUSAL = {
   description: 'the token was rotated',
 };
 
+/** A light app for the provider: the component reads the spied registry, not `./init`'s services. */
+const app = createTestApp();
+
 async function mount(query: Record<string, unknown>) {
   getServiceMock.mockReturnValue({
     connectionTest: () => ({ fetch: vi.fn() }),
   });
+  // The shared setup restores every spy after each test, and this file's app
+  // registers no services: fake the registry's answer again for each mount.
+  vi.spyOn(apiRegistry, 'getService').mockImplementation(getServiceMock);
   useQueryMock.mockReturnValue({ isPending: false, isError: false, error: null, ...query });
 
-  const { mfeApp } = await import('../../../init');
-  const { HealthInline } = await import('./HealthInline');
   i18nRegistry.register(CONNECTION_LIST_NAMESPACE, 'en' as never, en);
 
   render(
-    <FrontXProvider app={mfeApp}>
+    <FrontXProvider app={app}>
       <HealthInline connectionId="c-1" tenantId="org-1" />
     </FrontXProvider>
   );

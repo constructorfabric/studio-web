@@ -145,7 +145,9 @@ describe('useInboxEntry', () => {
     await waitFor(() => expect(fetchSources).toHaveBeenCalled());
     await waitFor(() => expect(fetchCount).toHaveBeenCalledTimes(1));
     hear('review_request');
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // `hear` delivers inside `act`, so a read it set off is already asked for;
+    // this flushes what React and the promises still hold, without a pause.
+    await act(async () => {});
     expect(fetchCount).toHaveBeenCalledTimes(1);
   });
 

@@ -17,17 +17,22 @@ async function walk(history: NavigationHistory): Promise<string[]> {
   const start = history.location.position;
   const seen: string[] = [];
   // A real window answers `go` with a popstate later; a loaded runner can take
-  // longer than any fixed pause. Wait for the steps instead, within a ceiling.
+  // longer than any fixed pause. The subscriber says when the steps are in, so
+  // nothing polls the clock; a step that never comes is the test's timeout.
+  let waiting: { steps: number; resolve: () => void } | null = null;
   const settle = (steps: number) =>
-    new Promise<void>((resolve) => {
-      const deadline = Date.now() + 2000;
-      const check = () =>
-        seen.length >= steps || Date.now() > deadline ? resolve() : setTimeout(check, 5);
-      check();
-    });
+    seen.length >= steps
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          waiting = { steps, resolve };
+        });
   const unsubscribe = history.subscribe(({ kind, location }) => {
     seen.push(`${kind} ${location.path}${location.search ? `?${location.search}` : ''} @${location.position - start}`);
     if (kind === 'replace') history.push('/c?from=round');
+    if (waiting && seen.length >= waiting.steps) {
+      waiting.resolve();
+      waiting = null;
+    }
   });
   history.push('/a');
   history.replace('/b');

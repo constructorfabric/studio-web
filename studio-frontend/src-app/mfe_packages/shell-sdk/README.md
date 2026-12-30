@@ -23,7 +23,7 @@ the shell's bundle all import it with no build step.
 | `@constructor-studio/shell-sdk/ports` | The shell's ports a kit's shell module (`kits/<slug>/shell`) fills: `ShellPorts`, `KitShell`, the editor's frame channel (`EditorConnection`, `EditorChannel`), the address its frame loads (`EditorUrl`), and `editorCan` |
 | `@constructor-studio/shell-sdk/vite` | `sharedExternals()`: the modules a bundle leaves external |
 | `@constructor-studio/shell-sdk/vitest` | `defineKitMfeProject(rootDir)`: the Vitest project of a kit's MFE |
-| `@constructor-studio/shell-sdk/testing` | `stubResizeObserver`, `createMfeBridgeFixture`, `mfeContextValue`, `stubFrame` |
+| `@constructor-studio/shell-sdk/testing` | `stubResizeObserver`, `createMfeBridgeFixture`, `mfeContextValue`, `stubFrame`, and the init/lifecycle checks every MFE shares: `frontxInitDouble`, `expectMfeInit`, `withFakeStudioMfeLifecycle`, `expectLifecycleApp`, `lifecycleContent` |
 
 The runtime a screen uses (data hooks, page frames, grids, the host's shared
 properties and actions, i18n, the API services) is
