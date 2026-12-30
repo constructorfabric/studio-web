@@ -3,6 +3,12 @@ import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-front
 export interface Settings {
   /** Studio detects it (readiness check) when absent. */
   backend_ip?: string;
+  /**
+   * The backend's network when its address moves (a private IPv4 CIDR, at most
+   * a /16); the session group admits it instead of `backend_ip`. Never derived:
+   * absent keeps the stored value, "" clears it.
+   */
+  backend_cidr?: string;
   workspace_gib: number;
   default_size: string;
   gpu_organizations: string[];

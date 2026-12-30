@@ -38,6 +38,8 @@ import {
   type FormState,
   type SizeRow,
   type StepStatus,
+  backendProblem,
+  cidrProblem,
   cloudStatus,
   cloudSummary,
   detailLine,
@@ -52,6 +54,7 @@ import {
   sizesStatus,
   stale,
   stateOf,
+  suggestedCidr,
   syncProgress,
   updateOf,
   withFlavor,
@@ -92,6 +95,8 @@ export function SettingsScreen() {
   const [confirming, setConfirming] = useState(false);
   const [changingCloud, setChangingCloud] = useState(false);
   const [advanced, setAdvanced] = useState(false);
+  /** The address fields left (or refused on Save): their problems show from then on. */
+  const [touched, setTouched] = useState({ backend_ip: false, backend_cidr: false });
   const [now, setNow] = useState(() => Date.now());
   const [sync, setSync] = useState<ImageSyncView | null>(null);
   /** Bumped to read the guest image sync again (after a check, which may start one). */
@@ -146,6 +151,21 @@ export function SettingsScreen() {
   const flavors = discovery?.flavors ?? [];
   const project = discovery?.project.name || report?.checks.find((c) => c.id === 'cloud' && c.ok)?.detail;
   const summary = cloudSummary(view, project);
+  const backendIssue = backendProblem(form.backend_ip);
+  const cidrIssue = cidrProblem(form.backend_cidr);
+  const cidrText = (issue: NonNullable<typeof cidrIssue>) =>
+    issue.kind === 'host_bits' ? t('invalid_cidr_host_bits', { network: issue.network }) : t(`invalid_cidr_${issue.kind}`);
+  /** A network typed as the backend address goes where it belongs. */
+  const moveToCidr = () => {
+    setForm((f) => ({ ...f, backend_cidr: f.backend_ip.trim(), backend_ip: '' }));
+    setTouched((d) => ({ ...d, backend_cidr: true }));
+    setMessage(t('backend_moved'));
+  };
+  const takeCidr = (cidr: string) => {
+    set('backend_cidr', cidr);
+    setAdvanced(true);
+    setMessage(t('cidr_used', { cidr }));
+  };
   const cloudFolded = summary.connected && !changingCloud && form.driver === (summary.provider === 'KubeVirt' ? 'kubevirt' : 'openstack');
 
   async function connect() {
@@ -205,7 +225,14 @@ export function SettingsScreen() {
     try {
       update = updateOf(form, { credential, confirmVmsOnly });
     } catch (e) {
-      setMessage(t((e as Error).message === 'egress' ? 'invalid_egress' : 'invalid_sizes'));
+      const what = (e as Error).message;
+      if (what.startsWith('backend')) {
+        setAdvanced(true);
+        setTouched({ backend_ip: true, backend_cidr: true });
+        setMessage(what === 'backend_cidr' && cidrIssue ? cidrText(cidrIssue) : t(what === 'backend_network' ? 'backend_is_network' : 'invalid_backend'));
+        return;
+      }
+      setMessage(t(what === 'egress' ? 'invalid_egress' : 'invalid_sizes'));
       return;
     }
     setBusy('save');
@@ -321,7 +348,17 @@ export function SettingsScreen() {
             {sync && <ImageSync view={sync} t={t} />}
             {report && (
               <ul className={styles.checks} aria-label={t('step_readiness')}>
-                {report.checks.map((c) => <CheckRow key={c.id} check={c} t={t} copy={(value) => void copy(value, t('copied'))} />)}
+                {report.checks.map((c) => (
+                  <CheckRow
+                    key={c.id}
+                    check={c}
+                    t={t}
+                    copy={(value) => void copy(value, t('copied'))}
+                    suggestion={c.id === 'backend_path' ? suggestedCidr(c) : null}
+                    current={form.backend_cidr.trim()}
+                    use={takeCidr}
+                  />
+                ))}
               </ul>
             )}
             <div className={styles.actions}>
@@ -466,11 +503,52 @@ export function SettingsScreen() {
               <Field label={t('egress')} hint={t('egress_help')} wide>
                 {(id) => <Textarea id={id} dir="ltr" rows={4} className={styles.mono} value={form.egress_allow} onChange={(e) => set('egress_allow', e.target.value)} />}
               </Field>
-              <Field label={t('backend')}>
-                {(id) => <Input id={id} dir="ltr" value={form.backend_ip} placeholder={t('derived')} onChange={(e) => set('backend_ip', e.target.value)} />}
+              <Field
+                label={t('backend')}
+                error={backendIssue === 'address' && touched.backend_ip ? t('invalid_backend') : undefined}
+                notice={backendIssue === 'network' ? (
+                  <span className={styles.actions} data-backend-network>
+                    {t('backend_is_network')}
+                    <Button type="button" variant="outline" size="sm" onClick={moveToCidr}>{t('backend_move')}</Button>
+                  </span>
+                ) : undefined}
+              >
+                {(id, describedBy) => (
+                  <Input
+                    id={id}
+                    name="backend_ip"
+                    dir="ltr"
+                    inputMode="decimal"
+                    value={form.backend_ip}
+                    placeholder={t('derived')}
+                    aria-invalid={backendIssue !== null && (touched.backend_ip || backendIssue === 'network') ? true : undefined}
+                    aria-describedby={describedBy}
+                    onChange={(e) => set('backend_ip', e.target.value)}
+                    onBlur={() => {
+                      // A network left in the address field moves on its own when its own field is free.
+                      if (backendIssue === 'network' && !form.backend_cidr.trim()) moveToCidr();
+                      else setTouched((d) => ({ ...d, backend_ip: true }));
+                    }}
+                  />
+                )}
               </Field>
               <Field label={t('gateway')} hint={t('gateway_help')}>
                 {(id) => <Input id={id} type="url" dir="ltr" value={form.gateway_url} placeholder={t('derived')} onChange={(e) => set('gateway_url', e.target.value)} />}
+              </Field>
+              <Field label={t('backend_cidr')} hint={t('backend_cidr_help')} error={cidrIssue && touched.backend_cidr ? cidrText(cidrIssue) : undefined} wide>
+                {(id, describedBy) => (
+                  <Input
+                    id={id}
+                    name="backend_cidr"
+                    dir="ltr"
+                    value={form.backend_cidr}
+                    placeholder="192.0.2.0/23"
+                    aria-invalid={cidrIssue && touched.backend_cidr ? true : undefined}
+                    aria-describedby={describedBy}
+                    onChange={(e) => set('backend_cidr', e.target.value)}
+                    onBlur={() => setTouched((d) => ({ ...d, backend_cidr: true }))}
+                  />
+                )}
               </Field>
             </CardContent>
           )}
@@ -524,28 +602,45 @@ function Step({ n, id, title, status, t, children }: {
   );
 }
 
-/** A labelled control; `children` gets the control's id. */
-function Field({ label, hint, wide = false, children }: {
+/**
+ * A labelled control; `children` gets the control's id and the ids of what
+ * describes it: a notice (a hint with an action), what is wrong, the help.
+ */
+function Field({ label, hint, error, notice, wide = false, children }: {
   label: string;
   hint?: string;
+  error?: string;
+  notice?: React.ReactNode;
   wide?: boolean;
-  children: (id: string) => React.ReactNode;
+  children: (id: string, describedBy: string | undefined) => React.ReactNode;
 }) {
   const id = useId();
+  const described = [notice && `${id}-notice`, error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ') || undefined;
   return (
     <div className={wide ? `${styles.field} ${styles.wide}` : styles.field}>
       <label htmlFor={id} className={styles.label}>{label}</label>
-      {children(id)}
-      {hint && <small className={styles.muted}>{hint}</small>}
+      {children(id, described)}
+      {notice && <div id={`${id}-notice`} role="status" className={styles.reason}>{notice}</div>}
+      {error && <small id={`${id}-error`} role="alert" className={styles.invalid}>{error}</small>}
+      {hint && <small id={`${id}-hint`} className={styles.muted}>{hint}</small>}
     </div>
   );
 }
 
 /** A check as one line: its mark, name and first words; the rest and the fix under Details. */
-function CheckRow({ check, t, copy }: { check: ReadinessCheck; t: Text; copy: (value: string) => void }) {
+function CheckRow({ check, t, copy, suggestion = null, current = '', use }: {
+  check: ReadinessCheck;
+  t: Text;
+  copy: (value: string) => void;
+  /** A `backend_cidr` the check suggests, offered in one click unless it is already the form's. */
+  suggestion?: string | null;
+  current?: string;
+  use?: (cidr: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const { line, more } = detailLine(check.detail, check.fix);
   const detailId = useId();
+  const offer = !!suggestion && suggestion !== current && !!use;
   return (
     <li className={styles.check} data-ok={check.ok} data-check={check.id}>
       <StatusDot tone={check.ok ? 'success' : 'danger'} className={styles.checkDot} aria-label={t(check.ok ? 'check_ok' : 'check_failed')} />
@@ -559,10 +654,19 @@ function CheckRow({ check, t, copy }: { check: ReadinessCheck; t: Text; copy: (v
           </div>
         )}
       </div>
-      {more && (
-        <Button type="button" variant="ghost" size="sm" aria-expanded={open} aria-controls={detailId} onClick={() => setOpen((o) => !o)}>
-          {t(open ? 'details_hide' : 'details_show')}
-        </Button>
+      {(offer || more) && (
+        <span className={styles.actions}>
+          {offer && (
+            <Button type="button" variant="outline" size="sm" data-use-cidr={suggestion ?? undefined} onClick={() => { if (suggestion) use?.(suggestion); }}>
+              {t('cidr_use', { cidr: suggestion })}
+            </Button>
+          )}
+          {more && (
+            <Button type="button" variant="ghost" size="sm" aria-expanded={open} aria-controls={detailId} onClick={() => setOpen((o) => !o)}>
+              {t(open ? 'details_hide' : 'details_show')}
+            </Button>
+          )}
+        </span>
       )}
     </li>
   );
