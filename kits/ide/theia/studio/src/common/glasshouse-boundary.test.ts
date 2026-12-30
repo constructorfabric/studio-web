@@ -77,13 +77,14 @@ describe('the built-in protected paths', () => {
 
     it("cover the IDE's workspace settings and the agents' instruction files", () => {
         for (const name of ['.theia/settings.json', 'web/.theia/settings.json', '.vscode/settings.json', 'AGENTS.md', 'sub/CLAUDE.md', '.cf-studio/config/AGENTS.md',
-            'AGENTS.override.md', 'sub/CLAUDE.local.md', '.prompts/project-info.prompttemplate', 'project.theia-workspace', 'web/app.code-workspace']) {
+            'AGENTS.override.md', 'sub/CLAUDE.local.md', '.prompts/project-info.prompttemplate', 'project.theia-workspace', 'web/app.code-workspace',
+            '.npmrc', 'web/.npmrc', '.yarnrc.yml', 'web/.yarnrc', '.pnpmfile.cjs', 'web/.pnpmfile.mjs']) {
             expect([name, matches(name)]).toEqual([name, true]);
         }
     });
 
     it('leave ordinary source files to the agent', () => {
-        for (const name of ['src/main.ts', 'docs/agents.md', 'README.md', 'theia/settings.ts']) {
+        for (const name of ['src/main.ts', 'docs/agents.md', 'README.md', 'theia/settings.ts', 'docs/npmrc.md', 'src/yarn.ts']) {
             expect([name, matches(name)]).toEqual([name, false]);
         }
     });

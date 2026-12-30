@@ -108,6 +108,8 @@ export const BOUNDARY_PROTECTED_PATHS = [
     'Makefile', '*/Makefile', 'build.rs', '*/build.rs',
     'jest.config.*', '*/jest.config.*', 'vitest.config.*', '*/vitest.config.*',
     'eslint.config.*', '*/eslint.config.*', '.eslintrc*', '*/.eslintrc*', '.prettierrc*', '*/.prettierrc*',
+    // What npm, pnpm and yarn read before they run a script: a shell or node options to use, a hook file, a yarn to run.
+    '.npmrc', '*/.npmrc', '.yarnrc*', '*/.yarnrc*', '.pnpmfile.*', '*/.pnpmfile.*',
     '.theia/*', '*/.theia/*', '.vscode/*', '*/.vscode/*',
     'AGENTS.md', '*/AGENTS.md', 'CLAUDE.md', '*/CLAUDE.md', '.cf-studio/*', '*/.cf-studio/*',
     'AGENTS.override.md', '*/AGENTS.override.md', 'CLAUDE.local.md', '*/CLAUDE.local.md', '.prompts/*', '*/.prompts/*',
