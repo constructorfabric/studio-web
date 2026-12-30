@@ -8,6 +8,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use studio_kit_ports::audit::{AuditRecorder, Channel, Outcome as Kept};
+use studio_kit_ports::session::VendorLines;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
@@ -140,6 +141,47 @@ async fn a_cut_answer_is_recorded_with_its_counts_and_never_the_code() {
             "the event carries the answer: {written}"
         );
     }
+}
+
+/// The vendor's code as an index knows it: whole lines of `.rs` files.
+struct VendorIndex;
+
+impl VendorLines for VendorIndex {
+    fn holds(&self, line: &str) -> bool {
+        line.trim() == "fn price_with_tax(net: u64) -> u64 {"
+    }
+    fn covers(&self, path: &str) -> bool {
+        path.ends_with(".rs")
+    }
+}
+
+#[tokio::test]
+async fn a_diff_whose_only_change_is_its_hunk_headers_context_is_cut_not_sent_as_it_was() {
+    // The company's own lines, and in the header a shortened vendor signature
+    // the index does not hold as such: trimming it is the only change.
+    let diff = "diff --git a/src/discount.rs b/src/discount.rs\n--- a/src/discount.rs\n+++ b/src/discount.rs\n@@ -11,3 +11,4 @@ fn price_with_tax(net\n     let base = p * 9 / 10;\n+    let floor = base.max(100);\n     base\n";
+    let all = Arc::new(All::default());
+    let out = checked(
+        &Audit::fixed(all.clone()),
+        &ctx(),
+        ORG,
+        Channel::Mcp,
+        Mode::Enforce,
+        "a_tool",
+        &args(json!({"project_id": PROJECT})),
+        Some(&VendorIndex),
+        json!(diff),
+    )
+    .await
+    .unwrap();
+    let text = out.as_str().unwrap();
+    assert!(!text.contains("price_with_tax"), "{text}");
+    assert!(text.contains("@@ -11,3 +11,4 @@\n"), "{text}");
+    assert!(text.contains("+    let floor = base.max(100);"), "{text}");
+    let detail = &all.0.lock().unwrap()[0].detail;
+    assert_eq!(detail["outcome"], "cut", "{detail}");
+    assert_eq!(detail["rule"], "vendor_index", "{detail}");
+    assert_eq!(detail["code_lines"], 1, "{detail}");
 }
 
 #[tokio::test]

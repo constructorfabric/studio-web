@@ -292,9 +292,6 @@ fn clean_text_held(
     // range: inside them a line is content, even one that reads as a header
     // (a removed `-- a/x.sql` comment is written `--- a/x.sql`).
     let mut left: Option<(usize, usize)> = None;
-    // A hunk header lost its function context: the text changed though
-    // nothing was counted as removed.
-    let mut trimmed = false;
     let mut in_key = false;
     let mut trace_run = 0usize;
     let mut marked = false;
@@ -359,9 +356,13 @@ fn clean_text_held(
                 marked = false;
                 // Git puts the enclosing function's line after a hunk's
                 // range (`@@ -1,3 +1,4 @@ fn price(...)`): source text that
-                // may be the vendor's or hold a secret, so only the range stays.
+                // may be the vendor's or hold a secret, so only the range stays,
+                // and the context counts as a line of code taken out: an answer
+                // whose only change is that is still cut, not sent as it was.
                 let range = hunk_range(line);
-                trimmed |= range.len() < line.len();
+                if range.len() < line.len() {
+                    removed.code_lines += 1;
+                }
                 out.push(range.to_owned());
             } else {
                 removed.code_lines += 1;
@@ -435,7 +436,7 @@ fn clean_text_held(
     if text.ends_with('\n') && !cleaned.is_empty() {
         cleaned.push('\n');
     }
-    if removed.any() || trimmed {
+    if removed.any() {
         (cleaned, removed)
     } else {
         (text.to_owned(), removed)
