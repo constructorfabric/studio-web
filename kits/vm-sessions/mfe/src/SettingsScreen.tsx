@@ -228,7 +228,7 @@ export function SettingsScreen() {
   async function save(confirmVmsOnly = false) {
     let update;
     try {
-      update = updateOf(form, { credential, confirmVmsOnly });
+      update = updateOf(form, { credential, confirmVmsOnly, initial: stateOf(view?.settings ?? null) });
     } catch (e) {
       const what = (e as Error).message;
       if (what.startsWith('backend')) {
@@ -547,7 +547,7 @@ export function SettingsScreen() {
                     name="backend_cidr"
                     dir="ltr"
                     value={form.backend_cidr}
-                    placeholder="192.0.2.0/23"
+                    placeholder="10.0.30.0/23"
                     aria-invalid={cidrIssue && touched.backend_cidr ? true : undefined}
                     aria-describedby={describedBy}
                     onChange={(e) => set('backend_cidr', e.target.value)}

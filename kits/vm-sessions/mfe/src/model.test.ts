@@ -229,14 +229,34 @@ describe('the backend address and network', () => {
     expect(cidrProblem('10.0.31.0/23')).toEqual({ kind: 'host_bits', network: '10.0.30.0/23' });
     expect(cidrProblem('192.0.2.0/23')).toEqual({ kind: 'private' });
     expect(cidrProblem('172.31.255.0/16')).toEqual({ kind: 'host_bits', network: '172.31.0.0/16' });
+    // Prefix spellings the backend reads (digits only, a u8): never refused for their spelling.
+    expect(cidrProblem('10.0.30.0/023')).toBeNull();
+    expect(cidrProblem('10.0.30.0/0023')).toBeNull();
+    expect(cidrProblem('10.0.30.0/255')).toEqual({ kind: 'prefix' });
+    expect(cidrProblem('10.0.30.0/256')).toEqual({ kind: 'form' });
+    expect(cidrProblem('10.0.30.0/+23')).toEqual({ kind: 'form' });
   });
 
-  it('always sends backend_cidr, "" clearing it, and refuses a wrong one', () => {
-    expect(updateOf(stateOf(cloud)).settings.backend_cidr).toBe('');
-    const set = stateOf({ ...cloud, backend_cidr: '10.0.30.0/23' });
-    expect(set.backend_cidr).toBe('10.0.30.0/23');
-    expect(updateOf(set).settings.backend_cidr).toBe('10.0.30.0/23');
-    expect(() => updateOf({ ...set, backend_cidr: '10.0.31.0/23' })).toThrow('backend_cidr');
+  it('sends backend_cidr only when changed in the form, "" clearing it, and refuses a wrong one', () => {
+    const stored = stateOf({ ...cloud, backend_cidr: '10.0.30.0/23' });
+    expect(stored.backend_cidr).toBe('10.0.30.0/23');
+    // Unchanged: absent, so a value set elsewhere since (MCP) stays.
+    expect('backend_cidr' in updateOf({ ...stored, workspace_gib: 30 }, { initial: stored }).settings).toBe(false);
+    expect(updateOf({ ...stored, backend_cidr: '10.0.40.0/24' }, { initial: stored }).settings.backend_cidr).toBe('10.0.40.0/24');
+    expect(updateOf({ ...stored, backend_cidr: '  ' }, { initial: stored }).settings.backend_cidr).toBe('');
+    expect(() => updateOf({ ...stored, backend_cidr: '10.0.31.0/23' }, { initial: stored })).toThrow('backend_cidr');
+    // A stored value in a spelling the backend took never blocks an unrelated save.
+    const spelled = stateOf({ ...cloud, backend_cidr: '10.0.30.0/023' });
+    expect('backend_cidr' in updateOf({ ...spelled, workspace_gib: 30 }, { initial: spelled }).settings).toBe(false);
+    // Nothing loaded: a typed network is new.
+    expect(updateOf({ ...stateOf(cloud), backend_cidr: '10.0.30.0/23' }).settings.backend_cidr).toBe('10.0.30.0/23');
+  });
+
+  it('sends backend_ip only when changed in the form, so the check\'s newer address stays', () => {
+    const stored = stateOf(cloud);
+    expect('backend_ip' in updateOf(stored, { initial: stored }).settings).toBe(false);
+    expect(updateOf({ ...stored, backend_ip: '10.0.0.2' }, { initial: stored }).settings.backend_ip).toBe('10.0.0.2');
+    expect('backend_ip' in updateOf({ ...stored, backend_ip: '' }, { initial: stored }).settings).toBe(false);
   });
 
   it('reads the backend_cidr a readiness check suggests, and nothing from a check without one', () => {
