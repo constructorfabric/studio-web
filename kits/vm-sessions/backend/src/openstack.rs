@@ -276,6 +276,42 @@ impl CloudApi {
         Ok(())
     }
 
+    /// What a session group (`security_group` of Neutron's answer, `None`
+    /// when there is none) says of closed egress: ingress the backend's
+    /// alone, and every egress rule inside the installation's allow-list.
+    /// The one evaluation behind [`Cloud::egress_closed`] and the readiness
+    /// check `closed_egress`. An error when the backend address is unknown.
+    pub(crate) fn group_egress(&self, group: Option<&Value>) -> Result<GroupEgress> {
+        let Some(allow) = &self.settings.egress_allow else {
+            return Ok(GroupEgress::NoList);
+        };
+        let backend_ip = self.settings.backend()?;
+        let Some(group) = group else {
+            return Ok(GroupEgress::NoGroup);
+        };
+        let rules = &group["security_group_rules"];
+        let backend = self.settings.backend_source()?;
+        let wider = rules
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["direction"] == "ingress")
+            .find(|r| {
+                !(r["protocol"] == "tcp"
+                    && r["remote_ip_prefix"] == backend.as_str()
+                    && r["remote_group_id"].is_null()
+                    && r["port_range_min"] == r["port_range_max"])
+            });
+        if let Some(rule) = wider {
+            return Ok(GroupEgress::IngressBeyondBackend(rule.clone()));
+        }
+        Ok(match crate::egress::open_rules(rules, backend_ip, allow) {
+            None => GroupEgress::Unreadable,
+            Some(open) if open.is_empty() => GroupEgress::Closed,
+            Some(open) => GroupEgress::Opens(open.into_iter().cloned().collect()),
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn local(settings: Settings, url: String) -> Self {
         Self {
@@ -285,6 +321,23 @@ impl CloudApi {
             local: Some(url),
         }
     }
+}
+
+/// What a session group says of closed egress ([`CloudApi::group_egress`]).
+#[derive(Debug, PartialEq)]
+pub(crate) enum GroupEgress {
+    /// The settings name no allow-list: egress is not closed.
+    NoList,
+    /// There is no session group yet.
+    NoGroup,
+    /// An ingress rule admits more than the backend (the rule).
+    IngressBeyondBackend(Value),
+    /// The group's rules are not a list.
+    Unreadable,
+    /// These egress rules let out more than the list.
+    Opens(Vec<Value>),
+    /// Ingress the backend's alone, egress inside the list.
+    Closed,
 }
 
 pub(crate) fn uuid(v: &Value) -> Result<Uuid> {
@@ -509,28 +562,13 @@ impl Cloud for CloudApi {
     /// every egress rule inside the installation's allow-list. Without a list
     /// the installation has not closed egress, so the answer is `false`.
     async fn egress_closed(&self) -> Result<bool> {
-        let Some(allow) = &self.settings.egress_allow else {
+        if self.settings.egress_allow.is_none() {
             return Ok(false);
-        };
-        let backend_ip = self.settings.backend()?;
+        }
+        self.settings.backend()?;
         let api = self.auth().await?;
-        let Some(group) = self.read_session_group(&api).await? else {
-            return Ok(false);
-        };
-        let rules = &group["security_group_rules"];
-        let backend = self.settings.backend_source()?;
-        let ingress_backend_only = rules
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|r| r["direction"] == "ingress")
-            .all(|r| {
-                r["protocol"] == "tcp"
-                    && r["remote_ip_prefix"] == backend.as_str()
-                    && r["remote_group_id"].is_null()
-                    && r["port_range_min"] == r["port_range_max"]
-            });
-        Ok(ingress_backend_only && crate::egress::group_closes(rules, backend_ip, allow))
+        let group = self.read_session_group(&api).await?;
+        Ok(self.group_egress(group.as_ref())? == GroupEgress::Closed)
     }
     /// On a settings change: the managed session group follows them now
     /// rather than at the next launch.

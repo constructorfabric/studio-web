@@ -86,7 +86,7 @@ const CHECK_WAIT_MS = 40 * 60_000;
 const SYNC_POLL_MS = 3_000;
 
 /** Checks with a translated name; another check (a later one) shows its id. */
-const knownChecks = new Set(['cloud', 'image', 'security_group', 'backend_path', 'gateway_path', 'settings']);
+const knownChecks = new Set(['cloud', 'image', 'security_group', 'backend_path', 'gateway_path', 'closed_egress', 'settings']);
 
 /**
  * Virtual machines, set up from Studio (ADR-0096 amendment 2026-12-29): four

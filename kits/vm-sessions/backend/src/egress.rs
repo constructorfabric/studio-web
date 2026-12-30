@@ -173,13 +173,25 @@ fn rule_allowed(rule: &Value, backend: Ipv4Addr, allow: &[EgressRule]) -> bool {
 /// "any" egress rules for IPv4 and IPv6: a group that keeps them is open. A
 /// group with no egress rule at all lets nothing out, which is closed.
 pub fn group_closes(rules: &Value, backend: Ipv4Addr, allow: &[EgressRule]) -> bool {
-    let Some(rules) = rules.as_array() else {
-        return false;
-    };
-    rules
-        .iter()
-        .filter(|r| r["direction"] != "ingress")
-        .all(|r| rule_allowed(r, backend, allow))
+    open_rules(rules, backend, allow).is_some_and(|open| open.is_empty())
+}
+
+/// The egress rules of a session security group that let out more than the
+/// list ([`group_closes`] holds when there are none); `None` when the rules
+/// are not a list at all. What the readiness check `closed_egress` names.
+pub fn open_rules<'a>(
+    rules: &'a Value,
+    backend: Ipv4Addr,
+    allow: &[EgressRule],
+) -> Option<Vec<&'a Value>> {
+    Some(
+        rules
+            .as_array()?
+            .iter()
+            .filter(|r| r["direction"] != "ingress")
+            .filter(|r| !rule_allowed(r, backend, allow))
+            .collect(),
+    )
 }
 
 /// What the closed session policy says of itself, as the chart writes it.

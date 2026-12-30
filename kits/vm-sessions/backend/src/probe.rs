@@ -1085,7 +1085,7 @@ pub fn infrastructure_request(
 /// The settings as a check sees them: the gateway URL defaults to the
 /// chart's session API Service for VMs, as for the driver, without being
 /// saved (the chart may move it).
-async fn effective(settings: &Settings) -> Settings {
+pub(crate) async fn effective(settings: &Settings) -> Settings {
     let mut settings = settings.clone();
     if settings.gateway_url.is_none() {
         settings.gateway_url = crate::gateway::default_url().await;

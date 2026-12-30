@@ -25,6 +25,7 @@
   "check_security_group": "مجموعة الأمان التي يديرها Studio",
   "check_backend_path": "الخادم الخلفي ← الجهاز الافتراضي",
   "check_gateway_path": "الجهاز الافتراضي ← Studio",
+  "check_closed_egress": "حركة الخروج المغلقة",
   "check_settings": "كل ما يحتاجه التشغيل",
   "check": "فحص",
   "checking": "جارٍ الفحص…",

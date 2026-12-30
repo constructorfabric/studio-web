@@ -111,6 +111,34 @@ describe('the Virtual machines screen', () => {
     expect(screen.getByRole('button', { name: 'request_copy' })).toBeTruthy();
   });
 
+  it('blocks Both and VMs only on a failing closed egress check, its title localized and its fix under Details', async () => {
+    const open: ReadinessReport = {
+      ...report(true),
+      ok: false,
+      checks: [
+        ...report(true).checks,
+        {
+          id: 'closed_egress',
+          ok: false,
+          detail: 'this edition closes session egress, and egress_allow is not set: the session security group keeps an open egress rule',
+          fix: 'This edition closes session egress: set egress_allow (DNS, the session API at gateway_url, the installation Git and mirrors) in Advanced',
+        },
+      ],
+    };
+    load({ settings: { ...settings(open), runtime: 'pods' }, credential_set: true });
+    render(<SettingsScreen />);
+    await screen.findByText('cloud_summary:OpenStack,studio');
+    expect(stepStatus('vm-readiness')).toBe('status_issues:1');
+    const row = document.querySelector('[data-check="closed_egress"]') as HTMLElement;
+    expect(row.textContent).toContain('check_closed_egress');
+    fireEvent.click(row.querySelector('button[aria-expanded]') as HTMLElement);
+    expect(row.textContent).toContain('set egress_allow');
+    expect(document.querySelector('[data-runtime-reason]')?.textContent).toBe('readiness_failed');
+    expect(isDisabled(option('runtime_both'))).toBe(true);
+    expect(isDisabled(option('runtime_vms'))).toBe(true);
+    expect(option('runtime_both').title).toBe('readiness_failed');
+  });
+
   it('shows a slow probe boot as a warning with its text, and still lets Both and VMs only be chosen', async () => {
     const slow: ReadinessReport = {
       ...report(true),

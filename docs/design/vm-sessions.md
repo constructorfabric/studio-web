@@ -1164,6 +1164,7 @@ is set by hand or by a later check.
 | `backend_path` | (a warning, never blocking, when the probe is still building at the end of its wait) the credential signs in with compute, network, image and volume endpoints and a readable network; the probe server starts; the backend reaches it on 3003; it sees the backend connect from a private address. That detected address is recorded as `backend_ip` (authoritative for the managed group, which follows it at once). An address other than the recorded one is said, with a `backend_cidr` to set (the subnet Neutron shows it in, else its /23), never set by Studio; with `backend_cidr` set, the address must lie in it | quota, a flavor or an image for the probe; a route from the cluster to the subnet on TCP 3003; one fixed private source address (SNAT) for the backend |
 | `gateway_path` | the VM got an HTTP answer from the gateway URL | `backend.sessionApi.vmService`, or a gateway the subnet reaches |
 | `egress_<n>` | the VM reached entry n on its ports | a route to the entry |
+| `closed_egress` (order 600, closed-egress editions only) | the session API listener is on, `egress_allow` is set, `gateway_url` lies inside it, and the session group (reconciled first where Studio manages it) closes egress by the driver's evaluation | the setting to set, an example `egress_allow`, the rule that lets out too much and whether a reconcile removes it (§15.2) |
 
 With them comes the report's `request`, a plain-English request for the
 infrastructure team: the project and network ids, the subnet, the backend's
@@ -1506,7 +1507,40 @@ The checks, in order:
 | 100 | `image`: this release's guest image active in Glance; a missing one starts the sync, and the check warns with its progress while a last good image boots in its place, fails when none can; with `image_mode: pinned`, the chosen image active with its SHA-512 (§9.3) | C | `provider.image`, `provider.sha512` |
 | 200 | `security_group`: the managed group created or reconciled; a named one checked (§13.2) | B | `provider.security_group` |
 | 500 | `backend_path`, then `gateway_path` and `egress_<n>`: the probe server (§13.2), with the report's `request` | B | `backend_ip` |
+| 600 | `closed_egress`, only where the edition guarantees `session-egress-closed` (Glasshouse): what the session service asks before every VM launch (below) | — | |
 | 1000 | `settings`: every value a launch needs is resolved (`launchable()`) | A | |
+
+**`closed_egress`** (found on a real install: the screen read *Ready* and
+the first VM session was refused with "this installation guarantees closed
+session egress and the session runtime does not confine it"). Where the
+edition guarantees closed session egress, the session service refuses a
+launch unless the session API listener is on (`session_api_bind`) and the
+driver answers `egress_closed` (§13.2). The check asks the same and blocks
+`both` and `vms` on what fails, each with its fix under Details (the
+listener beside the first of the others, which are taken in order):
+
+- the session API listener is off: the kit reads `STUDIO_SESSION_API_BIND`,
+  the variable the core's `session_api_bind` comes from (the chart sets it
+  with `backend.sessionApi.vmService` or the closed session policy);
+- `egress_allow` is not set: *this edition closes session egress: set
+  egress_allow (DNS, the session API at gateway_url, the installation Git
+  and mirrors) in Advanced*, with an example list built from what is known:
+  the session subnet's `dns_nameservers` as UDP 53, `gateway_url`'s address
+  and port as TCP, placeholders for the rest;
+- `gateway_url` is unset, names a host name, or lies outside the egress
+  (neither `backend_ip` nor a TCP entry of `egress_allow` with its port,
+  §13.6): the fix names the TCP entry to add;
+- the session group, after Studio has reconciled it where it manages it,
+  does not close egress by the driver's own evaluation
+  (`CloudApi::group_egress`, behind `egress_closed` too): the detail names
+  each rule that lets out more than the list (Neutron's default open egress
+  rule is the usual one), and the fix says whether a reconcile would help
+  (Studio's group, reconciled just now: no; reconcile refused: once the
+  credential may manage rules; a group the settings name: Studio never
+  changes it).
+
+Elsewhere the check is not shown. On KubeVirt the readiness run has no such
+check yet; the driver's NetworkPolicy evaluation still guards each launch.
 
 A check that fails leaves the settings as it found them, so a run that
 stops partway saves only what the passed checks produced. The probe boots a

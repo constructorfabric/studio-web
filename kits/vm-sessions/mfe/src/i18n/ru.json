@@ -25,6 +25,7 @@
   "check_security_group": "Группа безопасности Studio",
   "check_backend_path": "Бэкенд → ВМ",
   "check_gateway_path": "ВМ → Studio",
+  "check_closed_egress": "Закрытый исходящий трафик",
   "check_settings": "Всё, что нужно для запуска",
   "check": "Проверить",
   "checking": "Проверка…",

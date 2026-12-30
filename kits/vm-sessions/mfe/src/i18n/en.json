@@ -25,6 +25,7 @@
   "check_security_group": "Studio-managed security group",
   "check_backend_path": "Backend → VM",
   "check_gateway_path": "VM → Studio",
+  "check_closed_egress": "Closed egress",
   "check_settings": "Everything a launch needs",
   "check": "Check",
   "checking": "Checking…",

@@ -263,7 +263,12 @@ machines**, or through MCP:
    as Nova's error), this release's guest image in Glance (synced when missing), the
    Studio-managed security group, and the network paths a short-lived probe
    VM tests (backend → VM on 3003, VM → Studio's gateway, each egress
-   entry), then whether every value a launch needs is set. The probe boots
+   entry), then, on this edition, **closed egress** (`closed_egress`: the
+   session API listener is on, `egress_allow` is set, `gateway_url` lies
+   inside it, and the session security group lets out nothing more; it
+   names the rule that does, typically Neutron's default open egress rule,
+   and gives an example `egress_allow` from the subnet's DNS servers and
+   `gateway_url`), then whether every value a launch needs is set. The probe boots
    from the smallest Ubuntu, Debian or other cloud-init image the project
    has, and from the Studio guest image only when there is none. It waits
    five minutes plus a minute per 2 GiB of the image it boots (at most 30),
