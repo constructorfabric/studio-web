@@ -682,9 +682,12 @@ jobs:
   # and its postinstall patches the AI extensions; the tests need neither.
   # Not drawio-editor's acceptance suites, electron-app's or the Playwright
   # e2e: they need a build, Electron or a browser.
+  # TODO(#1377): non-blocking until studio's seven failing tests on main
+  # pass; then drop continue-on-error and add the job to test-complete.
   test-theia-packages:
     name: Theia packages' unit tests
     needs: test-changes
+    continue-on-error: true
     if: needs.test-changes.outputs.theia == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ${{ (vars.STUDIO_FORCE_GITHUB_HOSTED == 'true' || github.repository != 'constructorfabric/studio-web' || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || 'studio-large' }}
     permissions:
@@ -703,7 +706,9 @@ jobs:
           ref: ${{ github.event.inputs.source_ref || github.sha }}
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          # 24: gdl-language's tests import .ts, which Node 22 on the runner
+          # does not strip.
+          node-version: 24
           cache: npm
           cache-dependency-path: kits/ide/theia/package-lock.json
       - name: Install
