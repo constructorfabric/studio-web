@@ -71,7 +71,7 @@ if ! mountpoint -q /workspace; then
   resize2fs "$disk"
   chown 1000:1000 /workspace
 fi
-read -r image < /opt/studio/image-id
+read -r image < /opt/studio/image-ref
 # The build loads the session image into Docker (bake.sh): a first-boot
 # `docker load` of the archive took longer than a session start waits on a
 # real cloud. A disk that still carries the archive loads it; one with
