@@ -70,8 +70,7 @@ mod test_env; // one lock for the process environment, shared by every test that
 #[cfg(all(test, feature = "graph"))]
 mod test_graph; // the graph-storage gear in process, over its in-memory store
 #[cfg(any(test, feature = "assembly-tests"))]
-#[cfg_attr(not(test), allow(dead_code))]
-mod test_pg; // one PostgreSQL for the whole test process, shared by the suites that keep tables
+use studio_test_support::pg as test_pg; // one PostgreSQL for the whole test process, shared by the suites that keep tables
 #[cfg(any(test, feature = "assembly-tests"))]
 #[cfg_attr(not(test), allow(dead_code))]
 mod test_sql; // a test pool that counts the statements a read runs and the rows they return

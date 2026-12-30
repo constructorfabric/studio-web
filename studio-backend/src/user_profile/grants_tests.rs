@@ -271,7 +271,15 @@ impl AccountManagementClient for Documents {
 }
 
 async fn service() -> (IdentityService, Arc<PgStore>, Arc<Documents>) {
-    let dsn = crate::test_pg::fresh_database("studio_user").await;
+    let dsn = crate::test_pg::migrated_database("studio_user_grants", |dsn| async move {
+        let db = connect_db(&dsn, ConnectOpts::default())
+            .await
+            .expect("connect");
+        run_migrations_for_testing(&db, Migrator::migrations())
+            .await
+            .expect("run migrations");
+    })
+    .await;
     let db = connect_db(
         &dsn,
         ConnectOpts {
@@ -282,9 +290,6 @@ async fn service() -> (IdentityService, Arc<PgStore>, Arc<Documents>) {
     )
     .await
     .expect("connect");
-    run_migrations_for_testing(&db, Migrator::migrations())
-        .await
-        .expect("run migrations");
     let store = Arc::new(PgStore::new(Arc::new(DBProvider::<anyhow::Error>::new(db))));
     let am = Arc::new(Documents::default());
     let service = IdentityService::new(store.clone(), am.clone());

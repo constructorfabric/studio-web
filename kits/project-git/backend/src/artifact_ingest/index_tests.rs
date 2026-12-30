@@ -33,14 +33,15 @@ static MIGRATED: OnceCell<String> = OnceCell::const_new();
 async fn dsn() -> &'static str {
     MIGRATED
         .get_or_init(|| async {
-            let dsn = crate::test_pg::fresh_database("artifact_index").await;
-            let conn = connect_db(&dsn, ConnectOpts::default())
-                .await
-                .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
-            run_migrations_for_testing(&conn, Migrator::migrations())
-                .await
-                .expect("run migrations");
-            dsn
+            crate::test_pg::migrated_database("artifact_index", |dsn| async move {
+                let conn = connect_db(&dsn, ConnectOpts::default())
+                    .await
+                    .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
+                run_migrations_for_testing(&conn, Migrator::migrations())
+                    .await
+                    .expect("run migrations");
+            })
+            .await
         })
         .await
 }
@@ -196,18 +197,79 @@ fn ids(nodes: &[GtsNode]) -> Vec<&str> {
     nodes.iter().map(|n| n.instance_id.as_str()).collect()
 }
 
-#[tokio::test]
-async fn every_page_matches_the_graph() {
+/// Every pair of values of `dims` (one value per dimension, `dims[i]` values
+/// in dimension `i`) in at least one of the rows answered: a pairwise
+/// covering, picked greedily from the full product, deterministic.
+fn pairwise<const N: usize>(dims: [usize; N]) -> Vec<[usize; N]> {
+    let mut all: Vec<[usize; N]> = vec![[0; N]];
+    for (d, &n) in dims.iter().enumerate() {
+        all = all
+            .into_iter()
+            .flat_map(|row| {
+                (0..n).map(move |v| {
+                    let mut row = row;
+                    row[d] = v;
+                    row
+                })
+            })
+            .collect();
+    }
+    let pairs = |row: &[usize; N]| {
+        let mut out = Vec::new();
+        for i in 0..N {
+            for j in i + 1..N {
+                out.push((i, row[i], j, row[j]));
+            }
+        }
+        out
+    };
+    let mut uncovered: BTreeSet<(usize, usize, usize, usize)> =
+        all.iter().flat_map(pairs).collect();
+    let mut rows = Vec::new();
+    while !uncovered.is_empty() {
+        let best = all
+            .iter()
+            .max_by_key(|row| pairs(row).iter().filter(|p| uncovered.contains(*p)).count())
+            .copied()
+            .expect("a row");
+        for p in pairs(&best) {
+            uncovered.remove(&p);
+        }
+        rows.push(best);
+    }
+    rows
+}
+
+#[test]
+fn the_pairwise_rows_cover_every_pair() {
+    let dims = [4, 2, 6, 2, 6];
+    let rows = pairwise(dims);
+    for i in 0..dims.len() {
+        for j in i + 1..dims.len() {
+            for a in 0..dims[i] {
+                for b in 0..dims[j] {
+                    assert!(
+                        rows.iter().any(|r| r[i] == a && r[j] == b),
+                        "dimensions {i}={a} and {j}={b} never meet"
+                    );
+                }
+            }
+        }
+    }
+    // The point of it: far fewer than the 576 rows of the full product.
+    assert!(rows.len() < 60, "{} rows", rows.len());
+}
+
+/// Every page of `type_filter` the index serves is the page the graph's own
+/// projection gives: same rows, order, total and start.
+///
+/// Over every pair of scope, repository, needle, order and start (and so
+/// every triple with the type filter, one test per type filter): the full
+/// product was 2 880 queries in one test, the slowest of the kits' run.
+async fn every_page_matches_the_graph(type_filter: Option<&'static str>) {
     let ctx = ctx();
     let (graph, store) = filled(&ctx).await;
 
-    let types = [
-        None,
-        Some("issue"),
-        Some("file"),
-        Some(gts::REPO_TYPE),
-        Some("commit"),
-    ];
     let scopes = [WS, PROJECT, OTHER, "nobody"];
     let repos = [None, Some("acme/web")];
     let needles = [
@@ -218,46 +280,67 @@ async fn every_page_matches_the_graph() {
         Some("1"),
         Some("spec-2"),
     ];
-    let mut checked = 0;
-    for type_filter in types {
-        let projection = graph.list(&ctx, type_filter).await.expect("graph list");
-        for scope in scopes {
-            for repo in repos {
-                for needle in needles {
-                    for by_updated in [false, true] {
-                        for start in [
-                            PageStart::Offset(0),
-                            PageStart::Offset(7),
-                            PageStart::Offset(1000),
-                            PageStart::After("a-012"),
-                            PageStart::After("A013"),
-                            PageStart::After("not-there"),
-                        ] {
-                            let q = NodePageQuery {
-                                type_filter,
-                                scope: Some(scope),
-                                repo,
-                                subject: None,
-                                needle,
-                                by_updated,
-                                start,
-                                limit: 5,
-                            };
-                            let want = page_of_nodes(&projection, &q);
-                            let got = store.page(&ctx, &q).await.expect("index page");
-                            assert_eq!(
-                                (ids(&got.nodes), got.total, got.start),
-                                (ids(&want.nodes), want.total, want.start),
-                                "{q:?}"
-                            );
-                            checked += 1;
-                        }
-                    }
-                }
-            }
-        }
+    let orders = [false, true];
+    let starts = [
+        PageStart::Offset(0),
+        PageStart::Offset(7),
+        PageStart::Offset(1000),
+        PageStart::After("a-012"),
+        PageStart::After("A013"),
+        PageStart::After("not-there"),
+    ];
+    let projection = graph.list(&ctx, type_filter).await.expect("graph list");
+    let rows = pairwise([
+        scopes.len(),
+        repos.len(),
+        needles.len(),
+        orders.len(),
+        starts.len(),
+    ]);
+    for [scope, repo, needle, by_updated, start] in rows {
+        let q = NodePageQuery {
+            type_filter,
+            scope: Some(scopes[scope]),
+            repo: repos[repo],
+            subject: None,
+            needle: needles[needle],
+            by_updated: orders[by_updated],
+            start: starts[start],
+            limit: 5,
+        };
+        let want = page_of_nodes(&projection, &q);
+        let got = store.page(&ctx, &q).await.expect("index page");
+        assert_eq!(
+            (ids(&got.nodes), got.total, got.start),
+            (ids(&want.nodes), want.total, want.start),
+            "{q:?}"
+        );
     }
-    assert_eq!(checked, 5 * 4 * 2 * 6 * 2 * 6);
+}
+
+#[tokio::test]
+async fn every_page_of_every_type_matches_the_graph() {
+    every_page_matches_the_graph(None).await;
+}
+
+#[tokio::test]
+async fn every_page_of_issues_matches_the_graph() {
+    every_page_matches_the_graph(Some("issue")).await;
+}
+
+#[tokio::test]
+async fn every_page_of_files_matches_the_graph() {
+    every_page_matches_the_graph(Some("file")).await;
+}
+
+#[tokio::test]
+async fn every_page_of_repositories_matches_the_graph() {
+    every_page_matches_the_graph(Some(gts::REPO_TYPE)).await;
+}
+
+#[tokio::test]
+async fn every_page_of_commits_matches_the_graph() {
+    every_page_matches_the_graph(Some("commit")).await;
 }
 
 #[tokio::test]

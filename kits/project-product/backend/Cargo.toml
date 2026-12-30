@@ -32,9 +32,9 @@ doctest = false
 
 [features]
 # The description, assembly and gear-match stores' tests against a throwaway
-# PostgreSQL (`src/test_pg.rs`), turned on for the crate's own tests by its
+# PostgreSQL (`crate::test_pg`), turned on for the crate's own tests by its
 # dev-dependencies.
-test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "dep:tokio-postgres"]
+test-support = []
 
 [dependencies]
 studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
@@ -82,17 +82,13 @@ toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
 types-registry-sdk = { package = "cf-gears-types-registry-sdk", version = "=0.7.0" }
 
-# `test-support` only: one PostgreSQL per test process (`src/test_pg.rs`).
-testcontainers = { version = "0.23", optional = true }
-testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
-libc = { version = "0.2", optional = true }
-tokio-postgres = { version = "0.7", optional = true }
-
 [dev-dependencies]
 # The crate's own tests take its `test-support`: a member of the workspace
 # tests itself (`cargo test -p project-product-kit`, or with the rest,
 # `--workspace`).
 project-product-kit = { path = ".", features = ["test-support"] }
+# The throwaway PostgreSQL (`crate::test_pg`): the workspace's test harness.
+studio-test-support = { path = "../../../studio-backend/crates/studio-test-support" }
 # The ports' test constructors its tests use: a task context with no queue
 # behind it (`tasks::TaskContext::for_tests`) and the MCP tools' requests
 # (`mcp::request_of`), so `cargo test -p project-product-kit` builds alone,

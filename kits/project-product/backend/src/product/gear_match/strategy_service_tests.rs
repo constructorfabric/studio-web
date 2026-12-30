@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::extract::Path;
@@ -55,14 +56,15 @@ static DSN: OnceCell<String> = OnceCell::const_new();
 async fn store() -> Arc<MatchStore> {
     let dsn = DSN
         .get_or_init(|| async {
-            let dsn = crate::test_pg::fresh_database("product_gear_match_strategy").await;
-            let conn = connect_db(&dsn, ConnectOpts::default())
-                .await
-                .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
-            run_migrations_for_testing(&conn, Migrator::migrations())
-                .await
-                .expect("run migrations");
-            dsn
+            crate::test_pg::migrated_database("product_gear_match_strategy", |dsn| async move {
+                let conn = connect_db(&dsn, ConnectOpts::default())
+                    .await
+                    .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
+                run_migrations_for_testing(&conn, Migrator::migrations())
+                    .await
+                    .expect("run migrations");
+            })
+            .await
         })
         .await;
     let conn = connect_db(dsn, ConnectOpts::default())
@@ -349,7 +351,8 @@ async fn an_organization_kit_s_service_strategy_runs_a_match_and_proposes_gears(
     let row = queued(org, project, "acme_matcher");
     let id = row.id;
     store.insert(row.clone()).await.unwrap();
-    let task = GearMatchTask::new(Arc::clone(&connected));
+    let task = GearMatchTask::new(Arc::clone(&connected))
+        .with_poll(Duration::from_millis(1), Duration::from_millis(1));
     let outcome = task
         .run(&TaskContext::for_tests(
             json!(Payload {

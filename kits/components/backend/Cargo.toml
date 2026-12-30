@@ -64,3 +64,8 @@ toolkit = { package = "cf-gears-toolkit", version = "=0.16.0" }
 toolkit-canonical-errors = { package = "cf-gears-toolkit-canonical-errors", version = "=0.11.0", features = ["axum", "utoipa"] }
 toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
+
+[dev-dependencies]
+# The checks of the helpers this crate copies from the core (`plural`,
+# `Idempotency-Key`): the workspace's test harness.
+studio-test-support = { path = "../../../studio-backend/crates/studio-test-support" }

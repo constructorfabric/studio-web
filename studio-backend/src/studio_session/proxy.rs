@@ -529,7 +529,11 @@ mod tests {
             .unwrap();
     }
 
-    #[tokio::test]
+    // The idle tests run on tokio's paused clock (the splice's clock is
+    // tokio's): time moves only when every task waits, so a timer slip on a
+    // saturated runner cannot close a pair that is talking, and the waits
+    // take no real time.
+    #[tokio::test(start_paused = true)]
     async fn a_pair_quiet_for_too_long_is_closed() {
         let (mut browser, a) = duplex(1024);
         let (b, mut session) = duplex(1024);
@@ -541,7 +545,7 @@ mod tests {
         assert_eq!(session.read(&mut buf).await.unwrap(), 0);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn traffic_keeps_a_pair_open_past_the_idle_limit() {
         let (mut browser, a) = duplex(1024);
         let (b, mut session) = duplex(1024);
@@ -559,7 +563,7 @@ mod tests {
         pair.abort();
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn no_limit_never_times_out() {
         let (_browser, a) = duplex(1024);
         let (b, _session) = duplex(1024);

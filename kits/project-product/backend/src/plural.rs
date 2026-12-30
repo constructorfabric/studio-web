@@ -12,10 +12,9 @@ pub fn plural<N: Copy + Display + PartialEq + From<u8>>(n: N, one: &str, many: &
 mod tests {
     use super::plural;
 
+    /// The core's rule, checked by the workspace's shared helper.
     #[test]
     fn one_takes_the_singular_and_every_other_count_the_plural() {
-        assert_eq!(plural(1usize, "file", "files"), "1 file");
-        assert_eq!(plural(0u32, "file", "files"), "0 files");
-        assert_eq!(plural(21u64, "entry", "entries"), "21 entries");
+        studio_test_support::assert_plural_rule!(plural);
     }
 }

@@ -3,6 +3,7 @@
 //! says how it ended; a cancel through the match stops the matcher's run.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -25,14 +26,15 @@ static DSN: OnceCell<String> = OnceCell::const_new();
 async fn store() -> Arc<MatchStore> {
     let dsn = DSN
         .get_or_init(|| async {
-            let dsn = crate::test_pg::fresh_database("product_gear_match").await;
-            let conn = connect_db(&dsn, ConnectOpts::default())
-                .await
-                .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
-            run_migrations_for_testing(&conn, Migrator::migrations())
-                .await
-                .expect("run migrations");
-            dsn
+            crate::test_pg::migrated_database("product_gear_match", |dsn| async move {
+                let conn = connect_db(&dsn, ConnectOpts::default())
+                    .await
+                    .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
+                run_migrations_for_testing(&conn, Migrator::migrations())
+                    .await
+                    .expect("run migrations");
+            })
+            .await
         })
         .await;
     let conn = connect_db(dsn, ConnectOpts::default())
@@ -150,6 +152,8 @@ async fn queued(store: &MatchStore) -> (Uuid, Uuid, Uuid) {
     (org, project, id)
 }
 
+/// The task over `fake`, polling it every millisecond rather than at the
+/// production pace (2 s, doubling to 10 s).
 fn task(store: Arc<MatchStore>, fake: Arc<Fake>) -> GearMatchTask {
     GearMatchTask::new(Arc::new(GearMatches::new(
         MatcherConfig::default(),
@@ -157,6 +161,7 @@ fn task(store: Arc<MatchStore>, fake: Arc<Fake>) -> GearMatchTask {
         Some(store),
         Arc::new(toolkit::client_hub::ClientHub::new()),
     )))
+    .with_poll(Duration::from_millis(1), Duration::from_millis(1))
 }
 
 #[tokio::test]
