@@ -387,13 +387,53 @@ Points that catch an installation out:
 ## When a new release comes
 
 With the image left to Studio, the backend syncs the new release's image by
-itself and records the pin (`provider.image`, `provider.sha512`) in the
-settings when the sync ends, whether or not a check ran. A backend restart
+itself and records the pin (`provider.image`, `provider.sha512`, and
+`last_good_image` with its release) in the settings when the sync ends,
+whether or not a check ran. A backend restart
 (each deploy) finds that image again: it boots it at once, and the sync
 takes the image already active in Glance with the build's SHA-512 instead
 of downloading it again. An upload a restart cut short is deleted before
 the next one starts. `vm_image_sync` shows the sync from the moment the
-backend starts. By hand:
+backend starts.
+
+### Nightly promotions
+
+An installation redeployed from `main` every night gets a new release, and
+so a new guest image, each time. Sessions do not wait for it: until the new
+image is synced (several GB), or when that commit's image was never built
+or its sync failed, launches boot the last good image, the last one Studio
+synced and verified. The readiness check `image` says so as a warning,
+which blocks neither `both` nor `vms`:
+
+- `syncing sha-<new> (…) into Glance, …; launches use sha-<previous>'s image (<id>)`;
+- `sha-<new>'s guest image is not published; launches use sha-<previous>'s image (<id>)`:
+  run the delivery workflow's `session_vm_images` for that commit, or
+  choose an image (below);
+- `the last sync of sha-<new> failed (…); …; launches use …`: the sync's
+  error is in `vm_image_sync`.
+
+It fails only when no image can boot at all (a new cloud whose first sync
+has not finished). Pruning never deletes the last good image or a chosen
+one.
+
+### Choosing an image
+
+On the Virtual machines screen, **Guest image** lists this repository's
+guest images in the project's Glance (release, date, size, format, status;
+the one in use, the chosen one, this version's and the last good one
+marked) and your own image if the settings name one. *Follow this Studio
+version* is the default. *Use a chosen image* and **Use** on a row pin that
+image: every new session boots it whatever the release, until you follow
+the release again. Studio checks it first: active, with a SHA-512, and for
+a Studio image the SHA-512 its build records, where the registry still has
+it. The release's image keeps syncing in the background; the check `image`
+says which image is chosen and when this version's is available. Running
+sessions keep the image they started on. An agent does the same with
+`vm_images` and `vm_image_choose` (`mode: pinned`, `image_id`), or REST
+`GET /studio-kits/v1/session-images` and
+`PUT /studio-kits/v1/session-images/choice`.
+
+### By hand
 
 Build (step 2) with the release's `source_ref`, publish (step 3), put the new
 `image` and `sha512` into the settings (step 4), then prune with `--prune`

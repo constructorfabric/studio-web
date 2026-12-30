@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { ReadinessReport, Settings } from './SettingsApi';
+import type { GuestImage, GuestImagesView, ReadinessReport, Settings } from './SettingsApi';
 import {
   backendProblem,
+  canUse,
+  imageDate,
+  imageNotice,
   cidrProblem,
   cloudSummary,
   detailLine,
@@ -266,5 +269,38 @@ describe('the backend address and network', () => {
     expect(suggestedCidr({ detail: `the address changed from 10.0.30.4: … ${fix}` })).toBe('10.0.30.0/23');
     expect(suggestedCidr({ detail: 'x', fix: 'Set backend_cidr to the network the backend\'s traffic leaves from (it holds 10.0.30.4; at most a /16)' })).toBeNull();
     expect(suggestedCidr({ detail: 'reached from 10.0.0.1' })).toBeNull();
+  });
+});
+
+describe('the guest image choice', () => {
+  const image = (id: string, extra: Partial<GuestImage> = {}): GuestImage => ({
+    id, name: id, release: `sha-${id}`, status: 'active', firmware_hints: true, studio: true,
+    this_release: false, chosen: false, last_good: false, booted: false, ...extra,
+  });
+  const view = (extra: Partial<GuestImagesView>): GuestImagesView => ({ image_mode: 'follow_release', release: 'sha-new', items: [], total: 0, ...extra });
+
+  it('warns while an earlier release image boots in place of this version\'s', () => {
+    const fallback = view({ effective_image: 'old', items: [image('new', { this_release: true, status: 'saving' }), image('old', { booted: true })] });
+    expect(imageNotice(fallback)).toEqual({ key: 'image_fallback', tone: 'warning', values: { release: 'sha-new', previous: 'sha-old' } });
+    // This version's image boots, or the administrator's own: nothing to say.
+    expect(imageNotice(view({ effective_image: 'new', items: [image('new', { this_release: true, booted: true })] }))).toBeNull();
+    expect(imageNotice(view({ effective_image: 'own', items: [image('own', { studio: false, release: undefined, booted: true })] }))).toBeNull();
+    expect(imageNotice(view({}))?.key).toBe('image_none');
+  });
+
+  it('names the chosen image and this version\'s when it is there to take', () => {
+    const chosen = image('old', { chosen: true, booted: true });
+    expect(imageNotice(view({ image_mode: 'pinned', pinned_image: 'old', items: [chosen] }))).toEqual({ key: 'image_pinned', tone: 'muted', values: { image: 'sha-old' } });
+    expect(imageNotice(view({ image_mode: 'pinned', pinned_image: 'old', items: [image('new', { this_release: true }), chosen] }))?.values)
+      .toEqual({ image: 'sha-old', release: 'sha-new' });
+  });
+
+  it('offers Use for an active image that is not already the one pinned, and dates it without the clock', () => {
+    const pinned = view({ image_mode: 'pinned' });
+    expect(canUse(pinned, image('a', { chosen: true }))).toBe(false);
+    expect(canUse(view({}), image('a', { chosen: true }))).toBe(true);
+    expect(canUse(pinned, image('b', { status: 'queued' }))).toBe(false);
+    expect(imageDate(image('a', { created_at: '2026-12-29T03:00:00Z' }))).toBe('2026-12-29');
+    expect(imageDate(image('a'))).toBe('');
   });
 });

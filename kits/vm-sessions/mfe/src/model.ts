@@ -1,4 +1,4 @@
-import type { CloudFlavor, ImageSyncStatus, ReadinessReport, SessionRuntime, Settings, SizeSettings, Update, View } from './SettingsApi';
+import type { CloudFlavor, GuestImage, GuestImagesView, ImageSyncStatus, ReadinessReport, SessionRuntime, Settings, SizeSettings, Update, View } from './SettingsApi';
 
 export type Driver = 'openstack' | 'kubevirt';
 
@@ -362,4 +362,51 @@ export function syncProgress(sync: ImageSyncStatus): { percent: number | null; d
     done: formatBytes(sync.bytes_done),
     total: total ? formatBytes(total) : null,
   };
+}
+
+// ---------------------------------------------------------------- the guest image choice
+
+/** An image's release for a person: its release, else its name, else its id. */
+export function imageLabel(image: GuestImage | undefined, id?: string): string {
+  return image?.release ?? (image?.name || image?.id || id || '');
+}
+
+/** The day Glance created an image (`2026-12-29`), without reading the clock. */
+export function imageDate(image: GuestImage): string {
+  return image.created_at?.slice(0, 10) ?? '';
+}
+
+/** Whether the "Use" action is offered for an image: active, and not the one already chosen and booted. */
+export function canUse(view: GuestImagesView, image: GuestImage): boolean {
+  return image.status === 'active' && !(view.image_mode === 'pinned' && image.chosen);
+}
+
+export interface ImageNotice {
+  key: 'image_fallback' | 'image_none' | 'image_pinned' | 'image_pinned_newer';
+  tone: 'warning' | 'muted' | 'danger';
+  values: Record<string, string>;
+}
+
+/**
+ * What the Image section says above its table: following the release while
+ * an older image boots (this version's is still syncing, unpublished or
+ * failed), nothing to boot at all, or which image is chosen and whether this
+ * version's own image is there to take.
+ */
+export function imageNotice(view: GuestImagesView): ImageNotice | null {
+  const booted = view.items.find((i) => i.booted) ?? view.items.find((i) => i.id === view.effective_image);
+  const current = view.release ?? '';
+  if (view.image_mode === 'pinned') {
+    const chosen = view.items.find((i) => i.chosen);
+    const label = imageLabel(chosen, view.pinned_image);
+    const newer = view.items.find((i) => i.this_release && i.status === 'active' && !i.chosen);
+    return newer
+      ? { key: 'image_pinned_newer', tone: 'muted', values: { image: label, release: imageLabel(newer) } }
+      : { key: 'image_pinned', tone: 'muted', values: { image: label } };
+  }
+  if (!view.effective_image) return { key: 'image_none', tone: 'danger', values: { release: current } };
+  if (booted && booted.studio && !booted.this_release) {
+    return { key: 'image_fallback', tone: 'warning', values: { release: current, previous: imageLabel(booted, view.effective_image) } };
+  }
+  return null;
 }

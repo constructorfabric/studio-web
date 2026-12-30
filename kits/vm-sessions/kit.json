@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:monitor",
   "name": "Virtual machines",
-  "description": "IDE sessions that run in a virtual machine, on OpenStack or KubeVirt, instead of a container: Docker inside the session, stronger isolation for untrusted code, more resources, and GPUs where the platform has them. Agents open, inspect and stop a project's session and see the sizes it may use; a platform administrator connects the cloud, checks readiness and picks sizes and where sessions run on the platform's Virtual machines screen (or vm_connect, vm_check). Needs an OpenStack project or a cluster with KubeVirt.",
+  "description": "IDE sessions that run in a virtual machine, on OpenStack or KubeVirt, instead of a container: Docker inside the session, stronger isolation for untrusted code, more resources, and GPUs where the platform has them. Agents open, inspect and stop a project's session and see the sizes it may use; a platform administrator connects the cloud, checks readiness, picks sizes, the guest image and where sessions run on the platform's Virtual machines screen (or vm_connect, vm_check, vm_image_choose). Needs an OpenStack project or a cluster with KubeVirt.",
   "category": "platform",
   "publisher": "Constructor Fabric",
   "levels": [
@@ -15,14 +15,16 @@
       "GET /studio-kits/v1/session-settings",
       "GET /studio-kits/v1/session-settings/discovery",
       "GET /studio-kits/v1/session-settings/readiness",
-      "GET /studio-kits/v1/session-image-sync"
+      "GET /studio-kits/v1/session-image-sync",
+      "GET /studio-kits/v1/session-images"
     ],
     "writes": [
       "PUT /studio-kits/v1/session-settings",
       "POST /studio-kits/v1/session-settings/connect",
       "POST /studio-kits/v1/session-settings/readiness",
       "POST /studio-kits/v1/session-image-sync",
-      "DELETE /studio-kits/v1/session-image-sync"
+      "DELETE /studio-kits/v1/session-image-sync",
+      "PUT /studio-kits/v1/session-images/choice"
     ]
   },
   "gears": [
@@ -47,14 +49,17 @@
         "vm_discover",
         "vm_connect",
         "vm_check",
-        "vm_image_sync"
+        "vm_image_sync",
+        "vm_images",
+        "vm_image_choose"
       ],
       "routes": [
         "PUT /studio-kits/v1/session-settings",
         "POST /studio-kits/v1/session-settings/connect",
         "POST /studio-kits/v1/session-settings/readiness",
         "POST /studio-kits/v1/session-image-sync",
-        "DELETE /studio-kits/v1/session-image-sync"
+        "DELETE /studio-kits/v1/session-image-sync",
+        "PUT /studio-kits/v1/session-images/choice"
       ]
     }
   ],

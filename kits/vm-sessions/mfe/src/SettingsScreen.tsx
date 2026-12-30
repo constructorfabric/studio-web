@@ -27,6 +27,8 @@ import { createScreenTranslations, errorMessage, refusalText, type TranslationMo
 import {
   SettingsApi,
   type Discovery,
+  type GuestImagesView,
+  type ImageChoice,
   type ImageSyncView,
   type ReadinessCheck,
   type ReadinessReport,
@@ -40,11 +42,16 @@ import {
   type StepStatus,
   backendProblem,
   blocks,
+  canUse,
   cidrProblem,
   cloudStatus,
   cloudSummary,
   detailLine,
   detailParts,
+  formatBytes,
+  imageDate,
+  imageLabel,
+  imageNotice,
   minutesAgo,
   newRow,
   readinessStatus,
@@ -69,7 +76,7 @@ const api = () => apiRegistry.getService(SettingsApi);
 const failure = (e: unknown): string => refusalText(e) ?? errorMessage(e);
 
 type Text = ReturnType<typeof useText>['t'];
-type Busy = 'connect' | 'check' | 'save' | null;
+type Busy = 'connect' | 'check' | 'save' | 'image' | null;
 
 /** How often a running check is read, and how long the screen follows it. */
 const CHECK_POLL_MS = 5_000;
@@ -109,6 +116,8 @@ export function SettingsScreen() {
   const [sync, setSync] = useState<ImageSyncView | null>(null);
   /** Bumped to read the guest image sync again (after a check, which may start one). */
   const [syncRound, setSyncRound] = useState(0);
+  /** The guest images to choose from and the choice (OpenStack). */
+  const [images, setImages] = useState<GuestImagesView | null>(null);
 
   const adopt = useCallback((next: View) => {
     setView(next);
@@ -150,6 +159,18 @@ export function SettingsScreen() {
     read();
     return () => { active = false; if (timer) clearTimeout(timer); };
   }, [followSync, syncRound]);
+
+  // The images to choose from: read with the sync, and again when a sync ends (a new image is there).
+  const syncState = sync?.sync.state;
+  useEffect(() => {
+    if (!followSync) return undefined;
+    let active = true;
+    api().images.fetch({ staleTime: 0 }).then((next) => { if (active) setImages(next); }).catch(() => {
+      // Without the list the section is not shown; the image check still says what boots.
+      if (active) setImages(null);
+    });
+    return () => { active = false; };
+  }, [followSync, syncRound, syncState]);
 
   if (loading || !view) return <p role="status" className={styles.screen}>{message || t('loading')}</p>;
   const cloud = form.driver === 'openstack';
@@ -269,6 +290,21 @@ export function SettingsScreen() {
       return;
     }
     setConfirming(true);
+  }
+
+  async function chooseImage(choice: ImageChoice) {
+    setBusy('image');
+    setMessage('');
+    try {
+      const next = await api().chooseImage.fetch(choice);
+      setImages(next);
+      const chosen = next.items.find((i) => i.chosen);
+      setMessage(choice.mode === 'pinned' ? t('image_chosen', { image: imageLabel(chosen, next.pinned_image) }) : t('image_following'));
+    } catch (e) {
+      setMessage(failure(e));
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function copy(text: string, done: string, failed = t('copy_failed')) {
@@ -466,6 +502,8 @@ export function SettingsScreen() {
             </p>
           </Step>
         </ol>
+
+        {cloud && images && <ImageSection view={images} t={t} choose={(choice) => void chooseImage(choice)} />}
 
         <Card size="sm" data-advanced={advanced ? 'open' : 'closed'}>
           <CardHeader>
@@ -729,4 +767,94 @@ function ImageSync({ view, t }: { view: ImageSyncView; t: Text }) {
     return <p className={styles.reason} data-image-sync="failed">{t('sync_failed', { error: sync.error ?? '' })}</p>;
   }
   return null;
+}
+
+/**
+ * Which guest image sessions boot: this Studio version's (the default; the
+ * last good one until it is synced) or one the administrator chose, from the
+ * images Glance holds.
+ */
+function ImageSection({ view, t, choose }: { view: GuestImagesView; t: Text; choose: (choice: ImageChoice) => void }) {
+  /** "Use a chosen image" picked before any image is: the table is where one is chosen. */
+  const [picking, setPicking] = useState(false);
+  const mode = view.image_mode === 'pinned' || picking ? 'pinned' : 'follow_release';
+  const notice = imageNotice(view);
+  const pick = (next: 'follow_release' | 'pinned') => {
+    if (next === 'follow_release') {
+      setPicking(false);
+      if (view.image_mode !== 'follow_release') choose({ mode: 'follow_release' });
+    } else if (view.pinned_image) {
+      if (view.image_mode !== 'pinned') choose({ mode: 'pinned' });
+    } else {
+      setPicking(true);
+    }
+  };
+  return (
+    <Card size="sm" data-image-section={view.image_mode}>
+      <CardHeader>
+        <CardTitle render={<h2 id="vm-image" className={styles.stepTitle} />}>{t('image_title')}</CardTitle>
+        <CardDescription>{t('image_about')}</CardDescription>
+      </CardHeader>
+      <CardContent className={styles.stepBody}>
+        <div role="radiogroup" aria-labelledby="vm-image" className={styles.actions}>
+          {(['follow_release', 'pinned'] as const).map((option) => (
+            <label key={option} className={styles.actions}>
+              <input type="radio" name="image_mode" value={option} checked={mode === option} onChange={() => pick(option)} data-image-mode={option} />
+              {t(`image_mode_${option}`)}
+            </label>
+          ))}
+        </div>
+        {notice && (
+          <p className={notice.tone === 'muted' ? styles.muted : styles.reason} data-image-notice={notice.key}>
+            {t(notice.key, notice.values)}
+          </p>
+        )}
+        {picking && view.image_mode !== 'pinned' && <p className={styles.muted} data-image-pick>{t('image_pick')}</p>}
+        {view.error && <p className={styles.reason} data-image-error>{t('image_list_failed', { error: view.error })}</p>}
+        <div className={styles.tableWrap}>
+          <table className={styles.sizes} aria-labelledby="vm-image">
+            <thead><tr>
+              <th>{t('image_release')}</th>
+              <th>{t('image_created')}</th>
+              <th className={styles.number}>{t('image_size')}</th>
+              <th>{t('image_format')}</th>
+              <th>{t('image_status')}</th>
+              <th><span className={styles.visuallyHidden}>{t('image_marks')}</span></th>
+              <th className={styles.narrow}><span className={styles.visuallyHidden}>{t('image_use')}</span></th>
+            </tr></thead>
+            <tbody>
+              {view.items.map((image) => (
+                <tr key={image.id} data-image={image.id} data-booted={image.booted || undefined}>
+                  <td>
+                    <code dir="ltr" title={image.artifact ?? image.id}>{image.studio ? imageLabel(image) : image.name || image.id}</code>
+                    {!image.studio && <small className={styles.muted}> {t('image_own')}</small>}
+                  </td>
+                  <td dir="ltr">{imageDate(image)}</td>
+                  <td className={styles.number}>{image.size === undefined ? '—' : formatBytes(image.size)}</td>
+                  <td dir="ltr">{image.disk_format ?? '—'}</td>
+                  <td>{image.status}{!image.firmware_hints && <small className={styles.muted}> · {t('image_no_hints')}</small>}</td>
+                  <td>
+                    <span className={styles.actions}>
+                      {image.booted && <Badge variant="success" data-mark="booted">{t('image_booted')}</Badge>}
+                      {image.chosen && <Badge variant="secondary" data-mark="chosen">{t('image_chosen_mark')}</Badge>}
+                      {image.this_release && <Badge variant="secondary" data-mark="this_release">{t('image_this_release')}</Badge>}
+                      {image.last_good && <Badge variant="secondary" data-mark="last_good">{t('image_last_good')}</Badge>}
+                    </span>
+                  </td>
+                  <td className={styles.narrow}>
+                    {canUse(view, image) && (
+                      <Button type="button" variant="outline" size="sm" data-use-image={image.id} onClick={() => choose({ mode: 'pinned', image_id: image.id })}>
+                        {t('image_use')}
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!view.items.length && !view.error && <p className={styles.muted}>{t('image_empty')}</p>}
+      </CardContent>
+    </Card>
+  );
 }

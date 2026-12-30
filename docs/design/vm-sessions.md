@@ -652,7 +652,64 @@ KubeVirt.
   `GET|POST|DELETE /studio-kits/v1/session-image-sync` and the MCP tool
   `vm_image_sync` (`action`: `status`, `start`, `cancel`). The check `image`
   is ok when this release's image is active in Glance with the build's
-  SHA-512, and fails with the sync's progress while it is syncing.
+  SHA-512; while it is syncing, missing from the registry or failed, the
+  check is a warning when a last good image boots in its place, and a
+  failure only when nothing can boot.
+
+  **The last good image.** An installation that follows `main` is
+  promoted every night, and each promotion names a new release's guest
+  image: until it is synced (gigabytes) the backend has no image of its
+  own release, and a commit whose guest image was never built never gets
+  one. Launches therefore never wait on the sync. A finished sync records
+  the image it pinned twice in the settings: `provider.image` and
+  `provider.sha512` as before, and `last_good_image` (the Glance id, the
+  SHA-512 Glance stores, the release's `cf_studio_artifact` and
+  `cf_studio_revision`, and the cloud), which only the sync writes and an
+  administrator's save keeps. Following the release, a launch boots, in
+  this order: the administrator's own image the settings name; the image
+  this backend synced; the Studio image the settings record (before the
+  backend has looked it up after a restart); the last good image. The
+  readiness check `image` then reads "syncing `<release>` …; launches use
+  `<previous release>`'s image (`<id>`)", "`<release>`'s guest image is not
+  published; launches use …" or "the last sync of `<release>` failed …;
+  launches use …" as a warning, which blocks neither `both` nor `vms`, and
+  fails only where none of those images is active in Glance with its
+  SHA-512. Pruning keeps the last good image and a chosen one whatever
+  their age, beside what launches boot and what servers boot from.
+
+  **Choosing the image.** `image_mode` in the settings says how sessions
+  pick: `follow_release` (the default, as above) or `pinned`, which always
+  boots `pinned_image`, whatever the release. Both are set only through the
+  choice, which checks the image first, so a settings save keeps them:
+  - `GET /studio-kits/v1/session-images` (MCP `vm_images`) lists this
+    repository's Studio guest images in the project's Glance (private,
+    with a `cf_studio_artifact` of this repository) and the
+    administrator's own image the settings name, newest first, each with
+    its release (`sha-<12 hex>` of `cf_studio_revision`), `created_at`,
+    size, `disk_format`, status and whether it carries the firmware hints,
+    marked `this_release`, `chosen`, `last_good` and `booted` (what a
+    launch boots now);
+  - `PUT /studio-kits/v1/session-images/choice` (MCP `vm_image_choose`)
+    takes `{mode: follow_release}` or `{mode: pinned, image_id}`. A pinned
+    image must be active with a SHA-512 in Glance; a Studio guest image's
+    SHA-512 must also be its build's, read from the registry by its
+    `cf_studio_artifact` (the direct upload's, or a volume import's
+    `cf_studio_disk_sha512`), where the registry still has the build
+    (`verified_by: registry`; otherwise Glance's own hash stands,
+    `verified_by: glance`). It saves over the settings it read, so a save
+    in between is not overwritten.
+
+  Platform administrators only, as the other VM settings routes. With
+  `pinned` the release sync still runs in the background and records the
+  last good image, without changing what launches boot; the check `image`
+  passes while the chosen image is active with its SHA-512, says which it
+  is and whether this release's image is in Glance to take, and fails
+  (blocking) when the chosen image is gone, rather than booting another.
+  Connecting another cloud resets the choice and the last good image. A
+  server records the image it was created from (`cf.studio.image` in its
+  metadata), and the start wait (§7.2) is the one for that image's size,
+  so a session started before the choice moved waits for the image it
+  actually boots.
 
   **Firmware hints.** Every image Studio publishes carries
   `hw_firmware_type=uefi` and `hw_machine_type=q35`, so Nova boots it with
@@ -663,8 +720,9 @@ KubeVirt.
   image is left as it is: the check passes with a warning (and the
   `openstack image set` command as its fix) when it lacks
   `hw_firmware_type`. A launch
-  where the settings leave the image to Studio and nothing is pinned yet is
-  refused with "the guest image of this Studio release is not synced yet".
+  where the settings leave the image to Studio and neither a pinned nor a
+  last good image is known is refused with "the guest image of this Studio
+  release is not synced yet".
 
   **Where Glance refuses uploads.** Some clouds' Glance policy keeps
   `upload_image` from the project's roles: `PUT /v2/images/{id}/file`
@@ -1427,6 +1485,8 @@ means Studio manages it:
 | `backend_ip` | the address the probe VM sees the backend connect from (readiness `backend_path`, part B) |
 | `gateway_url` | not stored: the chart's internal session API address, read at each driver build and check (part B) |
 | `provider.image`, `provider.sha512` | the guest image of this release, synced into Glance (readiness `image`, part C); the background sync records them too when it ends, so a restart boots the image at once and its sync reuses it instead of uploading again |
+| `last_good_image` | the background sync, when it ends: the image launches fall back to while a later release's is not there (§9.3) |
+| `image_mode`, `pinned_image` | never derived: the administrator's choice through `PUT /studio-kits/v1/session-images/choice` (`vm_image_choose`), which checks the image; a save keeps them (§9.3) |
 | `backend_cidr` | never: the administrator's own, which `backend_path` suggests when the detected address moves |
 
 | Route (`/studio-kits/v1/session-settings…`) | MCP | What it does |
@@ -1443,7 +1503,7 @@ The checks, in order:
 |---|---|---|---|
 | 0 | `cloud`: the credential signs in to the project the settings name | A | `provider.project` |
 | 50 | `volume_type`: the type has quota left for a root volume (*volume type X has no quota* otherwise); unset, one with quota is picked | A | `provider.volume_type` |
-| 100 | `image`: this release's guest image active in Glance; a missing one starts the sync and the check fails with its progress (§9.3) | C | `provider.image`, `provider.sha512` |
+| 100 | `image`: this release's guest image active in Glance; a missing one starts the sync, and the check warns with its progress while a last good image boots in its place, fails when none can; with `image_mode: pinned`, the chosen image active with its SHA-512 (§9.3) | C | `provider.image`, `provider.sha512` |
 | 200 | `security_group`: the managed group created or reconciled; a named one checked (§13.2) | B | `provider.security_group` |
 | 500 | `backend_path`, then `gateway_path` and `egress_<n>`: the probe server (§13.2), with the report's `request` | B | `backend_ip` |
 | 1000 | `settings`: every value a launch needs is resolved (`launchable()`) | A | |
@@ -1481,6 +1541,8 @@ The same for every driver.
 | `vm_connect` | platform administrator | connect the cloud with the identity URL and an application credential; Studio picks single choices and proposes sizes | amendment 2026-12-29 |
 | `vm_check` | platform administrator | run the readiness check (§15.2): image, security group, the network paths a probe VM tests, every value a launch needs; saves what passed checks derive; waits up to 90 s, then `running` (`result_only` follows it) | amendment 2026-12-29 |
 | `vm_image_sync` | platform administrator | this release's guest image in Glance (§9.3): `status` (default), `start`, `cancel` | amendment 2026-12-29 |
+| `vm_images` | platform administrator | the guest images sessions may boot, marked `this_release`, `chosen`, `last_good`, `booted` (§9.3) | |
+| `vm_image_choose` | platform administrator | `mode`: `follow_release` (default) or `pinned` with `image_id`, checked first (§9.3) | |
 | `organization_limits`, `organization_limit_set` | platform administrator, account manager | ADR-0085's limits table, the session sizes and GPUs among them | 2, from the `quotas` kit |
 
 The stage is also the readiness run's phase, which `task_run` reads. With
