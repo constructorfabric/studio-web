@@ -251,6 +251,46 @@ test('a command that waits too long for another is refused, and the next one run
     assert.equal(guarded.call('shell', { command: 'npm test' }), 'done');
 });
 
+test('a waiting command cancelled by the stop button, which never starts, does not hold up the next one', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'restore', commandWait: 5, commandStart: 0.3 });
+    const env = guarded.shellEnv({ PATH: process.env.PATH });
+    const before = (id, command) => guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command } });
+    // a runs, with a process of its own; b waits for it.
+    before('a', 'npm run slow');
+    const a = spawn('sleep', ['30'], { env, stdio: 'ignore' });
+    after(() => { try { process.kill(a.pid, 'SIGKILL'); } catch { /* ended */ } });
+    const b = before('b', 'npm test');
+    assert.ok(b instanceof Promise, 'b waits while a runs');
+    // The stop button: a is ended and its hook after says so; b is cancelled, but still wakes and never starts.
+    process.kill(a.pid, 'SIGKILL');
+    await new Promise(resolve => a.once('exit', resolve));
+    guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'a', input: { command: 'npm run slow' }, status: 'error', result: { output: '' } });
+    await b;
+    // c waits until b has had its time to start a process (commandStart), then runs.
+    const started = Date.now();
+    const c = before('c', 'npm test');
+    assert.ok(c instanceof Promise, 'c waits while b may still start');
+    await c;
+    const waited = Date.now() - started;
+    assert.ok(waited >= 200 && waited < 3000, `c ran once b was taken as never started, after ${waited} ms`);
+    assert.ok(guarded.audit().some(entry => entry.kind === 'released' && entry.command === 'npm test'));
+    guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'c', input: { command: 'npm test' }, status: 'completed', result: { output: 'done' } });
+    assert.equal(guarded.call('shell', { command: 'npm test' }), 'done', 'the next command runs at once');
+});
+
+test('a command still running with a process of its own is not taken as never started', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandWait: 1, commandStart: 0.1 });
+    const env = guarded.shellEnv({ PATH: process.env.PATH });
+    guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'long', input: { command: 'npm run watch' } });
+    const long = spawn('sleep', ['30'], { env, stdio: 'ignore' });
+    after(() => { try { process.kill(long.pid, 'SIGKILL'); } catch { /* ended */ } });
+    await assert.rejects(guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'next', input: { command: 'npm test' } }),
+        /another of the agent's commands \(npm run watch\) is still running/);
+    assert.equal(guarded.audit().some(entry => entry.kind === 'released'), false);
+    process.kill(long.pid, 'SIGKILL');
+    guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'long', input: { command: 'npm run watch' }, status: 'completed', result: { output: 'done' } });
+});
+
 // Landlock: where the kernel has it, the shell OpenCode starts runs every command with the protected paths read-only.
 
 test('OpenCode is given the locked shell, and the agent\'s command is left as it is for the permission rules',

@@ -1616,19 +1616,46 @@ export default {
     // launcher ends what a command leaves behind (landlock.py), but another command's processes are still alive.
     // A command that waits longer than this is refused.
     const commandWait = Math.max(0, Number(options.commandWait ?? 60) || 0) * 1000;
+    // A command OpenCode let through but never started (a waiting call cancelled by the stop button still wakes, and
+    // no hook after it comes): once this long has passed with no process of its own, the guard checks after it as
+    // after one that ended, and lets the next command run.
+    const commandStart = Math.max(0, Number(options.commandStart ?? 3) || 0) * 1000;
     const waiting = [];
     /** Wakes the commands waiting for the others to end, once none is running. */
     const wakeWaiting = () => {
       if (running.size > 0) return;
       for (const wake of waiting.splice(0)) wake();
     };
+    /**
+     * Ends, as after a tool call, each running command that has no process of its own past `commandStart`: one that
+     * never started. Every shell command runs under its launcher, which carries the mark while the command runs.
+     */
+    const releaseUnstarted = () => {
+      let alive;
+      for (const [key, job] of [...running]) {
+        if (Date.now() - job.since < commandStart) continue;
+        alive ??= markedProcesses();
+        if ([...alive].some((pid) => !job.processes.has(pid))) continue;
+        audit({ kind: "released", command: job.command, reason: "no process of its own: never started, or ended without the hook after it" });
+        try {
+          afterTool({ tool: "shell", id: key, input: { command: job.command }, status: "error", result: {} });
+        } finally {
+          running.delete(key);
+        }
+      }
+      wakeWaiting();
+    };
     /** Resolves when no command is running, or rejects with a refusal at the deadline. */
     const untilIdle = (event, deadline) => new Promise((resolve, reject) => {
       const wake = () => {
         clearTimeout(timer);
+        clearInterval(check);
         resolve();
       };
+      // While it waits, a command that never started is looked for now and then.
+      const check = setInterval(releaseUnstarted, Math.max(50, Math.min(500, commandStart / 4)));
       const timer = setTimeout(() => {
+        clearInterval(check);
         waiting.splice(waiting.indexOf(wake), 1);
         const command = String(event.input?.command ?? event.tool).trim();
         const others = [...running.values()].map((job) => job.command).join(", ");
@@ -1944,7 +1971,7 @@ export default {
           }
           // They share the earliest scripts too: a command's snapshot must never hold another's changed scripts.
           const scripts = [...running.values()][0]?.scripts ?? scriptsSnapshot();
-          running.set(event.id ?? command, { command, entries, scripts, processes: markedProcesses() });
+          running.set(event.id ?? command, { command, entries, scripts, processes: markedProcesses(), since: Date.now() });
           return;
         }
         // Without the lock, one copy serves all the commands that run at the same time, so one command's change
@@ -1961,7 +1988,7 @@ export default {
           audit({ kind: "denied", action: "shell", resources: [command], reason });
           throw new Error(PREFIX + reason);
         }
-        running.set(event.id ?? command, { command, processes: markedProcesses() });
+        running.set(event.id ?? command, { command, processes: markedProcesses(), since: Date.now() });
         return;
       }
       // The scripts of package.json are what `npm test` runs: keep them as they are.
@@ -1993,6 +2020,8 @@ export default {
       const waits = running.size > 0 && (event.tool === "shell" || pending !== undefined) &&
         toolAllowed(toolsAllowed, String(event.tool));
       if (!waits) return beforeTool(event);
+      releaseUnstarted();
+      if (running.size === 0) return enter(event, deadline);
       return untilIdle(event, deadline).then(() => enter(event, deadline));
     };
     await ctx.tool.hook("execute.before", (event) => enter(event, Date.now() + commandWait));
