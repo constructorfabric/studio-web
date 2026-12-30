@@ -8,17 +8,19 @@ mode "outer" leaves the whole workspace writable, so builds can add and remove
 files anywhere in it, and keeps only the rest locked: outside the workspace a
 command writes in scratch and /dev alone, and the launcher still ends what it
 leaves running. The guard then puts the protected paths back after the command
-(commandMode "restore"). shell/bash runs this file, which restricts the process with
-Linux Landlock and then runs the real bash with the same arguments: writes are
+(commandMode "restore"). shell/bash runs this file, which starts the real bash
+with the same arguments and restricts it with Linux Landlock before it runs anything: writes are
 allowed only beneath the folders and files granted below, so the protected
 paths, the repository's .git folder, the IDE's own files and the home folder's
 settings cannot be changed, however the command tries. The rule is inherited
 and cannot be lifted, so a process the command leaves behind, or one that
 clears its environment or starts another shell, is held by it too; and as the
-children's subreaper the launcher ends all of them when the command ends.
+children's subreaper the launcher ends all of them when the command ends. The
+launcher itself stays outside the lock, so from ABI 6 a command cannot end it
+(kill $PPID) to leave a process running after the guard's check.
 
 Usage: python3 landlock.py --probe            prints the Landlock ABI version, exit 0 when usable
-       python3 landlock.py --shell ARGS...    restricts itself, then runs bash ARGS
+       python3 landlock.py --shell ARGS...    runs bash ARGS, restricted
 
 Usable means ABI 3 (Linux 6.2) or later: below it Landlock cannot stop a
 command from truncating a protected file. Without a usable Landlock or without
@@ -383,11 +385,18 @@ def end_all():
                 pass
 
 
-def run(bash, args):
-    """Runs bash as a child, adopts what it leaves behind, and ends all of it when bash ends."""
+def run(bash, args, lock):
+    """Runs bash as a child, locked by `lock` before it runs anything, adopts what it leaves behind, and ends all of
+    it when bash ends. Only the child is locked: from ABI 6 a locked process cannot signal one outside its lock, so
+    the command cannot end this process and keep what it started running."""
     libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
     pid = os.fork()
     if pid == 0:
+        try:
+            lock()
+        except OSError as error:
+            refuse(f"the lock could not be set up ({os.strerror(error.errno) if error.errno else error})")
+            os._exit(126)
         os.execv(bash, [bash, *args])
 
     def stop(number, _frame):
@@ -441,11 +450,10 @@ def main(argv):
     # refusal's status, never a traceback.
     try:
         folders, files = ([workspace], []) if mode == "outer" else plan(workspace, patterns)[:2]
-        restrict(folders, files, version, workspace, scratch)
     except OSError as error:
         return refuse(f"the lock could not be set up ({os.strerror(error.errno) if error.errno else error})")
     bash = next((path for path in BASH if os.path.exists(path)), "/bin/sh")
-    return run(bash, argv[2:])
+    return run(bash, argv[2:], lambda: restrict(folders, files, version, workspace, scratch))
 
 
 if __name__ == "__main__":

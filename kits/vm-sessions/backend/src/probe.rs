@@ -28,11 +28,15 @@
 //! Choices:
 //! - **Server**: the smallest enabled flavor with at least 1 GiB of memory
 //!   (else at least 512 MiB), booted from a volume of the settings' volume
-//!   type, deleted with the server. The image is the guest image the
-//!   settings pin when Glance has it active; else the smallest active image
+//!   type, deleted with the server. The image is the smallest active image
 //!   of a cloud-init distribution the project sees (Ubuntu, Debian, Fedora,
-//!   CentOS, Rocky, AlmaLinux, openSUSE, RHEL; never Windows or CirrOS).
-//!   cloud-init depends on Python 3, so every such image runs the script.
+//!   CentOS, Rocky, AlmaLinux, openSUSE, RHEL; never Windows or CirrOS):
+//!   the script needs only cloud-init and Python 3 (cloud-init depends on
+//!   it), and a small image boots well within the five minutes. Only when
+//!   the project has no such image does the probe boot from the guest image
+//!   the settings pin (when Glance has it active); Cinder copies that 16 GiB
+//!   image whole onto the boot volume, which may outlast the check, and the
+//!   failure then says so.
 //! - **Its own security group**, `studio-vm-probe-<installation>`, tagged
 //!   like the session group: ingress on 3003 from the private ranges (the
 //!   backend's NAT'd address is what the probe is there to learn, so it
@@ -268,12 +272,18 @@ const DISTRIBUTIONS: [&str; 8] = [
 ];
 
 /// A cloud-init image the project sees: the smallest active one of a known
-/// distribution, by name or `os_distro`.
+/// distribution, by name or `os_distro`. Studio's own images (the guest
+/// image, whose hints name its distribution, and the upload probe: any image
+/// with a `cf_studio_*` property) are not candidates.
 fn cloud_image(list: &Value) -> Option<(Uuid, u32)> {
     list["images"]
         .as_array()?
         .iter()
         .filter(|i| i["status"] == "active")
+        .filter(|i| {
+            i.as_object()
+                .is_some_and(|o| !o.keys().any(|k| k.starts_with("cf_studio_")))
+        })
         .filter(|i| {
             let words = format!(
                 "{} {}",
@@ -314,6 +324,8 @@ struct Made {
 struct Seen {
     fixed: Option<Ipv4Addr>,
     answer: Option<Value>,
+    /// The probe booted from the guest image: no cloud-init image was found.
+    from_guest: bool,
 }
 
 fn probe_tags() -> Vec<String> {
@@ -393,23 +405,29 @@ async fn launch(
     let flavors = api.get("compute", "flavors/detail").await?;
     let flavor = flavor(&flavors)
         .ok_or_else(|| anyhow!("no enabled flavor with at least 512 MiB of memory"))?;
-    let guest = match target.image {
-        Some(id) => api
-            .call("image", Method::GET, &format!("images/{id}"), None)
-            .await?
-            .filter(|i| i["status"] == "active")
-            .map(|_| (id, target.boot_gib)),
-        None => None,
-    };
-    let (image, gib) = match guest {
+    // The probe only needs cloud-init and Python 3: a small distribution
+    // image boots in seconds, while the guest image (16 GiB) is copied whole
+    // onto every boot volume. The guest image is the fallback.
+    let small = cloud_image(&api.get("image", "images?status=active&limit=200").await?);
+    let (image, gib) = match small {
         Some(found) => found,
-        None => cloud_image(&api.get("image", "images?status=active&limit=200").await?)
-            .ok_or_else(|| {
+        None => {
+            let guest = match target.image {
+                Some(id) => api
+                    .call("image", Method::GET, &format!("images/{id}"), None)
+                    .await?
+                    .filter(|i| i["status"] == "active")
+                    .map(|_| (id, target.boot_gib)),
+                None => None,
+            };
+            seen.from_guest = guest.is_some();
+            guest.ok_or_else(|| {
                 anyhow!(
-                    "no image to boot the probe from: neither the Studio guest image nor a \
-                     cloud-init image (Ubuntu, Debian, ...) is active in the project"
+                    "no image to boot the probe from: neither a cloud-init image (Ubuntu, \
+                     Debian, ...) nor the Studio guest image is active in the project"
                 )
-            })?,
+            })?
+        }
     };
     // The probe's group: ingress from the private ranges, the session egress.
     let gateway = target
@@ -728,7 +746,14 @@ pub async fn run(cloud: &CloudApi, target: &Target, options: &Options) -> Report
         checks.push(Check::fail(
             "network",
             format!(
-                "the backend could not reach the probe VM at {fixed}:{PORT} within five minutes"
+                "the backend could not reach the probe VM at {fixed}:{PORT} within five minutes{}",
+                if seen.from_guest {
+                    " (no cloud-init image such as Ubuntu or Debian is active, so the probe \
+                     booted from the Studio guest image; booting from the 16 GiB guest image \
+                     may take longer than the check allows)"
+                } else {
+                    ""
+                }
             ),
             format!(
                 "Ask the infrastructure team for a route from the Studio backend's cluster to \
@@ -920,6 +945,9 @@ pub fn infrastructure_request(
                 .join(", ")
         ));
     }
+    lines.push(
+        "Optional, for faster session starts: enable Cinder's image-volume cache (image_volume_cache_enabled on the volume backend), so that every boot volume after the first of the same image is a fast clone instead of a full copy from Glance.".into(),
+    );
     let failed: Vec<String> = checks
         .iter()
         .filter(|c| !c.ok && !c.detail.starts_with("not run"))
@@ -1420,6 +1448,11 @@ mod tests {
                 .contains("192.0.2.0/24 (network")
         );
         assert!(!report.infrastructure_request.contains("token"));
+        assert!(
+            report
+                .infrastructure_request
+                .contains("image_volume_cache_enabled")
+        );
     }
 
     #[tokio::test]
@@ -1495,6 +1528,75 @@ mod tests {
         assert_eq!(detected, None);
         assert_eq!(more[0].id, "gateway_path");
         assert!(!more[0].ok);
+        assert_cleaned(&state);
+    }
+
+    /// The pinned guest image as image sync leaves it: large, with its hints.
+    fn guest_image() -> Value {
+        json!({"id": Uuid::from_u128(4), "name": "studio-vm-guest-r1", "status": "active",
+            "os_distro": "ubuntu", "cf_studio_artifact": "registry.example/guest@sha256:1",
+            "size": 16u64 << 30, "virtual_size": 16u64 << 30, "min_disk": 16})
+    }
+
+    fn probe_root(state: &fake_cloud::Shared) -> Value {
+        let s = state.lock().unwrap();
+        s.log
+            .iter()
+            .find(|r| r.0 == Method::POST && r.1 == "/v2.1/servers")
+            .unwrap()
+            .2["server"]["block_device_mapping_v2"][0]
+            .clone()
+    }
+
+    #[tokio::test]
+    async fn the_probe_boots_from_a_small_cloud_init_image_over_the_guest_image() {
+        let (local, state) = fake_cloud::start().await;
+        with_cloud_image(&state);
+        state.lock().unwrap().images.push(guest_image());
+        let mut t = target(Some(json!([])));
+        t.image = Some(Uuid::from_u128(4));
+        let report = run(
+            &cloud(&local, &t),
+            &t,
+            &quick(Some("http://127.0.0.1:9".into())),
+        )
+        .await;
+        assert_eq!(probe_root(&state)["uuid"], json!(Uuid::from_u128(22)));
+        let network = by_id(&report, "network");
+        assert!(
+            !network.ok && !network.detail.contains("guest image"),
+            "{network:?}"
+        );
+        assert_cleaned(&state);
+    }
+
+    #[tokio::test]
+    async fn without_a_cloud_init_image_the_probe_boots_from_the_guest_image_and_says_so() {
+        let (local, state) = fake_cloud::start().await;
+        state.lock().unwrap().images = vec![
+            guest_image(),
+            json!({"id": Uuid::from_u128(23), "name": "Windows", "status": "active", "size": 10}),
+        ];
+        let mut t = target(Some(json!([])));
+        t.image = Some(Uuid::from_u128(4));
+        let report = run(
+            &cloud(&local, &t),
+            &t,
+            &quick(Some("http://127.0.0.1:9".into())),
+        )
+        .await;
+        let root = probe_root(&state);
+        assert_eq!(root["uuid"], json!(Uuid::from_u128(4)));
+        assert_eq!(root["volume_size"], 40);
+        assert!(by_id(&report, "probe").ok);
+        let network = by_id(&report, "network");
+        assert!(
+            !network.ok
+                && network.detail.contains(
+                    "booting from the 16 GiB guest image may take longer than the check allows"
+                ),
+            "{network:?}"
+        );
         assert_cleaned(&state);
     }
 
@@ -1665,7 +1767,9 @@ mod tests {
         let images = json!({"images": [
             {"id": Uuid::from_u128(1), "name": "cirros-0.6", "status": "active", "size": 1},
             {"id": Uuid::from_u128(2), "name": "img", "os_distro": "ubuntu", "status": "active", "size": 5},
-            {"id": Uuid::from_u128(3), "name": "debian", "status": "queued", "size": 1}
+            {"id": Uuid::from_u128(3), "name": "debian", "status": "queued", "size": 1},
+            {"id": Uuid::from_u128(4), "name": "studio-vm-guest", "os_distro": "ubuntu", "status": "active", "size": 2, "cf_studio_artifact": "a"},
+            {"id": Uuid::from_u128(5), "name": "probe ubuntu", "status": "active", "size": 1, "cf_studio_upload_probe": "yes"}
         ]});
         assert_eq!(cloud_image(&images), Some((Uuid::from_u128(2), 10)));
     }

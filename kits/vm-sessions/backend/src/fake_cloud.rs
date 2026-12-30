@@ -34,8 +34,14 @@ pub struct State {
     /// Glance refuses `PUT /v2/images/{id}/file` with 403, as a policy
     /// without `upload_image` for the project's roles does.
     pub forbid_upload: bool,
-    /// The SHA-512 Glance records for a volume Cinder uploads.
+    /// The SHA-512 Glance records for a volume Cinder uploads as raw.
     pub upload_hash: Option<String>,
+    /// The SHA-512 Glance records for a volume Cinder converts to qcow2
+    /// (not byte-predictable: a test names it; `e…` unless it does).
+    pub qcow2_hash: Option<String>,
+    /// How Cinder refuses a qcow2 upload, where a test says: `"error"`
+    /// answers the action with 400, `"killed"` leaves the image killed.
+    pub qcow2_refusal: Option<&'static str>,
     /// `PUT /v2/images/{id}/file` requests, refused or not.
     pub image_uploads: usize,
 }
@@ -301,12 +307,25 @@ pub async fn start() -> (String, Shared) {
                         return (StatusCode::BAD_REQUEST, Json(json!({"message": "invalid volume"})));
                     }
                     let iid = id();
-                    let hash = s.upload_hash.clone().unwrap_or_else(|| "f".repeat(128));
+                    let bytes = volume["size"].as_u64().unwrap_or(0) << 30;
+                    let qcow2 = upload["disk_format"] == "qcow2";
+                    if qcow2 && s.qcow2_refusal == Some("error") {
+                        return (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"message": "Invalid disk-format 'qcow2' specified."})),
+                        );
+                    }
+                    let (status, hash, size) = if qcow2 {
+                        let status = if s.qcow2_refusal == Some("killed") { "killed" } else { "active" };
+                        (status, s.qcow2_hash.clone().unwrap_or_else(|| "e".repeat(128)), bytes / 8)
+                    } else {
+                        ("active", s.upload_hash.clone().unwrap_or_else(|| "f".repeat(128)), bytes)
+                    };
                     s.images.push(json!({"id": iid, "name": upload["image_name"],
-                        "status": "active", "visibility": "shared",
+                        "status": status, "visibility": "shared",
                         "disk_format": upload["disk_format"], "container_format": upload["container_format"],
                         "os_hash_algo": "sha512", "os_hash_value": hash,
-                        "size": volume["size"].as_u64().unwrap_or(0) << 30}));
+                        "size": size, "virtual_size": bytes}));
                     (
                         StatusCode::ACCEPTED,
                         Json(json!({"os-volume_upload_image": {"image_id": iid, "status": "uploading"}})),
