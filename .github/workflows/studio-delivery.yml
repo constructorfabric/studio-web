@@ -173,6 +173,11 @@ jobs:
       # otherwise, and then the job runs as usual.
       backend_tested_in: ${{ steps.reuse.outputs.backend }}
       frontend_tested_in: ${{ steps.reuse.outputs.frontend }}
+      # Which backend tests test-backend runs: `all`, or a nextest filterset
+      # (scripts/ci/backend-test-scope.sh) on a branch push or a fork's pull
+      # request. `all` whenever the step did not decide (a tag, no backend
+      # change), so nothing reads an empty scope as "run nothing".
+      backend_scope: ${{ steps.backend-scope.outputs.scope || 'all' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -269,6 +274,10 @@ jobs:
           # The backend and frontend filters have includes and exclusions. With
           # the default "some", a negated glob matches every unrelated file.
           predicate-quantifier: some-with-excludes
+          # backend_files feeds the backend test scope (below). csv: a name
+          # with a comma or a quote comes quoted, which the scope script does
+          # not recognise and answers with `all`.
+          list-files: csv
           filters: |
             backend:
               - 'studio-backend/**'
@@ -278,7 +287,6 @@ jobs:
               # the core's ratchets and tests read of a kit (its folders,
               # its kit.json) is anywhere under kits/<slug>/.
               - 'kits/**'
-              - '!studio-backend/docker/graph-postgres/**'
               # The ide kit's IDE builds (kits/ide/theia, kits/ide/vscode) are
               # images of their own; the theia filter below covers Theia.
               - '!kits/ide/theia/**'
@@ -291,6 +299,25 @@ jobs:
               # A product's infra services: service_gdl_tests reads each
               # infra/*/service.gdl.
               - 'infra/**'
+              # Files outside the workspace that a crate compiles in or its
+              # tests read from the checkout (scripts/ci/backend-test-scope.sh
+              # names who): delivery-kit include_str!s the environments'
+              # bootstrap; components-kit reads the service.gdl passports
+              # (theia/, keycloak/, graph-postgres) and the frontend's MFE
+              # descriptions, which the core's kits_layout and core_kit_names
+              # read too; the core embeds keycloak/realm-studio.json. Only the
+              # frontend files they read, not studio-frontend/**: a frontend
+              # change would otherwise start a backend build every time.
+              - 'deploy/k8s/studio-environments/**'
+              - 'theia/**'
+              - 'keycloak/**'
+              - 'studio-backend/docker/graph-postgres/**'
+              - 'studio-frontend/frontx.gdl'
+              - 'studio-frontend/src-app/mfe_packages/*/package.json'
+              - 'studio-frontend/src-app/mfe_packages/*/frontx.gdl'
+              - 'studio-frontend/src-app/mfe_packages/*/mfe.json'
+              # The backend test scope's script and its tests.
+              - 'scripts/ci/**'
               # These workflows change how a service commit is tested or
               # published, so prove the complete service path after editing
               # them. Deployment-only workflow edits intentionally do not
@@ -333,6 +360,49 @@ jobs:
             dashboards:
               - 'deploy/observability/grafana/dashboards/**'
               - 'scripts/check-dashboards.mjs'
+      # A branch push (or a fork's pull request) tests the core, the assembly
+      # and the kits its changes reach; main, a tag and a dispatch test the
+      # whole workspace. The build is the whole workspace either way, so the
+      # rust-cache entry and the feature set are main's; only the run is
+      # filtered. The rules and why: scripts/ci/backend-test-scope.sh. Main's
+      # full run is the net for a gap in them.
+      - name: Select the backend tests to run
+        id: backend-scope
+        if: steps.filter.outputs.backend == 'true'
+        shell: bash
+        env:
+          FILES: ${{ steps.filter.outputs.backend_files }}
+          FULL: ${{ github.ref == 'refs/heads/main' || github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/backend-test-scope.test.sh > /dev/null || {
+            bash scripts/ci/backend-test-scope.test.sh || true
+            echo "::error::scripts/ci/backend-test-scope.sh fails its tests; testing everything"
+            FULL=true
+          }
+          if [ "$FULL" = "true" ]; then
+            scope=all
+            printf '%s\n' "Backend tests: **all** (main, a tag or a dispatch)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf '%s' "$FILES" | tr ',' '\n' > "$RUNNER_TEMP/backend-files.txt"
+            scope=$(bash scripts/ci/backend-test-scope.sh < "$RUNNER_TEMP/backend-files.txt" 2> "$RUNNER_TEMP/backend-scope.txt")
+            {
+              echo "### Backend tests"
+              echo
+              echo '```'
+              echo "$scope"
+              echo '```'
+              echo
+              echo "<details><summary>Why, per changed path ($(wc -l < "$RUNNER_TEMP/backend-files.txt"))</summary>"
+              echo
+              echo '```'
+              head -n 300 "$RUNNER_TEMP/backend-scope.txt"
+              echo '```'
+              echo "</details>"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Backend test scope: $scope"
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
 
 
   test-backend:
@@ -379,11 +449,18 @@ jobs:
       # core, the assembly that links the kits and builds the binary, the
       # kits' ports, the vendored plugin and every kit's crate under kits/.
       # fmt, Lint and Test take all of it (`--all`, `--workspace`), so a
-      # kit's crate added later is checked without a list to edit; the smoke
-      # run takes the default members, the core and the assembly, which
-      # builds the binary.
+      # kit's crate added later is checked without a list to edit. The binary
+      # itself is smoke-backend's, a job of its own.
       - name: Format
         run: cargo fmt --all --check
+      # No `cargo test --doc` any more: every doc example was ```ignore,
+      # ```text or data, so it ran none and took a minute. This keeps it so.
+      - name: No runnable doc examples
+        run: bash ../scripts/ci/check-no-doctests.sh
+      # The scope test-changes picked rests on this script; prove it whenever
+      # it changes (scripts/ci/** is in the backend filter).
+      - name: Backend test scope's own tests
+        run: bash ../scripts/ci/backend-test-scope.test.sh
       # `--features theia-bridge` on the two gates that judge code, not just on
       # the one that compiles it. The IDE kit's studio-theia is behind that feature, so
       # on default features its gear is not built at all: it was neither linted
@@ -421,32 +498,75 @@ jobs:
           done
           docker exec studio-ci-test-pg pg_isready -h 127.0.0.1 -U postgres -d postgres
           echo "STUDIO_TEST_PG_DSN=postgres://postgres:postgres@127.0.0.1:${port}/postgres" >> "$GITHUB_ENV"
-      # Test runs before the smoke build: a red test stops the job before the
-      # binary is compiled. Nextest runs every test binary at once rather than
-      # one after another (the core's alone took ~110 s of a ~4.5 min run);
-      # it does not run doc tests, hence the second command.
+      # Nextest runs every test binary at once rather than one after another
+      # (the core's alone took ~110 s of a ~4.5 min run). Always the whole
+      # workspace's build -- each crate with the test features its own
+      # manifest turns on (a kit's `test-support`, the ports' `remote`), the
+      # assembly's tests a kit's code against the core's -- and on a branch
+      # only the tests test-changes selected (`-E`, its backend_scope). Not
+      # `-p`: a subset unifies other features, misses main's cache and tests
+      # another build (scripts/ci/backend-test-scope.sh).
       - name: Test
-        # Each crate with its own tests and the test features its own
-        # manifest turns on (a kit's `test-support`, the ports' `remote`);
-        # the assembly's tests are a kit's code against the core's.
+        env:
+          SCOPE: ${{ needs.test-changes.outputs.backend_scope }}
         run: |
-          cargo nextest run --locked --workspace --features theia-bridge,github-mirror --profile ci
-          cargo test --locked --workspace --features theia-bridge,github-mirror --doc
+          set -euo pipefail
+          if [ -z "$SCOPE" ] || [ "$SCOPE" = "all" ]; then
+            echo "Backend tests: **all** (\`--workspace\`)" >> "$GITHUB_STEP_SUMMARY"
+            cargo nextest run --locked --workspace --features theia-bridge,github-mirror --profile ci
+          else
+            printf 'Backend tests: the selection of test-changes\n\n```\n%s\n```\n' "$SCOPE" >> "$GITHUB_STEP_SUMMARY"
+            cargo nextest run --locked --workspace --features theia-bridge,github-mirror --profile ci -E "$SCOPE"
+          fi
       - name: Stop the test PostgreSQL
         if: always()
         run: docker rm -f studio-ci-test-pg >/dev/null 2>&1 || true
-      # The binary for the smoke run and the boot proof. Test's build does not
-      # cover it: `cargo test` turns on the dev-dependencies' features (the
-      # ports' `test-support` and `remote`, toolkit-db's `test-support`), so
-      # every workspace crate is compiled again here without them -- the
-      # work a separate Build step used to do before Test, now done once.
+
+  # The binary the release ships, built as build-backend-binary builds it
+  # (release profile, `--no-default-features --features graph,theia-bridge,
+  # github-mirror`, no dev-dependency's `test-support`), listed and booted.
+  # A job of its own beside test-backend rather than a step after its tests:
+  # test-backend's build has the test features on, so the binary was a second
+  # full compile on its critical path (~3 min) plus the proof (~1 min). It
+  # shares build-backend-binary's rust-cache entry (`shared-key`): one
+  # release cache for the repository, which main's runs save. Required as
+  # test-backend is (test-complete).
+  smoke-backend:
+    name: Backend smoke and core boot proof
+    needs: test-changes
+    if: needs.test-changes.outputs.backend == 'true' && needs.test-changes.outputs.backend_tested_in == ''
+    runs-on: ${{ (vars.STUDIO_FORCE_GITHUB_HOSTED == 'true' || github.repository != 'constructorfabric/studio-web' || github.event.pull_request.head.repo.fork) && 'ubuntu-24.04' || 'studio-large' }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: studio-backend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.inputs.source_ref || github.sha }}
+      - name: System dependencies
+        if: runner.environment == 'github-hosted'
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libprotobuf-dev cmake pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: studio-backend
+          shared-key: studio-backend-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build (release)
+        run: cargo build --locked --release --no-default-features --features graph,theia-bridge,github-mirror
       - name: "Smoke: the assembly resolves its gears"
         run: |
-          cargo run --locked --features theia-bridge,github-mirror -- --config config/dev.yaml --list-gears | tee gears.txt
+          set -euo pipefail
+          target/release/studio-backend --config config/dev.yaml --list-gears | tee gears.txt
           grep -q 'account-management' gears.txt
       # The proof that the core runs with every kit off
-      # (docs/design/core-names-no-kit.md): the smoke step's binary, no second
-      # build, booted on the Postgres profile with STUDIO_EDITION=studio and
+      # (docs/design/core-names-no-kit.md): the release binary above, booted
+      # on the Postgres profile with STUDIO_EDITION=studio and
       # STUDIO_KITS_ENABLED=none. It checks that no kit gear starts, that MCP
       # lists only core tools, that the core's routes answer and that the log
       # has no error, prints each failed check and writes them to the step
@@ -456,6 +576,8 @@ jobs:
           node-version: 22
       - name: "Proof: the core boots with every kit off"
         timeout-minutes: 20
+        env:
+          STUDIO_BACKEND_BIN: ${{ github.workspace }}/studio-backend/target/release/studio-backend
         run: node ../scripts/core-boot-proof.mjs
 
   # The one frontend (studio-frontend/: the FrontX shell and its kits,
@@ -550,6 +672,68 @@ jobs:
       - run: node --test kits/ide/theia/browser-app/scripts/start-browser.test.js
       # The agent guard's refusals, through the permission hook OpenCode calls.
       - run: node --test kits/ide/theia/studio/opencode/glasshouse-guard/index.test.mjs
+
+  # The Theia packages' own unit tests (kits/ide/theia: studio and
+  # gearbox-studio under jest, studio-kits-view, product-ext, gdl-language),
+  # some two hundred files no job ran before. Each package by its own runner,
+  # one step each and every step run, so one red package does not hide the
+  # next. On a change under kits/ide/theia (the theia filter) and on every
+  # main push. `--ignore-scripts`: the root's prepare builds every package
+  # and its postinstall patches the AI extensions; the tests need neither.
+  # Not drawio-editor's acceptance suites, electron-app's or the Playwright
+  # e2e: they need a build, Electron or a browser.
+  # TODO(#1377): non-blocking until studio's seven failing tests on main
+  # pass; then drop continue-on-error and add the job to test-complete.
+  test-theia-packages:
+    name: Theia packages' unit tests
+    needs: test-changes
+    continue-on-error: true
+    if: needs.test-changes.outputs.theia == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ${{ (vars.STUDIO_FORCE_GITHUB_HOSTED == 'true' || github.repository != 'constructorfabric/studio-web' || github.event.pull_request.head.repo.fork) && 'ubuntu-latest' || 'studio-large' }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: kits/ide/theia
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      PUPPETEER_SKIP_DOWNLOAD: 'true'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.inputs.source_ref || github.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          # 24: gdl-language's tests import .ts, which Node 22 on the runner
+          # does not strip.
+          node-version: 24
+          cache: npm
+          cache-dependency-path: kits/ide/theia/package-lock.json
+      - name: Install
+        id: install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: studio
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: kits/ide/theia/studio
+        run: npm test -- --ci
+      - name: gearbox-studio
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: kits/ide/theia/gearbox-studio
+        run: npm test -- --ci
+      - name: studio-kits-view
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: kits/ide/theia/studio-kits-view
+        run: npm test -- --ci
+      - name: product-ext
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: kits/ide/theia/product-ext
+        run: npm test
+      - name: gdl-language
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: kits/ide/theia/gdl-language
+        run: npm test
 
   # The one check that spans both trees: every URL the portal calls has
   # to exist in the backend's committed API surface (rule G3 of
@@ -971,13 +1155,14 @@ jobs:
     # the pull-request run of a branch in this repository: test-changes
     # skips it (its push run tests the commit), and so does this gate.
     name: 1. Tests passed
-    needs: [test-changes, test-backend, test-frontend, test-api-usage, test-theia-session-gate, test-infra, test-deployment-config]
+    needs: [test-changes, test-backend, smoke-backend, test-frontend, test-api-usage, test-theia-session-gate, test-infra, test-deployment-config]
     if: >-
       always() &&
       github.event.inputs.operation != 'Deploy existing images' &&
       (needs.test-changes.result == 'success' || needs.test-changes.result == 'skipped') &&
       (github.event_name != 'pull_request' || needs.test-changes.result == 'success') &&
       (needs.test-backend.result == 'success' || needs.test-backend.result == 'skipped') &&
+      (needs.smoke-backend.result == 'success' || needs.smoke-backend.result == 'skipped') &&
       (needs.test-frontend.result == 'success' || needs.test-frontend.result == 'skipped') &&
       needs.test-api-usage.result == 'success' &&
       (needs.test-theia-session-gate.result == 'success' || needs.test-theia-session-gate.result == 'skipped') &&
@@ -1114,6 +1299,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: studio-backend
+          # The release build's one cache entry, shared with smoke-backend,
+          # which builds the same command earlier in the run.
+          shared-key: studio-backend-release
           # Only main saves. Every branch and PR can restore main's cache, but
           # their own (1-2 GB each) pushed the repository past its 10 GB limit
           # and evicted main's, and a cold release build takes ~19 min, not ~6.
