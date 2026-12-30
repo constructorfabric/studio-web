@@ -1775,7 +1775,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo apt-get update -q
-          sudo apt-get install -yq libguestfs-tools qemu-utils
+          sudo apt-get install -yq libguestfs-tools qemu-utils qemu-system-x86 ovmf cloud-image-utils
           # libguestfs boots the host's kernel, which Ubuntu keeps root-only.
           sudo chmod 0644 /boot/vmlinuz-*
           # virt-customize --install needs the appliance's network. libguestfs
@@ -1843,6 +1843,16 @@ jobs:
           bash build.sh
           out=$(ls -d session-build.*)
           echo "VM_OUT=$PWD/$out" >> "$GITHUB_ENV"
+      # The disk boots and takes an address: QEMU starts it under BIOS
+      # (SeaBIOS, a cloud's default) and under UEFI (OVMF on q35, what the
+      # Glance image's hw_firmware_type/hw_machine_type ask for), with KVM
+      # and a NoCloud seed asking for DHCPv4, and waits for the guest to
+      # print its IPv4 on the serial console. A disk that fails under either
+      # fails the job before anything is pushed: an OpenStack server of it
+      # would go ACTIVE with an empty console, or with no IPv4.
+      - name: Boot the guest disk under BIOS and UEFI to a DHCP address
+        working-directory: kits/vm-sessions/image
+        run: bash boot-check.sh "$VM_OUT/session.qcow2" bios uefi
       # The guest's root filesystem, read out of the disk and scanned with
       # the gate the session image's findings are held to: no fixable
       # CRITICAL. A finding fails the job before anything is pushed. The

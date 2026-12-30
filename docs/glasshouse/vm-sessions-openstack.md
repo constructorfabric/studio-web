@@ -65,7 +65,11 @@ push) and for the studio edition:
    summary the containerDisk by digest,
    `<registry>/<repo>/cf-studio-session-vm[-<edition>]@sha256:<digest>`, the
    session image it holds and the disk's SHA-512, and scans it with the
-   session image's severity gate.
+   session image's severity gate. Before pushing, the job boots the disk in
+   QEMU under BIOS and under UEFI and waits for the guest to report the
+   IPv4 it took by DHCP on the serial console
+   (`kits/vm-sessions/image/boot-check.sh`): a guest image that does not
+   boot to an address under both is never published.
 
 The base disk is pinned in `kits/vm-sessions/image/base-image.env`; a newer
 Ubuntu release is a reviewed change of that file. The guest has no network
@@ -187,11 +191,14 @@ The script (`scripts/openstack/publish-session-image.sh --help`):
   the build recorded;
 - uploads it as a **private** image (`qcow2`, `bare`) with the properties
   `cf_studio_artifact`, `cf_studio_session_image`, `cf_studio_revision`,
-  `hw_qemu_guest_agent=yes`, `hw_disk_bus=virtio`, `hw_vif_model=virtio`;
+  `hw_qemu_guest_agent=yes`, `hw_disk_bus=virtio`, `hw_vif_model=virtio`,
+  and the firmware hints `hw_firmware_type=uefi`, `hw_machine_type=q35`
+  (see "Firmware" below);
 - waits for it to be active and compares Glance's `os_hash_value` with the
   SHA-512, and deletes the new image when it does not match;
 - on a rerun with the same reference, reuses the active image of that
-  containerDisk once its hash checks out, and uploads nothing;
+  containerDisk once its hash checks out, and uploads nothing (it sets the
+  firmware hints on it where an older run left them out);
 - prints the **image id** and the **SHA-512**: the kit's `image` and `sha512`.
 
 It reads the credential from the environment only and prints no secret. With
@@ -203,6 +210,27 @@ the previous two that no server boots from, and deletes nothing; `--prune
 --apply` deletes them. `--prune-only` (with the repository, no upload) does
 the same and keeps the newest three releases. A server that booted from a volume holds its own copy,
 so it does not keep an image alive.
+
+### Firmware
+
+Studio's guest image must boot with **UEFI** on a q35 machine:
+`hw_firmware_type=uefi`, `hw_machine_type=q35` on the Glance image. Studio
+and the script set both on every image they publish, and on an image of
+theirs an older release published without them. With a cloud's default BIOS
+firmware an older build's disk went ACTIVE in seconds with an empty console
+log; current builds boot under BIOS as well (CI checks both), but the hints
+stay. An image you publish yourself and name under Advanced needs them too:
+
+```sh
+openstack image set --property hw_firmware_type=uefi \
+  --property hw_machine_type=q35 <image-id>
+```
+
+Without `hw_firmware_type` the readiness check `image` passes with a warning
+that says so. A server whose console log stays empty for minutes after it
+goes ACTIVE is the sign of a firmware the disk does not boot with; a
+console log with `Failed to configure DHCPv4 client` and no IPv4 is an
+older build without `/etc/machine-id` (rebuild and publish a current one).
 
 ## 4. The kit's settings
 

@@ -208,6 +208,8 @@ async fn a_cloud_that_refuses_uploads_gets_the_image_through_a_volume() {
         assert_eq!(image["cf_studio_disk_sha512"], stand.sha512.as_str());
         assert_eq!(image["cf_studio_revision"], outcome.revision.as_str());
         assert_eq!(image["hw_disk_bus"], "virtio");
+        assert_eq!(image["hw_firmware_type"], "uefi");
+        assert_eq!(image["hw_machine_type"], "q35");
         assert!(
             image["cf_studio_session_image"]
                 .as_str()
@@ -296,16 +298,21 @@ async fn a_raw_image_an_older_release_imported_is_reused() {
             .unwrap();
         image["disk_format"] = json!("raw");
         image["os_hash_value"] = json!(raw_sha512());
-        image
-            .as_object_mut()
-            .unwrap()
-            .remove("cf_studio_raw_sha512");
+        let props = image.as_object_mut().unwrap();
+        props.remove("cf_studio_raw_sha512");
+        // Nor the firmware hints, which came later.
+        props.remove("hw_firmware_type");
+        props.remove("hw_machine_type");
     }
     let again = stand.publish().await.unwrap();
     assert!(again.reused);
     assert_eq!(again.image_id, outcome.image_id);
     assert_eq!(again.sha512, raw_sha512());
     assert_eq!(stand.posts("/volumes").len(), 1);
+    // Given the firmware hints in place.
+    let image = stand.image(outcome.image_id);
+    assert_eq!(image["hw_firmware_type"], "uefi");
+    assert_eq!(image["hw_machine_type"], "q35");
 }
 
 #[tokio::test]
