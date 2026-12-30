@@ -86,6 +86,11 @@ const knownChecks = new Set(['cloud', 'image', 'security_group', 'backend_path',
  * steps as cards, each with where it stands — ① the cloud, ② readiness, ③
  * sizes, ④ where sessions run; the rest under Advanced, folded.
  */
+/** The wall clock, read in handlers (React's purity rule refuses `Date.now()` in a component's body). */
+function clock(): number {
+  return Date.now();
+}
+
 export function SettingsScreen() {
   const { t, loading } = useText();
   const [view, setView] = useState<View>();
@@ -212,7 +217,7 @@ export function SettingsScreen() {
       // The check may have filled what Studio manages: read the settings again.
       adopt(await api().read.fetch({ staleTime: 0 }));
       setReport(checked.report);
-      setNow(Date.now());
+      setNow(clock());
       return checked.report;
     } catch (e) {
       setMessage(failure(e));
@@ -258,7 +263,7 @@ export function SettingsScreen() {
     const switching = form.runtime === 'vms' && view?.settings?.runtime !== 'vms';
     if (!switching) return save();
     let latest = report;
-    if (stale(latest, Date.now())) latest = await check();
+    if (stale(latest, clock())) latest = await check();
     if (!usable(latest)) {
       setMessage(t('readiness_failed'));
       return;
