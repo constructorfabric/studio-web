@@ -63,6 +63,19 @@ import { effectiveLists, launchPolicy, shellPattern, toolAllowed } from "./lists
 
 const PREFIX = "Glasshouse boundary: ";
 const SECRET_ENV = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;
+// The only variables a command the agent starts gets from the session: what a shell, the locale, the terminal and the
+// toolchains in the image read. Everything else stays with the IDE: the session's own settings (STUDIO_*, the agent
+// server's, the editor's) can carry a repository's credentials or an address with a key in it under any name, so a
+// command gets an allow list, not a list of names to remove. A name the list keeps is still dropped when it reads as
+// a secret (SECRET_ENV: NODE_AUTH_TOKEN, CARGO_REGISTRY_TOKEN).
+const COMMAND_ENV_NAMES = new Set(["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "COLORTERM", "LANG", "LANGUAGE",
+  "TZ", "PWD", "OLDPWD", "SHLVL", "HOSTNAME", "EDITOR", "VISUAL", "PAGER", "COLOR", "NO_COLOR", "FORCE_COLOR", "CI",
+  "DEBUG", "NODE_ENV", "NODE_VERSION", "YARN_VERSION", "TMPDIR", "TMP", "TEMP", "GIT_TERMINAL_PROMPT", "JAVA_HOME",
+  "GOPATH", "GOROOT", "GOCACHE", "GOMODCACHE", "GOFLAGS", "PYTHONPATH", "VIRTUAL_ENV"]);
+const COMMAND_ENV_PREFIXES = ["LC_", "XDG_", "npm_config_", "COREPACK_", "CARGO_", "RUSTUP_", "GLASSHOUSE_PNPM_"];
+/** A variable of the session that a command the agent starts may see. */
+const commandEnvAllowed = (name) =>
+  (COMMAND_ENV_NAMES.has(name) || COMMAND_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))) && !SECRET_ENV.test(name);
 // Anything that chains, substitutes or redirects turns one allowed command into another.
 const SHELL_META = /[;&|`$<>\n\r\\]/;
 // Commands that read the repository and run none of its code: they may name protected paths, and get no output folders.
@@ -2417,7 +2430,7 @@ export default {
 
     await ctx.shell.hook("create.before", (event) => {
       for (const name of Object.keys(event.env)) {
-        if (SECRET_ENV.test(name)) delete event.env[name];
+        if (!commandEnvAllowed(name)) delete event.env[name];
       }
       event.env[COMMAND_MARK] = mark;
       if (fenced) {
