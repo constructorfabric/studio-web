@@ -223,7 +223,12 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
     protected links, `/app`, the home folder and `/tmp` are read-only for it
     and for everything it starts;
   - the launcher is a child subreaper, and ends every process the command
-    started when it ends;
+    started when it ends. When no other command of the agent runs, a command
+    still running when its tool call ends (OpenCode moves it to the background
+    at its timeout) is stopped through its launcher first, so what it detached
+    is ended too, before the guard ends what is left and checks the files.
+    While another command runs, the guard ends only orphaned processes, so a
+    launcher that still has its parent is left running, as before;
   - in both modes the agent's commands run one at a time: a command sent while
     another runs waits until that one has ended and the guard has checked
     after it, so nothing of another command is running while the guard puts
