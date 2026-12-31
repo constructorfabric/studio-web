@@ -1,0 +1,1 @@
+This candidate asks a different question. Passage B says a value was replaced, retired or no longer holds. It conflicts when passage A, stated as in force now, still gives that replaced value: the text describes what is gone. It does not conflict when A is itself history, or says the same thing B says (that the value was replaced).

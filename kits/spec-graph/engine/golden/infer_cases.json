@@ -1,0 +1,50 @@
+{
+ "gears": {
+  "files": {}
+ },
+ "documents": {
+  "files": {},
+  "scope": {
+   "documents": "docs",
+   "project": "shop"
+  }
+ },
+ "languages and records": {
+  "scope": {
+   "documents": "docs",
+   "project": "shop"
+  },
+  "project": {
+   "code": {
+    "markers": [
+     "**/*.rs"
+    ],
+    "exclude": [
+     "**/*.sql",
+     "**/*.lock"
+    ]
+   },
+   "anchors": "github"
+  },
+  "files": {
+   "docs/spec/PRD.md": "---\nstatus: Accepted\n---\n# PRD\n## Search\n- [ ] `p1` - **ID**: `cpt-x-demo-fr-search`\n\nFind.\n",
+   "docs/spec/DESIGN.md": "---\nstatus: \"draft-ish\"\n---\n# Design\n## Flow\n- [ ] `p1` - **ID**: `cpt-x-demo-flow-search`\n\nRealizes `cpt-x-demo-fr-search`.\n\n1. [x] - `p1` - Look it up - `inst-look`\n",
+   "docs/alone/PRD.md": "# PRD\n",
+   "docs/typed.md": "---\ntype: PRD\nstatus: superseded by x\n---\n# Typed\n",
+   "docs/decisions/0001-a.md": "# 1. Use a queue\n",
+   "docs/decisions/0002-b.md": "# 2. Use a cache\n",
+   "docs/decisions/0003-c.md": "# 3. Use a log\n",
+   "docs/more/adrs/0001-a.md": "# 1. One only\n",
+   "app/a.ts": "// @cpt-begin:cpt-x-demo-flow-search:p1:inst-look\nlook()\n// @cpt-end:cpt-x-demo-flow-search:p1:inst-look\n",
+   "app/b.ts": "// @cpt-flow:cpt-x-demo-flow-search:p1\n",
+   "app/c.ts": "// @cpt-flow:cpt-x-demo-flow-gone:p1\n",
+   "app/one.sql": "-- @cpt-flow:cpt-x-demo-flow-search:p1\n",
+   "app/two.sql": "-- @cpt-flow:cpt-x-demo-flow-search:p1\n",
+   "app/three.sql": "-- @cpt-flow:cpt-x-demo-flow-search:p1\n",
+   "app/one.py": "# @cpt-flow:cpt-x-demo-flow-search:p1\n",
+   "app/e.ts": "// @cpt-begin:cpt-x-demo-flow-search:p1\nlook()\n// @cpt-end:cpt-x-demo-flow-search:p1\n",
+   "app/notes.ts": "// see the `@cpt-*` markers elsewhere\n",
+   ".hidden/a.ts": "// @cpt-flow:cpt-cf-pay-flow-till:p1\n"
+  }
+ }
+}

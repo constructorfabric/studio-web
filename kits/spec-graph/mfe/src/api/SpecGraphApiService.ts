@@ -1,18 +1,20 @@
 /**
- * What the Spec graph kit calls: studio-spec-graph, the gear in front of the
- * spec-graph service. Every route takes `?project_id=`.
+ * What the Spec graph kit calls: its gear, studio-spec-graph. Every route takes `?project_id=`.
  */
 
 import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-frontx/react';
 import type {
   Calibration,
   Decision,
+  FactDot,
+  Facts,
   GraphNode,
   Metrics,
   Neighbors,
   Ontology,
   Picture,
   SearchHit,
+  SharedConcept,
   OpenPullRequest,
   ProfileInference,
   RuleOverride,
@@ -41,8 +43,12 @@ export class SpecGraphApiService extends BaseApiService {
     ({ projectId }) => `${BASE}/project?${q({ project_id: projectId })}`
   );
 
-  readonly findings = this.protocol(RestEndpointProtocol).queryWith<SpecGraphFindingList, { projectId: string }>(
-    ({ projectId }) => `${BASE}/findings?${q({ project_id: projectId })}`
+  readonly findings = this.protocol(RestEndpointProtocol).queryWith<
+    SpecGraphFindingList,
+    { projectId: string; dismissed?: boolean }
+  >(
+    ({ projectId, dismissed }) =>
+      `${BASE}/findings?${q({ project_id: projectId, limit: '500', ...(dismissed ? { dismissed: 'true' } : {}) })}`
   );
 
   /** Every deterministic finding now, at the project's branch. */
@@ -69,6 +75,14 @@ export class SpecGraphApiService extends BaseApiService {
     >('POST', `${BASE}/findings/${encodeURIComponent(fingerprint)}/decision?${q({ project_id: projectId })}`);
   }
 
+  /** Take a decision back, its label with it: a dismissed finding shows again. */
+  undecide(projectId: string, fingerprint: string) {
+    return this.protocol(RestEndpointProtocol).mutation<unknown, Record<string, never>>(
+      'DELETE',
+      `${BASE}/findings/${encodeURIComponent(fingerprint)}/decision?${q({ project_id: projectId })}`
+    );
+  }
+
   /** The project's open pull requests (Studio's sync of its repositories). */
   readonly openPullRequests = this.protocol(RestEndpointProtocol).queryWith<
     { items: OpenPullRequest[]; total: number },
@@ -79,7 +93,7 @@ export class SpecGraphApiService extends BaseApiService {
   review(projectId: string) {
     return this.protocol(RestEndpointProtocol).mutation<
       { review: Review | null; run: Run | null },
-      { base: string; head: string; model: boolean }
+      { base: string; head: string; model: boolean; key?: string }
     >('POST', `${BASE}/reviews?${q({ project_id: projectId })}`);
   }
 
@@ -97,7 +111,7 @@ export class SpecGraphApiService extends BaseApiService {
   startRun(projectId: string) {
     return this.protocol(RestEndpointProtocol).mutation<
       { run: Run },
-      { job: 'index' | 'prepare' | 'contradictions' | 'realization'; params?: Record<string, unknown> }
+      { job: 'index' | 'prepare' | 'contradictions' | 'realization'; params?: Record<string, unknown>; key?: string }
     >('POST', `${BASE}/runs?${q({ project_id: projectId })}`);
   }
 
@@ -106,17 +120,11 @@ export class SpecGraphApiService extends BaseApiService {
     ({ projectId }) => `${BASE}/reviews?${q({ project_id: projectId })}`
   );
 
-  /** The project's Git sources (the first is the one the graph reads by default). */
-  readonly sources = this.protocol(RestEndpointProtocol).queryWith<
-    { items: { name: string }[] },
-    { projectId: string }
-  >(({ projectId }) => `/studio-git/v1/sources?${q({ project_id: projectId })}`);
-
   /** Search the project's graph (full text and vectors). */
   search(projectId: string) {
     return this.protocol(RestEndpointProtocol).mutation<
       { answer: SearchHit[] | { hits?: SearchHit[] } },
-      { query: string; limit?: number }
+      { query: string; limit?: number; types?: string[] }
     >('POST', `${BASE}/graph/search?${q({ project_id: projectId })}`);
   }
 
@@ -129,7 +137,20 @@ export class SpecGraphApiService extends BaseApiService {
     { projectId: string; key: string }
   >(({ projectId, key }) => `${BASE}/graph/neighbors?${q({ project_id: projectId, key })}`);
 
-  /** The graph around one node, `depth` hops out; `types` keeps only those nodes on the way. */
+  readonly facts = this.protocol(RestEndpointProtocol).queryWith<{ answer: Facts }, { projectId: string; key: string }>(
+    ({ projectId, key }) => `${BASE}/graph/facts?${q({ project_id: projectId, key })}`
+  );
+
+  readonly sharedConcepts = this.protocol(RestEndpointProtocol).queryWith<
+    { answer: { concepts: SharedConcept[] } },
+    { projectId: string }
+  >(({ projectId }) => `${BASE}/graph/shared-concepts?${q({ project_id: projectId })}`);
+
+  readonly factMap = this.protocol(RestEndpointProtocol).queryWith<{ answer: { facts: FactDot[] } }, { projectId: string }>(
+    ({ projectId }) => `${BASE}/graph/fact-map?${q({ project_id: projectId })}`
+  );
+
+  /** The graph around one node, `depth` hops out; `types` keeps only those of the nodes found. */
   readonly subgraph = this.protocol(RestEndpointProtocol).queryWith<
     { answer: Picture },
     { projectId: string; key: string; depth: number; types: string }
@@ -171,7 +192,7 @@ export class SpecGraphApiService extends BaseApiService {
     ({ projectId }) => `${BASE}/calibration?${q({ project_id: projectId })}`
   );
 
-  /** Keep the project's rule overrides in the service (an empty list clears them). */
+  /** Keep the project's rule overrides (an empty list clears them). */
   setRules(projectId: string) {
     return this.protocol(RestEndpointProtocol).mutation<{ answer: unknown }, { rules: RuleOverride[] }>(
       'PUT',
@@ -179,12 +200,12 @@ export class SpecGraphApiService extends BaseApiService {
     );
   }
 
-  /** The project's profile in force, where each key came from, and the overrides the service keeps. */
+  /** The project's profile in force, where each key came from, and the overrides kept. */
   readonly profile = this.protocol(RestEndpointProtocol).queryWith<{ answer: ProfileView }, { projectId: string }>(
     ({ projectId }) => `${BASE}/profile?${q({ project_id: projectId })}`
   );
 
-  /** Keep the project's profile overrides in the service (an empty object clears them). */
+  /** Keep the project's profile overrides (an empty object clears them). */
   setProfile(projectId: string) {
     return this.protocol(RestEndpointProtocol).mutation<{ answer: unknown }, { overrides: Record<string, unknown> }>(
       'PUT',

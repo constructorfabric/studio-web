@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Picture } from '../api/types';
 import {
   apart,
+  labelPlace,
   areaOf,
   clusters,
   ontologyPicture,
@@ -14,10 +15,42 @@ import {
   colourBy,
   layoutAround,
   layoutIslands,
+  layoutWhole,
   leaders,
   toGraph,
   CLUSTER_COLOURS,
 } from './picture';
+
+describe('concepts on the whole graph', () => {
+  it('puts them amid their documents and moves nothing else', () => {
+    const p = twoAreas();
+    const [a, b] = [p.nodes[0].key, p.nodes[p.nodes.length - 1].key];
+    const about = (from: string, to: string) => ({ from, to, type: 'about', kind: 'static' as const });
+    const names = ['concept:x:one', 'concept:x:two'];
+    const more: Picture = {
+      ...p,
+      nodes: [...p.nodes, ...names.map((key) => ({ key, type: 'concept' }))],
+      edges: [...p.edges, ...names.flatMap((n) => [about(n, a), about(n, b)])],
+    };
+    const before = layoutWhole(p).g;
+    const { g } = layoutWhole(more);
+    for (const n of p.nodes)
+      for (const what of ['x', 'y', 'size'] as const) expect(g.getNodeAttribute(n.key, what)).toBe(before.getNodeAttribute(n.key, what));
+    const x = (k: string) => g.getNodeAttribute(k, 'x');
+    expect(x(names[0])).toBeCloseTo((x(a) + x(b)) / 2);
+    // its facts around the documents, the concept between them
+    const facts = [a, b].map((to, i) => ({ key: `fact:${i}`, to }));
+    const drawn = layoutWhole({
+      ...p,
+      nodes: [...p.nodes, { key: names[0], type: 'concept' }, ...facts.map(({ key }) => ({ key, type: 'fact' }))],
+      edges: [...p.edges, ...facts.flatMap(({ key, to }) => [{ ...about(key, to), type: 'stated_in' }, about(key, names[0])])],
+    }).g;
+    expect(drawn.neighbors(names[0]).sort()).toEqual(['fact:0', 'fact:1']);
+    expect(drawn.getNodeAttribute(names[0], 'x')).toBeCloseTo((drawn.getNodeAttribute('fact:0', 'x') + drawn.getNodeAttribute('fact:1', 'x')) / 2);
+    // one of the same documents beside it, not on it
+    expect(x(names[1])).not.toBeCloseTo(x(names[0]));
+  });
+});
 
 /** Two components of four documents each, linked once. */
 function twoAreas(): Picture {
@@ -185,13 +218,15 @@ describe('graph pictures for sigma', () => {
         'decision.status-superseded',
         'reference.misattributed',
         'bloat.near-duplicate',
+        'orphan.code-marker',
+        'marker.malformed',
       ].map(familyOf),
-    ).toEqual(['contradiction', 'coverage', 'links', 'reach', 'stale', 'status', 'reference', 'other']);
+    ).toEqual(['contradiction', 'coverage', 'links', 'reach', 'stale', 'status', 'reference', 'other', 'marker', 'marker']);
     expect(
       new Set(
-        ['contradiction', 'coverage', 'links', 'reach', 'stale', 'status', 'reference', 'other'].map(familyColour),
+        ['contradiction', 'coverage', 'links', 'reach', 'stale', 'status', 'reference', 'marker', 'other'].map(familyColour),
       ).size,
-    ).toBe(8);
+    ).toBe(9);
     expect(ruleOf('link.resolves: docs/a.md -> docs/b.md')).toBe('link.resolves');
   });
 
@@ -255,6 +290,17 @@ describe('graph pictures for sigma', () => {
     const kept = apart([at('a', 0, 0), at('b', 50, 6), at('c', 0, 30), at('d', 90, 34)]);
     expect([...kept]).toEqual(['a', 'c']);
     expect([...apart([at('b', 50, 6), at('a', 0, 0)])]).toEqual(['b']);
+  });
+
+  it('puts a label on the side of its node with room for it', () => {
+    expect(labelPlace(100, 5, 80, 400)).toEqual({ at: 108, width: 80 }); // right of the node
+    expect(labelPlace(350, 5, 80, 400)).toEqual({ at: 262, width: 80 }); // the edge would cut it: left
+    expect(labelPlace(150, 5, 300, 400)).toEqual({ at: 158, width: 238 }); // room on neither side: cut on the wider
+    expect(labelPlace(250, 5, 300, 400)).toEqual({ at: 4, width: 238 });
+    expect(labelPlace(450, 5, 80, 400)).toEqual({ at: 458, width: 80 }); // out of sight: as it was
+    // a label moved left covers what is there
+    const at = (key: string, x: number) => ({ key, x, y: 0, r: 5, width: 80 });
+    expect([...apart([at('edge', 350), at('there', 200)], 20, 400)]).toEqual(['edge']);
   });
 
   it("ends a document's label with its file in the focus, once", () => {

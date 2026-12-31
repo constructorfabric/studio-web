@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {"rule": "template.unfilled", "gate": "advise"},
+    {"rule": "encoding.utf8", "enabled": false},
+    {"rule": "contradiction.value", "gate": "block"},
+    {"rule": "no.such", "gate": "advise"},
+    {"id": "gts.cf.ns.spec.rule.v1~cf.shop.rules.done_unrealized.v1", "rule": "shop.done-unrealized",
+     "title": "Done and realized by nothing", "kind": "coverage", "gate": "block",
+     "selector": {"node": "requirement", "where": {"done": true},
+                  "exclude": {"name": {"matches": "import"}},
+                  "when": {"none": [{"edge": "defined_in", "dir": "out", "count": {">": 1}}]},
+                  "require": {"any": [{"edge": "realizes", "dir": "in"},
+                                      {"path": [{"edge": "addresses", "dir": "in"},
+                                                {"edge": "materialized_by", "dir": "out"}]}]},
+                  "says": "is ticked, and nothing realizes it"}},
+    {"id": "gts.cf.ns.spec.rule.v1~cf.shop.rules.busy.v1", "rule": "shop.busy",
+     "title": "Too many links", "kind": "coverage", "gate": "advise",
+     "selector": {"node": "document", "forbid": {"edge": "links_to", "count": {">=": 2}}}},
+    {"id": "gts.cf.ns.spec.rule.v1~cf.shop.rules.titles.v1", "rule": "shop.titles",
+     "title": "A short title", "kind": "datalog", "gate": "advise",
+     "program": "finding(D, \"short\") :- node(D, \"document\"), prop(D, \"title\", T), match(T, \"^.{1,5}$\").\n"}
+  ]
+}

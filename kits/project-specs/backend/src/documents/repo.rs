@@ -641,6 +641,18 @@ impl DocumentsRepo {
         Ok(())
     }
 
+    /// Forget a decision; the finding is undecided again.
+    pub async fn delete_spec_decision(&self, workspace_id: Uuid, id: Uuid) -> Result<()> {
+        let conn = self.db.conn()?;
+        spec_decision::Entity::delete_many()
+            .filter(spec_decision::Column::Id.eq(id))
+            .secure()
+            .scope_with(&AccessScope::for_tenant(workspace_id))
+            .exec(&conn)
+            .await?;
+        Ok(())
+    }
+
     // ── review requests and approvals ───────────────────────────────────────
 
     /// Record a request, and mark every earlier open request on the same

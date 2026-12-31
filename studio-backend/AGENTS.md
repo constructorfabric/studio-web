@@ -100,7 +100,7 @@ a request. Design: `../docs/design/studio-artifact-ingest.md`,
   a server from `crate::test_pg`. A suite that runs migrations uses
   `fresh_database`, not the shared DSN: two suites migrating the shared
   database at once collide on the `_test` history table.
-- **Connection budget.** Each gear pool counts against `max_connections: 160`
+- **Connection budget.** Each gear pool counts against `max_connections: 164`
   on pg_main, and two replicas must fit. Give a new gear `pool.max_conns: 2`
   unless it needs more, and update the arithmetic in `config/k8s.yaml` and
   `deploy/k8s/cloudnative-pg/README.md`.
@@ -119,7 +119,7 @@ fails. Need more? Add it to the owner's `sdk` or `port`.
 `Cargo.lock` and one `target/`: the assembly (`assembly/`, package
 `studio-backend`, which builds the `studio-backend` binary), the kits' ports
 (`crates/*`), the vendored plugin (`plugins/*`) and every kit's crate
-(`../kits/*/backend`, `../kits/*/e2e`, `../kits/shared/*`).
+(`../kits/*/backend`, `../kits/*/e2e`, `../kits/*/engine`, `../kits/shared/*`).
 
 - **The core depends on no kit's crate**
   (`assembly::core_kit_tests::the_core_depends_on_no_kit_crate`), so no

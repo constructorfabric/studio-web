@@ -26,7 +26,7 @@ use super::entity::{
     spec_term, spec_upload,
 };
 use super::model_table::{ModelTable, TableRow, TableStorage, need, object_id};
-use super::repo::{DocScope, DocumentsRepo, spec_review_id, spec_upload_id};
+use super::repo::{DocScope, DocumentsRepo, spec_decision_id, spec_review_id, spec_upload_id};
 use studio_kit_ports::objects::{OrgObjects, TypeNeed};
 
 macro_rules! row {
@@ -1130,6 +1130,29 @@ impl DocumentsData {
                 .await;
         }
         self.repo.put_spec_decision(m).await
+    }
+
+    pub async fn delete_spec_decision(
+        &self,
+        ctx: &SecurityContext,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        fingerprint: &str,
+    ) -> Result<()> {
+        let id = spec_decision_id(project_id, fingerprint);
+        if let Some((port, ref ctx)) = at!(
+            self,
+            ctx,
+            spec_decision::Model,
+            workspace_id,
+            all_spec_decisions
+        ) {
+            self.table
+                .remove::<spec_decision::Model>(ctx, port.as_ref(), &[id])
+                .await?;
+            return Ok(());
+        }
+        self.repo.delete_spec_decision(workspace_id, id).await
     }
 
     async fn in_project<T: TableRow>(

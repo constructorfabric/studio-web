@@ -16,6 +16,7 @@ describe('OntologyView', () => {
           },
           keys: 'documents by doc:<path>',
           counts: { requirement: 225, document: 83, phantom_node: 49 },
+          undefined: { markers: 40, ids: 9, headings: 0, files: 0 },
         }}
         t={t}
       />
@@ -24,6 +25,9 @@ describe('OntologyView', () => {
     expect(rows[1]).toContain('requirement225');
     expect(rows[2]).toContain('document83');
     expect(screen.getByText('phantom_node')).toBeTruthy();
+    // what they are, without the kinds it has none of
+    expect(rows[3]).toContain('undefined_markersundefined_ids');
+    expect(rows[3]).not.toContain('undefined_files');
     expect(screen.getAllByText('design_element → requirement')).toHaveLength(2);
     expect(screen.getByText('ontology_judged')).toBeTruthy();
     expect(screen.getByText('documents by doc:<path>')).toBeTruthy();

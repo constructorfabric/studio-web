@@ -62,6 +62,43 @@ describe('PullsView', () => {
     expect(screen.getByText(/threads_one/)).toBeTruthy();
   });
 
+  it('shows both sides of a contradiction, the pull request own line first, without Markdown', async () => {
+    const at = (line: number, quote: string) => ({ section: null, line_start: line, line_end: line, quote });
+    const finding = {
+      id: 'fp9', rule: 'contradiction.value', detector: 'spec_graph', severity: 'medium', gate: 'advise', title: 'Two values for one thing',
+      message: 'The `retention` differs', anchor: at(9, 'kept for **30 days**'), related: [{ path: 'docs/faq.md', anchor: at(5, 'kept for 90 days') }],
+      evidence: [], source: 'llm:m', suggestion: { path: 'docs/faq.md', line_start: 5, line_end: 5, text: 'kept for 30 days' },
+    };
+    const said = {
+      ...review,
+      threads: [{ path: 'docs/faq.md', line: 5, rule: finding.rule, gate: 'advise', fingerprints: ['fp9'], body: '**Advisory** · x\n- `a`' }],
+      documents: [{ path: 'docs/PRD.md', detector: 'spec_graph', findings: [finding] }],
+    };
+    service.review = () => ({ fetch: () => Promise.resolve({ review: said, run: null }) });
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    fireEvent.click(await screen.findByText('review'));
+    expect((await screen.findByText('review_here')).parentElement?.textContent).toBe('review_heredocs/faq.md:5 — «kept for 90 days»');
+    expect(screen.getByText('review_there').parentElement?.textContent).toBe('review_theredocs/PRD.md:9 — «kept for 30 days»');
+    expect(screen.getByText('The retention differs')).toBeTruthy();
+    expect(screen.getByText('suggestion_either {"here":"docs/faq.md:5","other":"docs/PRD.md:9"}')).toBeTruthy();
+    expect(screen.getAllByText('gate_advise')).toHaveLength(1);
+    expect(screen.getAllByText('contradiction.value')).toHaveLength(1);
+  });
+
+  it('does not say model reviews are not prepared once a run read the facts', async () => {
+    const at = (run: object) => () => ({ fetch: () => Promise.resolve({ items: [{ id: 'i', job: 'index', state: 'succeeded', ...run }], total: 0 }) });
+    service.runs = ({ job }: { job: string }) => at({ result: job === 'index' ? { facts: 12 } : null, state: job === 'index' ? 'succeeded' : 'failed' })();
+    const { unmount } = render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    await screen.findByText('review');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText('pulls_not_prepared')).toBeNull();
+    unmount();
+    // an index of the structure alone read none
+    service.runs = ({ job }: { job: string }) => at({ result: {}, state: job === 'index' ? 'succeeded' : 'failed' })();
+    render(<PullsView projectId="p1" repository="o/r" defaultBase="main" t={t} />);
+    expect(await screen.findByText('pulls_not_prepared')).toBeTruthy();
+  });
+
   it('follows a model review run to its end', async () => {
     const states = ['running', 'succeeded'];
     service.review = () => ({
@@ -76,7 +113,7 @@ describe('PullsView', () => {
             job: 'review',
             state,
             error: null,
-            result: state === 'succeeded' ? { ...review, stats: { model_cost_usd: 0.0376 } } : null,
+            result: state === 'succeeded' ? review : null,
           },
         });
       },
@@ -84,7 +121,6 @@ describe('PullsView', () => {
     render(<PullsView projectId="p1" repository="o/r" defaultBase="spec-quality-demo" t={t} />);
     fireEvent.click(await screen.findByText('review_model'));
     expect(await screen.findByText('gears/system/oagw/docs/DESIGN.md:124')).toBeTruthy();
-    expect(screen.getByText(/0\.038/)).toBeTruthy();
   });
 
   it('lists only the repository the graph reads, so the same branch elsewhere is not reviewed', async () => {
@@ -156,7 +192,7 @@ describe('PullsView', () => {
           run:
             reads < 2
               ? { id: 'r7', job: 'review', state: 'running', error: null, result: null, progress: { stage: 'embeddings', done: 64, total: 900 } }
-              : { id: 'r7', job: 'review', state: 'succeeded', error: null, result: { ...review, stats: { model_cost_usd: 0.02 } } },
+              : { id: 'r7', job: 'review', state: 'succeeded', error: null, result: review },
         });
       },
     });
@@ -185,7 +221,7 @@ describe('PullsView', () => {
     service.run = () => ({
       fetch: () =>
         Promise.resolve({
-          run: { id: 'r7', job: 'review', state: 'succeeded', error: null, result: { ...review, stats: { model_cost_usd: 0.02 } } },
+          run: { id: 'r7', job: 'review', state: 'succeeded', error: null, result: review },
         }),
     });
     const second = { ...pull, id: 'pr7', number: 7, title: 'another', source_branch: 'other' };

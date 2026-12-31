@@ -29,6 +29,8 @@ export interface NodeAttrs {
   size: number;
   color: string;
   cluster?: number;
+  /** On the whole graph with facts: the node its facts are packed around, theirs and its own. */
+  hub?: string;
   /** What the legend filters by: the node type, or a finding's rule family. */
   cat?: string;
 }
@@ -61,9 +63,11 @@ export interface Cluster {
  * chroma), in this fixed order; smaller communities share one grey, never a
  * generated ninth hue.
  */
-export const CLUSTER_COLOURS = ['#2563eb', '#d97706', '#db2777', '#7c3aed', '#0891b2', '#a16207', '#be185d', '#4f46e5'];
+export const CLUSTER_COLOURS = ['#2563eb', '#d97706', '#db2777', '#7c3aed', '#0891b2', '#a16207', '#be185d', '#4f46e5', '#16a34a'];
 export const SMALL = '#94a3b8';
 
+/** A fact among thousands: small. */
+const FACT = 2;
 const sizeFor = (degree: number) => Math.min(16, 3 + Math.sqrt(degree) * 1.5);
 
 /** The picture as an undirected graph, one edge per pair (a judge's edge wins over a stated one). */
@@ -171,6 +175,56 @@ export function layoutIslands(g: PictureGraph): void {
   circlepack.assign(g, { hierarchyAttributes: ['cluster'], scale: 1 });
 }
 
+const LAYER = ['concept', 'fact'];
+const quiet = (e: PictureEdge): EdgeAttrs => ({ kind: e.kind, relation: e.type, label: e.type, color: '#cbd5e1', size: 0.6 });
+
+/**
+ * Whole graph with what a model read, when it is shown. The communities are those of the graph
+ * without it. Facts are packed around the document or section that states them, which spreads the
+ * graph out; concepts are then put amid what they are linked to, and move nothing.
+ */
+export function layoutWhole(p: Picture): { g: PictureGraph; found: Cluster[] } {
+  const g = toGraph({ ...p, nodes: p.nodes.filter((n) => !LAYER.includes(n.type)) });
+  const found = clusters(g);
+  const byKey = new Map(p.nodes.filter((n) => LAYER.includes(n.type)).map((n) => [n.key, n]));
+  const add = (key: string, at: { x: number; y: number; size: number; cluster?: number; hub?: string }) => {
+    const n = byKey.get(key);
+    if (n) g.addNode(key, { label: n.name ?? key, kind: n.type, path: n.path ?? '', line: n.line, color: colourOf(n.type), ...at });
+  };
+  let facts = false;
+  for (const e of p.edges) {
+    if (e.type !== 'stated_in' || byKey.get(e.from)?.type !== 'fact' || g.hasNode(e.from) || !g.hasNode(e.to)) continue;
+    facts = true;
+    add(e.from, { x: 0, y: 0, size: FACT, cluster: g.getNodeAttribute(e.to, 'cluster'), hub: e.to });
+    g.setNodeAttribute(e.to, 'hub', e.to);
+    g.addEdge(e.from, e.to, quiet(e));
+  }
+  if (facts) circlepack.assign(g, { hierarchyAttributes: ['cluster', 'hub'], scale: 1 });
+  else layoutIslands(g);
+  // a concept's links: from its facts when they are drawn, else to its documents
+  const links = new Map<string, [string, PictureEdge][]>();
+  const link = (concept: string, other: string, e: PictureEdge) => links.set(concept, [...(links.get(concept) ?? []), [other, e]]);
+  for (const e of p.edges) {
+    if (e.type !== 'about') continue;
+    if (byKey.get(e.from)?.type === 'concept' && g.hasNode(e.to)) link(e.from, e.to, e);
+    else if (byKey.get(e.to)?.type === 'concept' && g.hasNode(e.from)) link(e.to, e.from, e);
+  }
+  const taken = new Map<string, number>();
+  for (const [key, own] of links) {
+    const mean = (axis: 'x' | 'y') => own.reduce((sum, [k]) => sum + g.getNodeAttribute(k, axis), 0) / own.length;
+    const [x, y] = [mean('x'), mean('y')];
+    // those of one place around each other
+    const spot = `${Math.round(x / 10)}|${Math.round(y / 10)}`;
+    const i = taken.get(spot) ?? 0;
+    taken.set(spot, i + 1);
+    const r = Math.sqrt(i) * 9;
+    const turn = i * 2.399963;
+    add(key, { x: x + Math.cos(turn) * r, y: y + Math.sin(turn) * r, size: sizeFor(own.length) });
+  }
+  for (const [key, own] of links) for (const [k, e] of own) g.mergeEdge(key, k, quiet(e));
+  return { g, found };
+}
+
 /** Depth: ForceAtlas2 from a deterministic spiral, the centre fixed in the middle. */
 export function layoutAround(g: PictureGraph, centre?: string, iterations = 400): void {
   let i = 0;
@@ -187,6 +241,8 @@ export function layoutAround(g: PictureGraph, centre?: string, iterations = 400)
   }
   if (g.order < 2) return;
   const inferred = forceAtlas2.inferSettings(g);
+  // thousands of nodes settle well enough in fewer steps, and nobody waits for them
+  if (g.order > 1500) iterations = Math.min(iterations, 100);
   forceAtlas2.assign(g, {
     iterations,
     settings: {
@@ -212,6 +268,7 @@ export const FAMILIES: { key: string; match: RegExp | null }[] = [
   { key: 'stale', match: /^stale\./ },
   { key: 'status', match: /^(status|decision)\./ },
   { key: 'reference', match: /^reference\./ },
+  { key: 'marker', match: /^(marker|orphan)\./ },
   { key: 'other', match: null },
 ];
 
@@ -230,6 +287,9 @@ export const familyColour = (family: string) =>
     )
   ];
 
+/** A node beside the findings it is drawn with: a document dark, a concept or a fact, asked for, in its colour, the rest quiet greys. */
+export const quietColour = (type: string) => (type === 'document' ? '#475569' : LAYER.includes(type) ? colourOf(type) : SMALL);
+
 /**
  * Colour every node: by its type, by its community (`clusters` first), or, for findings, by its
  * rule family with every other node a quiet grey but documents. `cat` is what the legend filters.
@@ -239,7 +299,7 @@ export function colourBy(g: PictureGraph, by: 'type' | 'cluster' | 'finding', fo
     if (by === 'finding') {
       const family = a.kind === 'finding' ? familyOf(ruleOf(a.label)) : null;
       g.mergeNodeAttributes(k, {
-        color: family ? familyColour(family) : a.kind === 'document' ? '#475569' : SMALL,
+        color: family ? familyColour(family) : quietColour(a.kind),
         cat: family ?? a.kind,
       });
       return;
@@ -319,18 +379,33 @@ export function focusLabel(a: Pick<NodeAttrs, 'kind' | 'label' | 'path'>): strin
 }
 
 /**
- * Which labels to draw so none covers another: each label is a box right of its node on the screen
+ * Where a label's text goes on a canvas `room` wide: right of its node; left of it where the edge
+ * would cut it; and when neither side has the room, on the wider one, as much of it as fits.
+ */
+export function labelPlace(x: number, r: number, width: number, room: number): { at: number; width: number } {
+  const right = x + r + 3;
+  const onRight = room - right - 4;
+  const onLeft = x - r - 3 - 4;
+  if (x < 0 || x > room || width <= onRight) return { at: right, width };
+  const fits = Math.min(width, Math.max(onLeft, onRight));
+  return { at: fits <= onLeft ? x - r - 3 - fits : right, width: fits };
+}
+
+/**
+ * Which labels to draw so none covers another: each label is a box beside its node on the screen
  * with a little margin (`x`, `y` its node's centre, `r` the node's radius, `width` the text's), taken in the given order
  * (the most important first) and kept when it overlaps no box kept before it.
  */
 export function apart(
   labels: { key: string; x: number; y: number; r: number; width: number }[],
   height = 20,
+  room = Infinity,
 ): Set<string> {
   const kept: { x0: number; x1: number; y0: number; y1: number }[] = [];
   const out = new Set<string>();
   for (const l of labels) {
-    const b = { x0: l.x - l.r - 6, x1: l.x + l.r + 10 + l.width, y0: l.y - height / 2, y1: l.y + height / 2 };
+    const { at, width } = labelPlace(l.x, l.r, l.width, room);
+    const b = { x0: Math.min(l.x - l.r, at) - 6, x1: Math.max(l.x + l.r, at + width) + 7, y0: l.y - height / 2, y1: l.y + height / 2 };
     if (kept.some((k) => b.x0 < k.x1 && k.x0 < b.x1 && b.y0 < k.y1 && k.y0 < b.y1)) continue;
     kept.push(b);
     out.add(l.key);

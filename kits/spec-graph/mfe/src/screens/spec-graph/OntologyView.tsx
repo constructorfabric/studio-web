@@ -51,6 +51,7 @@ export const OntologyView: React.FC<{ ontology: Ontology; t: Text }> = ({ ontolo
   const nodeTypes = Object.keys(ontology.nodes).sort(
     (a, b) => (counts[b] ?? 0) - (counts[a] ?? 0) || a.localeCompare(b),
   );
+  const named = (['markers', 'ids', 'headings', 'files'] as const).filter((k) => ontology.undefined?.[k]);
   const extra = Object.keys(counts).filter((k) => !(k in ontology.nodes));
   return (
     <>
@@ -80,7 +81,16 @@ export const OntologyView: React.FC<{ ontology: Ontology; t: Text }> = ({ ontolo
                     </span>
                   </td>
                   <td>{counts[type] ?? 0}</td>
-                  <td>{ontology.nodes[type] ?? t('ontology_unlisted')}</td>
+                  <td>
+                    {ontology.nodes[type] ?? t('ontology_unlisted')}
+                    {type === 'phantom_node' && named.length > 0 && (
+                      <ul className={styles.related}>
+                        {named.map((k) => (
+                          <li key={k}>{t(`undefined_${k}`, { count: ontology.undefined?.[k] ?? 0 })}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

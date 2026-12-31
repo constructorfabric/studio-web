@@ -41,12 +41,14 @@
 use std::collections::HashSet;
 
 use account_management_sdk::AccountManagementClient;
+use credstore_sdk::{CredStoreClientV1, SecretRef};
 use gts::GtsTypeId;
 use serde_json::Value;
+use studio_kit_ports::project::{SnapshotAt, SourceSnapshot};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use crate::connectors::sdk::{check_owned, connection_by_id, holder_of_row};
+use crate::connectors::sdk::{check_owned, connection_by_id, git_checkout, holder_of_row};
 
 /// One Git source of a project, as a session or a desktop clones it, and why
 /// it goes upstream without a token: the kits' port's
@@ -355,9 +357,101 @@ impl studio_kit_ports::project::ProjectSources for HubProjectSources {
         }
         Ok(out)
     }
+
+    async fn snapshot(
+        &self,
+        ctx: &SecurityContext,
+        project_id: Uuid,
+        source: &str,
+        at: SnapshotAt<'_>,
+    ) -> anyhow::Result<Option<std::sync::Arc<dyn SourceSnapshot>>> {
+        let Some(checkout) = self.synced_checkout(ctx, project_id, source).await else {
+            return Ok(None);
+        };
+        let rev = match at {
+            SnapshotAt::Synced => git_checkout::SYNCED_REF.to_owned(),
+            SnapshotAt::Branch(branch) => {
+                if let Err(error) = self
+                    .fetch_heads(ctx, project_id, source, &checkout.dir)
+                    .await
+                {
+                    tracing::warn!(
+                        %project_id, source, error = %format!("{error:#}"),
+                        "project source: its branches could not be fetched; read as last fetched"
+                    );
+                }
+                format!("refs/remotes/origin/{branch}")
+            }
+        };
+        let opened = tokio::task::spawn_blocking(move || {
+            git_checkout::GitSnapshot::open(&checkout.dir, &rev)
+        });
+        let opened = opened
+            .await
+            .map_err(|e| anyhow::anyhow!("the commit read did not finish: {e}"))??;
+        Ok(opened.map(|s| std::sync::Arc::new(s) as _))
+    }
 }
 
+/// How long a reader of a branch waits for the source's host.
+const FETCH_HEADS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
 impl HubProjectSources {
+    /// Brings the branches of source `source`'s checkout up to its host's,
+    /// with the token of the source's connection where the project's sessions
+    /// are lent it ([`to_git_source`]). A gear's own identity in the project
+    /// does not see the organization that holds the connection and is lent
+    /// none: a background run reads what the request that started it fetched.
+    async fn fetch_heads(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        source: &str,
+        checkout: &std::path::Path,
+    ) -> anyhow::Result<()> {
+        use studio_kit_ports::git::ProjectRemotes as _;
+        let remotes = self.git_sources(ctx, project).await.unwrap_or_default();
+        let remote = remotes.into_iter().find(|s| s.name == source);
+        let remote = remote.ok_or_else(|| anyhow::anyhow!("no such source"))?;
+        let token = match (&remote.token_ref, remote.no_token) {
+            // The organization's token, read in that organization: a caller
+            // at home elsewhere reaches the project, not that credstore.
+            (Some(token), _) => {
+                match studio_kit_ports::reach::reach_organization_of(&self.0, ctx, project).await {
+                    Ok(reached) => self.secret(reached.acting(), token).await?,
+                    Err(_) => self.secret(ctx, token).await?,
+                }
+            }
+            // A public repository, cloned without a credential.
+            (None, None | Some(NoToken::NoConnection)) => String::new(),
+            (None, Some(why)) => anyhow::bail!("its connection lends no token: {why:?}"),
+        };
+        let dir = checkout.to_path_buf();
+        let fetch = tokio::task::spawn_blocking(move || {
+            git_checkout::refresh_branch_heads(&dir, "oauth2", &token)
+        });
+        // The blocking git goes on and ends by itself (`http.lowSpeedTime`).
+        tokio::time::timeout(FETCH_HEADS_TIMEOUT, fetch)
+            .await
+            .map_err(|_| anyhow::anyhow!("the host did not answer in time"))???;
+        Ok(())
+    }
+
+    async fn secret(&self, ctx: &SecurityContext, name: &str) -> anyhow::Result<String> {
+        let store = self
+            .0
+            .get::<dyn CredStoreClientV1>()
+            .map_err(|_| anyhow::anyhow!("no credstore here"))?;
+        let key = SecretRef::new(name).map_err(|e| anyhow::anyhow!("bad token reference: {e}"))?;
+        let secret = store
+            .get(ctx, &key)
+            .await
+            .map_err(|e| anyhow::anyhow!("credstore: {e}"))?
+            .ok_or_else(|| anyhow::anyhow!("the connection's token is not readable"))?;
+        String::from_utf8(secret.value.as_bytes().to_vec())
+            .map_err(|_| anyhow::anyhow!("the connection's token is not UTF-8"))
+    }
+
     /// Source `source`'s checkout of `project_id`, read as `ctx` reads the
     /// project's config; `None` when it is no source the caller sees or it
     /// was never synced here.

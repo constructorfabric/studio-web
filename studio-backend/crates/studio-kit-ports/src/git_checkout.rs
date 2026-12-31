@@ -1330,6 +1330,174 @@ pub fn binary_blobs(
     ok.then_some(found)
 }
 
+/// A checkout's files at one commit, read from its objects by one `git
+/// cat-file --batch` that lives as long as this does.
+pub struct GitSnapshot {
+    dir: PathBuf,
+    commit: String,
+    committed_at: String,
+    /// Path to blob.
+    files: std::collections::BTreeMap<String, String>,
+    reader: std::sync::Mutex<Option<BlobReader>>,
+}
+
+struct BlobReader {
+    child: std::process::Child,
+    ask: std::process::ChildStdin,
+    answers: std::io::BufReader<std::process::ChildStdout>,
+}
+
+impl Drop for BlobReader {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl BlobReader {
+    fn start(dir: &Path) -> std::io::Result<Self> {
+        let mut child = local_git(dir)
+            .args(["cat-file", "--batch"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()?;
+        let pipes = child.stdin.take().zip(child.stdout.take());
+        let (ask, answers) = pipes.ok_or(std::io::ErrorKind::BrokenPipe)?;
+        Ok(Self {
+            child,
+            ask,
+            answers: std::io::BufReader::new(answers),
+        })
+    }
+
+    fn read(&mut self, blob: &str) -> std::io::Result<Vec<u8>> {
+        use std::io::{BufRead, Error, Read, Write};
+        writeln!(self.ask, "{blob}")?;
+        self.ask.flush()?;
+        // `<sha> <type> <size>`, or `<sha> missing`.
+        let mut header = String::new();
+        self.answers.read_line(&mut header)?;
+        let size = header.split_whitespace().nth(2);
+        let size = size.and_then(|n| n.parse::<usize>().ok()).ok_or_else(|| {
+            Error::other(format!("git answered `{}` for {blob}", header.trim_end()))
+        })?;
+        // a newline follows
+        let mut bytes = vec![0; size + 1];
+        self.answers.read_exact(&mut bytes)?;
+        bytes.truncate(size);
+        Ok(bytes)
+    }
+}
+
+impl GitSnapshot {
+    /// The files of `rev`: a full commit id, or a ref by its full name.
+    /// `None` when the checkout does not hold it. Blocking.
+    pub fn open(dir: &Path, rev: &str) -> anyhow::Result<Option<Self>> {
+        let rev = checked_rev(rev).ok_or_else(|| anyhow::anyhow!("not a revision: `{rev}`"))?;
+        let verify = format!("{rev}^{{commit}}");
+        let commit = local(dir, &["rev-parse", "--verify", "-q", &verify]);
+        let Some(commit) = commit.filter(|c| !c.is_empty()) else {
+            return Ok(None);
+        };
+        let mut when = local_git(dir);
+        when.env("TZ", "UTC").args([
+            "show",
+            "--no-patch",
+            "--no-show-signature",
+            "--format=%cd",
+            "--date=format-local:%Y-%m-%dT%H:%M:%SZ",
+            &commit,
+        ]);
+        let when = when.output()?;
+        anyhow::ensure!(when.status.success(), "{commit} could not be read");
+        let files = ls_tree_at(dir, &commit)
+            .ok_or_else(|| anyhow::anyhow!("{commit}'s files could not be listed"))?;
+        Ok(Some(Self {
+            dir: dir.to_path_buf(),
+            commit,
+            committed_at: String::from_utf8_lossy(&when.stdout).trim().to_owned(),
+            files: files
+                .into_iter()
+                .map(|(path, sha, _)| (path, sha))
+                .collect(),
+            reader: std::sync::Mutex::default(),
+        }))
+    }
+}
+
+impl crate::project::SourceSnapshot for GitSnapshot {
+    fn commit(&self) -> &str {
+        &self.commit
+    }
+
+    fn committed_at(&self) -> &str {
+        &self.committed_at
+    }
+
+    fn files(&self) -> Vec<String> {
+        self.files.keys().cloned().collect()
+    }
+
+    fn read(&self, path: &str) -> std::io::Result<Vec<u8>> {
+        let blob = self.files.get(path).ok_or(std::io::ErrorKind::NotFound)?;
+        let mut reader = self
+            .reader
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Out of its place, so a reader that failed halfway is not asked again.
+        let mut git = match reader.take() {
+            Some(git) => git,
+            None => BlobReader::start(&self.dir)?,
+        };
+        let bytes = git.read(blob)?;
+        *reader = Some(git);
+        Ok(bytes)
+    }
+
+    fn patches(&self, base: &str) -> anyhow::Result<Vec<(String, String)>> {
+        let base = checked_rev(base).ok_or_else(|| anyhow::anyhow!("not a commit: `{base}`"))?;
+        let mut diff = local_git(&self.dir);
+        // Whatever the checkout's own configuration says of diffs.
+        diff.args(["-c", "core.quotePath=false", "diff", "--no-color", "-U3"])
+            .args(["--no-ext-diff", "--no-textconv", "--find-renames"])
+            .args(["--src-prefix=a/", "--dst-prefix=b/", base, &self.commit]);
+        let out = diff.output()?;
+        anyhow::ensure!(
+            out.status.success(),
+            "git diff failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+        Ok(parse_patches(&String::from_utf8_lossy(&out.stdout)))
+    }
+}
+
+/// `git diff` by the file it changes, from the first hunk on; a deleted file
+/// is left out.
+fn parse_patches(diff: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut named = false;
+    let mut hunks = false;
+    for line in diff.split_inclusive('\n') {
+        if line.starts_with("diff --git ") {
+            (named, hunks) = (false, false);
+        } else if !hunks && line.starts_with("+++ ") {
+            // git ends a name that holds a space with a tab
+            let path = line.trim_end_matches('\n').trim_end_matches('\t');
+            if let Some(path) = path.strip_prefix("+++ b/") {
+                out.push((path.to_owned(), String::new()));
+                named = true;
+            }
+        } else if named && (hunks || line.starts_with("@@")) {
+            hunks = true;
+            if let Some((_, patch)) = out.last_mut() {
+                patch.push_str(line);
+            }
+        }
+    }
+    out
+}
+
 /// `git ls-tree -r -l -z` read: `<mode> <type> <sha> <size>\t<path>\0`.
 fn parse_ls_tree(text: &str) -> Vec<(String, String, Option<i64>)> {
     text.split('\0')
@@ -1970,5 +2138,55 @@ mod tests {
         assert_eq!(done.dropped, 1);
         assert_eq!(names(&ide), vec!["main".to_owned()]);
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The files of one commit, whatever the working tree says, and what they
+    /// change against another.
+    #[test]
+    fn a_snapshot_reads_a_commit_and_what_it_changes() {
+        use crate::project::SourceSnapshot as _;
+        let root = std::env::temp_dir().join(format!("snapshot-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        sh(&root, &["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("docs/a b.md"), "one\ntwo\n").unwrap();
+        std::fs::write(root.join("gone.md"), "old\n").unwrap();
+        std::fs::write(root.join("raw.bin"), [0u8, 255, 10, 10]).unwrap();
+        sh(&root, &["add", "-A"]);
+        sh(&root, &["commit", "-q", "-m", "first"]);
+        let first = GitSnapshot::open(&root, "refs/heads/main")
+            .unwrap()
+            .unwrap();
+        std::fs::write(root.join("docs/a b.md"), "one\n++ b/x\ntwo\n").unwrap();
+        std::fs::write(root.join("empty.md"), "").unwrap();
+        std::fs::remove_file(root.join("gone.md")).unwrap();
+        sh(&root, &["add", "-A"]);
+        sh(&root, &["commit", "-q", "-m", "second"]);
+        let second = GitSnapshot::open(&root, "HEAD").unwrap().unwrap();
+        std::fs::write(root.join("docs/a b.md"), "edited, not committed").unwrap();
+
+        assert_eq!(first.files(), ["docs/a b.md", "gone.md", "raw.bin"]);
+        assert_eq!(first.read("docs/a b.md").unwrap(), b"one\ntwo\n");
+        assert_eq!(first.read("raw.bin").unwrap(), [0, 255, 10, 10]);
+        assert_eq!(second.read("empty.md").unwrap(), b"");
+        assert_eq!(second.read("docs/a b.md").unwrap(), b"one\n++ b/x\ntwo\n");
+        let gone = second.read("gone.md").unwrap_err();
+        assert_eq!(gone.kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(second.commit().len(), 40);
+        let at = second.committed_at();
+        assert!(at.len() == 20 && at.ends_with('Z'), "{at}");
+
+        let patches = second.patches(first.commit()).unwrap();
+        let [(path, patch)] = patches.as_slice() else {
+            panic!("{patches:?}")
+        };
+        assert_eq!(path, "docs/a b.md");
+        assert_eq!(patch, "@@ -1,2 +1,3 @@\n one\n+++ b/x\n two\n");
+        assert!(
+            GitSnapshot::open(&root, "refs/heads/none")
+                .unwrap()
+                .is_none()
+        );
+        assert!(GitSnapshot::open(&root, "--help").is_err());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

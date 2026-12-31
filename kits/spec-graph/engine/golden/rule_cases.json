@@ -1,0 +1,370 @@
+{
+ "rules": {
+  "whole": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise",
+   "selector": {
+    "node": "requirement",
+    "require": {
+     "edge": "realizes",
+     "dir": "in"
+    }
+   }
+  },
+  "nothing": {},
+  "bad fields": {
+   "id": "no",
+   "rule": "No",
+   "title": "T",
+   "kind": "x",
+   "gate": 1,
+   "severity": "big",
+   "colour": "red",
+   "enabled": "yes",
+   "selector": []
+  },
+  "a judge's question": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "node-judge",
+   "gate": "advise",
+   "selector": {
+    "node": "requirement"
+   }
+  },
+  "a judge that blocks": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "pair-judge",
+   "gate": "block",
+   "question": "Same?",
+   "selector": {
+    "unit": "paragraph",
+    "node": "x"
+   }
+  },
+  "a query": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "graph-query",
+   "gate": "advise"
+  },
+  "no program": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "datalog",
+   "gate": "advise"
+  },
+  "a bad program": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "datalog",
+   "gate": "advise",
+   "program": "finding(X) :- nodes(X, \"document\").\n"
+  },
+  "no selector": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise"
+  },
+  "an unknown node": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise",
+   "selector": {
+    "node": "requirment",
+    "require": {
+     "edge": "realizes",
+     "dir": "in"
+    }
+   }
+  },
+  "an unknown edge": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise",
+   "selector": {
+    "node": "requirement",
+    "require": {
+     "edge": "realises",
+     "dir": "in"
+    }
+   }
+  },
+  "a wrong direction": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise",
+   "selector": {
+    "node": "requirement",
+    "require": {
+     "edge": "realizes"
+    }
+   }
+  },
+  "a wrong direction in": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise",
+   "selector": {
+    "node": "requirement",
+    "require": {
+     "path": [
+      {
+       "edge": "realizes",
+       "dir": "in"
+      },
+      {
+       "edge": "realizes",
+       "dir": "in"
+      }
+     ]
+    }
+   }
+  },
+  "a wrong dir": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise",
+   "selector": {
+    "node": "requirement",
+    "require": {
+     "edge": "realizes",
+     "dir": "up"
+    }
+   }
+  },
+  "operators": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise",
+   "selector": {
+    "node": "requirement",
+    "where": {
+     "p": {
+      "~": 1,
+      "like": 2
+     }
+    },
+    "exclude": [
+     1
+    ],
+    "require": {
+     "edge": "realizes",
+     "dir": "in",
+     "where": {
+      "q": {
+       "matches": "a"
+      },
+      "r": {
+       "approx": 1
+      }
+     }
+    }
+   }
+  },
+  "a unit": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise",
+   "selector": {
+    "node": "requirement",
+    "require": {
+     "in_unit": {}
+    }
+   }
+  },
+  "a unit of a document": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise",
+   "selector": {
+    "node": "document",
+    "require": {
+     "in_unit": []
+    }
+   }
+  },
+  "conditions": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise",
+   "selector": {
+    "node": "requirement",
+    "when": [
+     1,
+     {}
+    ],
+    "require": {
+     "any": []
+    },
+    "forbid": {
+     "all": [
+      {
+       "none": [
+        {
+         "edge": "x"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "a count": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise",
+   "selector": {
+    "node": "requirement",
+    "require": {
+     "edge": "realizes",
+     "dir": "in",
+     "count": {
+      "about": 1
+     }
+    }
+   }
+  },
+  "a count of distinct": {
+   "id": "gts.cf.ns.spec.rule.v1~a.b.c.d.v1",
+   "rule": "a.b",
+   "title": "T",
+   "kind": "coverage",
+   "gate": "advise",
+   "selector": {
+    "node": "requirement",
+    "require": {
+     "edge": "realizes",
+     "dir": "in",
+     "count": {
+      ">=": 2,
+      "distinct": "path"
+     }
+    }
+   }
+  }
+ },
+ "changes": {
+  "none": {},
+  "not JSON": {
+   "repository": "{"
+  },
+  "a list": {
+   "repository": "[]"
+  },
+  "a new rule": {
+   "repository": "{\"rules\": [{\"id\": \"gts.cf.ns.spec.rule.v1~a.b.c.d.v1\", \"rule\": \"a.b\", \"title\": \"T\", \"kind\": \"coverage\", \"gate\": \"advise\", \"selector\": {\"node\": \"requirement\", \"require\": {\"edge\": \"realizes\", \"dir\": \"in\"}}}, {\"rule\": \"a.b\", \"gate\": \"advise\", \"enabled\": false}]}"
+  },
+  "a broken new rule": {
+   "repository": "{\"rules\": [{\"kind\": \"coverage\"}, {\"id\": \"gts.cf.ns.spec.rule.v1~a.b.c.d.v1\", \"rule\": \"a.b\", \"title\": \"T\", \"kind\": \"coverage\", \"gate\": \"advise\"}]}"
+  },
+  "a built-in redefined": {
+   "repository": "{\"rules\": [{\"id\": \"gts.cf.ns.spec.rule.v1~a.b.c.d.v1\", \"rule\": \"link.resolves\", \"title\": \"T\", \"kind\": \"coverage\", \"gate\": \"advise\", \"selector\": {\"node\": \"requirement\", \"require\": {\"edge\": \"realizes\", \"dir\": \"in\"}}}]}"
+  },
+  "bad changes": {
+   "repository": "{\"rules\": [1, {\"gate\": \"advise\"}, {\"rule\": \"no.such\"}, {\"rule\": \"id.unique\", \"title\": \"x\", \"kindly\": 1}]}"
+  },
+  "lowered and raised": {
+   "repository": "{\"rules\": [{\"rule\": \"id.unique\", \"gate\": \"advise\"}]}",
+   "project": [
+    {
+     "rule": "id.unique",
+     "gate": "block"
+    }
+   ]
+  },
+  "raised without labels": {
+   "project": [
+    {
+     "rule": "contradiction.value",
+     "gate": "block"
+    }
+   ]
+  },
+  "raised with few": {
+   "project": [
+    {
+     "rule": "contradiction.value",
+     "gate": "block"
+    }
+   ],
+   "labels": {
+    "contradiction.value": {
+     "real": 5,
+     "not": 1,
+     "unsure": 2
+    }
+   }
+  },
+  "raised with enough": {
+   "project": [
+    {
+     "rule": "contradiction.value",
+     "gate": "block"
+    }
+   ],
+   "labels": {
+    "contradiction.value": {
+     "real": 20
+    }
+   }
+  },
+  "better as advice": {
+   "labels": {
+    "link.resolves": {
+     "real": 1,
+     "not": 14
+    },
+    "id.unique": {
+     "real": 4,
+     "not": 5
+    }
+   }
+  },
+  "may block again": {
+   "project": [
+    {
+     "rule": "link.resolves",
+     "gate": "advise"
+    }
+   ],
+   "labels": {
+    "link.resolves": {
+     "real": 19,
+     "not": 1
+    }
+   }
+  }
+ }
+}

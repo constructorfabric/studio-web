@@ -1,13 +1,13 @@
 /**
  * Project › Spec graph › Pull requests: review an open pull request as the
- * spec-graph service's CI does. The deterministic review answers in seconds;
- * with the model it is a run on the service (minutes, model cost) that this
+ * spec graph's CI does. The deterministic review answers in seconds;
+ * with the model it is a run on the person's key (minutes, model cost) that this
  * view follows to its end. Either way the answer is the findings the pull
  * request brings and the threads CI would post on its head, shown here: Studio
  * does not post them on the pull request yet.
  *
  * Each pull request's latest review (deterministic, or with the model) is read
- * back from the service, so a reload shows it again; a review with the model
+ * back from the gear, so a reload shows it again; a review with the model
  * still going is picked up and followed, its stage and count shown as it goes.
  *
  * Only the pull requests of the repository the graph reads are listed: a review
@@ -19,10 +19,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { apiRegistry } from '@gears-frontx/react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@gears-frontx/ui-kit';
 import { SpecGraphApiService } from '../../api/SpecGraphApiService';
-import type { OpenPullRequest, Review, ReviewRecord, Run } from '../../api/types';
-import { place, plainThread } from '../../model/findings';
+import type { Anchor, Finding, OpenPullRequest, Review, ReviewRecord, ReviewThread, Run } from '../../api/types';
+import { place, plain, plainThread } from '../../model/findings';
 import { pullsOf } from '../../model/pulls';
-import { ended, lastSucceeded } from '../../model/runs';
+import { ended, factsRead } from '../../model/runs';
+import { known } from '../../model/scene';
+import { Suggestion } from './FindingCard';
 import { runLine } from './GraphStatus';
 import { useSpecGraphTranslations } from '../../i18n';
 import styles from './SpecGraphScreen.module.css';
@@ -30,6 +32,11 @@ import { kitAbsent, refusalText, type KitAbsence } from '@constructor-studio/mfe
 import { KitAbsentState } from '@constructor-studio/mfe-shared/page';
 
 type Text = ReturnType<typeof useSpecGraphTranslations>['t'];
+
+interface Found {
+  path: string | null;
+  finding: Finding;
+}
 
 /** How many 5 s waits a model review is followed for: about forty minutes. */
 const MAX_WAITS = 480;
@@ -60,13 +67,15 @@ export const PullsView: React.FC<{
   /** The repository the graph reads (`owner/name`), as `GET …/project` names it. */
   repository: string | null;
   defaultBase: string;
+  /** The key a review with the model asks on; the person's first when absent. */
+  modelKey?: string;
   t: Text;
-}> = ({ projectId, repository, defaultBase, t }) => {
+}> = ({ projectId, repository, defaultBase, modelKey, t }) => {
   const api = apiRegistry.getService(SpecGraphApiService);
   const [pulls, setPulls] = useState<OpenPullRequest[] | null>(null);
   const [base, setBase] = useState(defaultBase);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [review, setReview] = useState<{ pull: OpenPullRequest; review: Review; cost?: number } | null>(null);
+  const [review, setReview] = useState<{ pull: OpenPullRequest; review: Review } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The open pull requests are the Git kit's (studio-artifact-ingest): without it there are none to review.
   const [absent, setAbsent] = useState<KitAbsence | null>(null);
@@ -91,7 +100,7 @@ export const PullsView: React.FC<{
     };
   }, [api, projectId]);
 
-  // The latest reviews, and whether model reviews are prepared (a `prepare` run succeeded).
+  // The latest reviews, and whether a run read the facts a model review needs.
   useEffect(() => {
     let live = true;
     api
@@ -106,17 +115,20 @@ export const PullsView: React.FC<{
         ]);
       })
       .catch(() => undefined);
-    api
-      .runs({ projectId, job: 'prepare' })
-      .fetch({ staleTime: 0 })
-      .then((r) => live && setPrepared(!!lastSucceeded(r.items)))
+    const runs = (job: string) =>
+      api
+        .runs({ projectId, job })
+        .fetch({ staleTime: 0 })
+        .then((r) => r.items);
+    Promise.all([runs('prepare'), runs('index'), runs('contradictions')])
+      .then(([prepare, index, contradictions]) => live && setPrepared(!!factsRead({ prepare, index, contradictions })))
       .catch(() => live && setPrepared(null));
     return () => {
       live = false;
     };
   }, [api, projectId]);
 
-  // Leaving the view stops following a run here; the review itself goes on in the service.
+  // Leaving the view stops following a run here; the review itself goes on.
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -148,7 +160,7 @@ export const PullsView: React.FC<{
     if (run.state !== 'succeeded' || !run.result) {
       setError(run.error ?? t('review_failed', { state: run.state }));
     } else {
-      setReview({ pull, review: run.result as Review, cost: run.result.stats?.model_cost_usd });
+      setReview({ pull, review: run.result as Review });
     }
   };
 
@@ -194,7 +206,12 @@ export const PullsView: React.FC<{
     setReview(null);
     setError(null);
     try {
-      const answer = await api.review(projectId).fetch({ base: base.trim(), head: pull.source_branch, model });
+      const answer = await api.review(projectId).fetch({
+        base: base.trim(),
+        head: pull.source_branch,
+        model,
+        ...(model && modelKey ? { key: modelKey } : {}),
+      });
       if (answer.review) {
         setReview({ pull, review: answer.review });
         const head = pull.source_branch;
@@ -216,7 +233,7 @@ export const PullsView: React.FC<{
   const showLast = (pull: OpenPullRequest, r: ReviewRecord) => {
     if (r.kind === 'review' && r.result) setReview({ pull, review: r.result });
     else if (r.run?.state === 'succeeded' && r.run.result)
-      setReview({ pull, review: r.run.result as Review, cost: r.run.result.stats?.model_cost_usd });
+      setReview({ pull, review: r.run.result as Review });
     else if (r.run && !ended(r.run)) {
       // still going: follow it again, from an effect (one follower: not while one goes on)
       if (!pending && !again) setAgain({ pull, run: r.run });
@@ -227,13 +244,15 @@ export const PullsView: React.FC<{
   if (absent) return <KitAbsentState absence={absent} compact />;
   const { mine, others } = pullsOf(pulls, repository);
   const last = latestByHead(records);
+  // a review with the model reads them itself: after one, the next is short
+  const reviewed = records.some((r) => r.kind === 'model' && r.run?.state === 'succeeded');
   return (
     <>
       <label className={styles.baseField}>
         {t('review_base')}
         <input className={styles.input} value={base} onChange={(e) => setBase(e.target.value)} />
       </label>
-      {prepared === false && <p className={styles.muted}>{t('pulls_not_prepared')}</p>}
+      {prepared === false && !reviewed && <p className={styles.muted}>{t('pulls_not_prepared')}</p>}
       {error && <p className={styles.error}>{error}</p>}
       {!repository ? (
         <p className={styles.muted}>{t('pulls_no_repository')}</p>
@@ -312,17 +331,66 @@ export const PullsView: React.FC<{
           </div>
         ))}
       </div>
-      {review && <ReviewCard pull={review.pull} review={review.review} cost={review.cost} t={t} />}
+      {review && <ReviewCard pull={review.pull} review={review.review} t={t} />}
     </>
   );
 };
 
-const ReviewCard: React.FC<{ pull: OpenPullRequest; review: Review; cost?: number; t: Text }> = ({
-  pull,
-  review,
-  cost,
-  t,
-}) => (
+/** A thread on the pull request's head, or a finding beside its changed lines, with both sides of it. */
+const ReviewFinding: React.FC<{ thread: ReviewThread | null; found: Found[]; t: Text }> = ({ thread: th, found, t }) => {
+  const first = found[0]?.finding;
+  const gate = th?.gate ?? first?.gate;
+  const span = { line_start: th?.start_line ?? th?.line ?? null, line_end: th?.line ?? null };
+  /** Whether a place is among the lines the thread stands on: the pull request's own words. */
+  const own = (path: string | null, a: Anchor) =>
+    !!th && path === th.path && (a.line_start ?? 0) <= th.line && (a.line_end ?? a.line_start ?? 0) >= (span.line_start ?? 0);
+  return (
+    <div className={styles.finding} data-gate={gate}>
+      <div className={styles.findingHead}>
+        <Badge variant={gate === 'block' ? 'destructive' : 'secondary'}>
+          {t(gate === 'block' ? 'gate_block' : 'gate_advise')}
+        </Badge>
+        {first && <strong>{first.title}</strong>}
+        <code className={styles.rule}>{th?.rule ?? first?.rule}</code>
+      </div>
+      {!found.length && th && (
+        <>
+          <code>{place(th.path, { section: null, quote: null, ...span })}</code>
+          <pre className={styles.thread}>{plain(plainThread(th.body))}</pre>
+        </>
+      )}
+      {found.map(({ path, finding: f }) => {
+        const places = [{ path, anchor: f.anchor }, ...f.related.map((r) => ({ path: r.path as string | null, anchor: r.anchor }))];
+        const here = places.filter((p) => own(p.path, p.anchor));
+        const there = places.filter((p) => !own(p.path, p.anchor));
+        const side = (title: string, of: typeof places) =>
+          of.length > 0 && (
+            <div className={styles.side}>
+              <span className={styles.muted}>{title}</span>
+              {of.slice(0, 5).map((p) => (
+                <span key={place(p.path, p.anchor)} className={styles.place}>
+                  <code>{place(p.path, p.anchor)}</code>
+                  {p.anchor.quote && <span> — «{plain(p.anchor.quote)}»</span>}
+                </span>
+              ))}
+            </div>
+          );
+        return (
+          <React.Fragment key={f.id}>
+            <p className={styles.message}>{plain(f.message)}</p>
+            {side(t('review_here'), here)}
+            {side(t(here.length ? 'review_there' : 'review_where'), there)}
+            <Suggestion path={path} finding={f} t={t} />
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+};
+
+const ReviewCard: React.FC<{ pull: OpenPullRequest; review: Review; t: Text }> = ({ pull, review, t }) => {
+  const all = known(review.documents ?? []);
+  return (
   <Card className={styles.document}>
     <CardHeader>
       <CardTitle>
@@ -342,34 +410,26 @@ const ReviewCard: React.FC<{ pull: OpenPullRequest; review: Review; cost?: numbe
             {t(review.dismissed === 1 ? 'dismissed_one' : 'dismissed_many', { count: review.dismissed })}
           </Badge>
         )}
-        {cost != null && <Badge variant="outline">{t('cost', { usd: cost.toFixed(3) })}</Badge>}
       </div>
       <p className={styles.muted}>{t('review_hint')}</p>
       {review.count === 0 && <p className={styles.muted}>{t('review_clean')}</p>}
       {review.threads.map((th) => (
-        <div key={th.fingerprints.join(',')} className={styles.finding} data-gate={th.gate}>
-          <div className={styles.findingHead}>
-            <Badge variant={th.gate === 'block' ? 'destructive' : 'secondary'}>
-              {th.gate === 'block' ? t('gate_block') : t('gate_advise')}
-            </Badge>
-            <code>{place(th.path, { section: null, line_start: th.start_line ?? th.line, line_end: th.line, quote: null })}</code>
-            <code className={styles.rule}>{th.rule}</code>
-          </div>
-          <pre className={styles.thread}>{plainThread(th.body)}</pre>
-        </div>
+        <ReviewFinding
+          key={th.fingerprints.join(',')}
+          thread={th}
+          found={th.fingerprints.map((id) => all.get(id)).filter((x) => !!x)}
+          t={t}
+        />
       ))}
       {review.outside_diff.length > 0 && (
         <>
           <p className={styles.muted}>{t('outside_diff')}</p>
-          <ul className={styles.related}>
-            {review.outside_diff.map((f) => (
-              <li key={f.id}>
-                <code>{f.rule}</code> {f.message}
-              </li>
-            ))}
-          </ul>
+          {review.outside_diff.map((f) => (
+            <ReviewFinding key={f.id} thread={null} found={[all.get(f.id) ?? { path: null, finding: f }]} t={t} />
+          ))}
         </>
       )}
     </CardContent>
   </Card>
 );
+};

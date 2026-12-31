@@ -21,8 +21,9 @@ import {
   colourBy,
   focusLabel,
   focusOf,
+  labelPlace,
   layoutAround,
-  layoutIslands,
+  layoutWhole,
   leaders,
   toGraph,
   type Cluster,
@@ -64,15 +65,61 @@ interface Hovered {
   h: number;
 }
 
+/** Whether a computed colour (`rgb(…)`) is light: the text of a dark theme. */
+const isLight = (colour: string) => {
+  const [r, g, b] = (colour.match(/[\d.]+/g) ?? []).map(Number);
+  return colour.startsWith('rgb') && (r * 299 + g * 587 + b * 114) / 1000 > 140;
+};
+
 /** The graph and its communities, laid out once per picture. */
 function useLaidOut(picture: Picture, layout: 'around' | 'islands', centre?: string) {
   return useMemo(() => {
+    if (layout === 'islands') return layoutWhole(picture);
     const g = toGraph(picture);
     const found = findClusters(g);
-    if (layout === 'islands') layoutIslands(g);
-    else layoutAround(g, centre);
+    layoutAround(g, centre);
     return { g, found };
   }, [picture, layout, centre]);
+}
+
+/** The list has the best-linked of the nodes, not thousands of facts. */
+const LISTED = 500;
+
+/** A picture of so few nodes names each of them, however small they are drawn. */
+const ALL_NAMED = 40;
+
+/** A node's name beside it, on the side with room for it; `lifted`: on a card, for the node in hand. */
+function drawLabel(
+  pen: CanvasRenderingContext2D,
+  a: { x: number; y: number; size: number; label: string | null; color: string },
+  s: { labelSize: number; labelFont: string; labelWeight: string; labelColor: { color?: string } },
+  room: number,
+  lifted = false,
+) {
+  pen.font = `${s.labelWeight} ${s.labelSize}px ${s.labelFont}`;
+  let text = a.label ?? '';
+  const full = pen.measureText(text).width;
+  const { at, width } = labelPlace(a.x, a.size, full, room);
+  if (width < full) {
+    let n = Math.floor((text.length * width) / full);
+    while (n > 0 && pen.measureText(`${text.slice(0, n)}…`).width > width) n -= 1;
+    text = n > 0 ? `${text.slice(0, n)}…` : '';
+  }
+  if (lifted) {
+    const half = s.labelSize / 2 + 3;
+    pen.save();
+    pen.fillStyle = '#fff';
+    pen.shadowBlur = 8;
+    pen.shadowColor = '#000';
+    pen.beginPath();
+    pen.arc(a.x, a.y, a.size + 2, 0, Math.PI * 2);
+    if (text) pen.rect(at - 3, a.y - half, width + 6, half * 2);
+    pen.fill();
+    pen.restore();
+  }
+  if (!text) return;
+  pen.fillStyle = lifted ? '#0f172a' : (s.labelColor.color ?? '#0f172a');
+  pen.fillText(text, at, a.y + s.labelSize / 3);
 }
 
 export const GraphCanvas: React.FC<{
@@ -86,12 +133,36 @@ export const GraphCanvas: React.FC<{
   labelAll?: boolean;
   /** A node chosen outside the picture (the findings panel's): it and its neighbours lit, the rest dimmed. */
   selected?: string | null;
+  /** Lit with the chosen node, or alone when what is chosen is not on the picture. */
+  lit?: ReadonlySet<string> | null;
   /** The hover card of a node; null for the default (name, type, file). */
   describe?: (key: string, a: NodeAttrs) => NodeTip | null;
   /** What a click on a node does, said on the default card; null where it does nothing. */
   clickHint?: string | null;
-}> = ({ picture, layout, centre, colouring, onOpen, t, labelAll = false, selected = null, describe, clickHint }) => {
+  /** The nodes the picture's own filters hide; with them the legend below is not drawn. */
+  hide?: ReadonlySet<string>;
+  /** A click beside every node. */
+  onClear?: () => void;
+  /** Moves the camera to the chosen node and what it is linked to, each time the number grows. */
+  reveal?: number;
+}> = ({
+  picture,
+  layout,
+  centre,
+  colouring,
+  onOpen,
+  t,
+  labelAll = false,
+  selected = null,
+  lit = null,
+  describe,
+  clickHint,
+  hide,
+  onClear,
+  reveal = 0,
+}) => {
   const selectedRef = useRef(selected);
+  const litRef = useRef(lit);
   const describeRef = useRef(describe);
   useEffect(() => {
     describeRef.current = describe;
@@ -111,14 +182,41 @@ export const GraphCanvas: React.FC<{
   const spreadRef = useRef<() => void>(() => undefined);
   // the node types the person chose to hide (the legend's switches); every type shows at first
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
-  const hiddenRef = useRef(hidden);
+  // whether a node is hidden: by the picture's own filters, else by its legend's switch
+  const isHidden = (key: string, a: NodeAttrs) => (hide ? hide.has(key) : hidden.has(a.cat ?? a.kind));
+  const hiddenRef = useRef(isHidden);
   const [hovered, setHovered] = useState<Hovered | null>(null);
+  // the renderer did not load, or has no WebGL to draw with
+  const [failed, setFailed] = useState(false);
   // the drawn nodes as a list of buttons (the keyboard's way to them), shown on demand
   const [listing, setListing] = useState(false);
   const open = useRef(onOpen);
   useEffect(() => {
     open.current = onOpen;
   }, [onOpen]);
+  const clear = useRef(onClear);
+  useEffect(() => {
+    clear.current = onClear;
+  }, [onClear]);
+  // the last `reveal` the camera answered; the renderer loads late, so it may answer after the first draw
+  const revealed = useRef(0);
+  const revealRef = useRef(reveal);
+  const show = () => {
+    const s = sigma.current;
+    const focus = focusRef.current;
+    if (!s || !focus || revealed.current === revealRef.current) return;
+    revealed.current = revealRef.current;
+    const at = [...focus].map((k) => s.getNodeDisplayData(k)).filter((d) => !!d);
+    if (!at.length) return;
+    // it is below the controls: the page may show none of it
+    box.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    const span = (v: number[]) => ({ mid: (Math.min(...v) + Math.max(...v)) / 2, size: Math.max(...v) - Math.min(...v) });
+    const x = span(at.map((d) => d.x));
+    const y = span(at.map((d) => d.y));
+    // near enough to read its labels, far enough to see where in the graph it is
+    const ratio = Math.min(1, Math.max(0.25, Math.max(x.size, y.size) * 1.6));
+    void s.getCamera().animate({ x: x.mid, y: y.mid, ratio }, { duration: 400 });
+  };
 
   // colours and legend categories, set before the legend reads them; sigma redraws after
   const coloured = useMemo(() => {
@@ -133,32 +231,41 @@ export const GraphCanvas: React.FC<{
   const focusRef = useRef<Set<string> | null>(null);
   const refocus = () => {
     const at = hoverRef.current ?? selectedRef.current;
-    focusRef.current = at && g.hasNode(at) ? focusOf(g, at) : null;
+    const focus = at && g.hasNode(at) ? focusOf(g, at) : new Set<string>();
+    if (!hoverRef.current) for (const k of litRef.current ?? []) if (g.hasNode(k)) focus.add(k);
+    focusRef.current = focus.size ? focus : null;
     spreadRef.current();
   };
 
   useEffect(() => {
     selectedRef.current = selected;
+    litRef.current = lit;
     refocus();
     sigma.current?.refresh({ skipIndexation: true });
-  }, [selected, g]); // eslint-disable-line react-hooks/exhaustive-deps
+    revealRef.current = reveal;
+    show();
+  }, [selected, lit, reveal, g]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    hiddenRef.current = hidden;
+    hiddenRef.current = isHidden;
     sigma.current?.refresh({ skipIndexation: true });
-  }, [hidden]);
+  }, [hidden, hide]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const el = box.current;
     if (!el) return undefined;
     colourBy(g, colouring, found);
     // labelled while zoomed out: each cluster's lead document (whole graph), or the best-linked few (depth)
-    const shown = labelAll
+    // and every node of a small picture, as far as the names do not run over each other
+    const few = g.order <= ALL_NAMED;
+    const shown = labelAll || few
       ? new Set(g.nodes())
       : layout === 'islands'
         ? new Set(found.filter((c) => c.size >= 4).map((c) => c.lead))
         : leaders(g, 8, centre);
     const ink = getComputedStyle(el).color || '#0f172a';
+    // a node out of the focus: near the background's own tone, light or dark
+    const shade = isLight(ink) ? '#334155' : '#e2e8f0';
     let r: Sigma<NodeAttrs, EdgeAttrs> | null = null;
     let live = true;
     // a new renderer starts with a new camera: its zoom, not the last one's
@@ -177,15 +284,20 @@ export const GraphCanvas: React.FC<{
             labelSize: 12,
             labelFont: 'Inter Variable, Inter, ui-sans-serif, system-ui, sans-serif',
             labelColor: { color: ink },
+            defaultDrawNodeLabel: (pen, a, s) => drawLabel(pen, a, s, el.clientWidth),
+            defaultDrawNodeHover: (pen, a, s) => drawLabel(pen, a, s, el.clientWidth, true),
             zIndex: true,
             renderEdgeLabels: labelAll,
             edgeLabelSize: 11,
             edgeLabelColor: { color: '#64748b' },
-            minCameraRatio: 0.03,
+            // a small picture has nothing between its nodes to come so near to
+            minCameraRatio: few ? 0.25 : 0.03,
+            // it cannot be dragged out of sight
+            cameraPanBoundaries: true,
             maxCameraRatio: 3,
             defaultEdgeColor: '#cbd5e1',
             nodeReducer: (key, a) => {
-              if (hiddenRef.current.has(a.cat ?? a.kind)) return { ...a, hidden: true };
+              if (hiddenRef.current(key, a)) return { ...a, hidden: true };
               const hover = hoverRef.current;
               const chosen = key === selectedRef.current;
               const focus = focusRef.current;
@@ -193,7 +305,7 @@ export const GraphCanvas: React.FC<{
                 const far = ratioRef.current > 0.5;
                 const lead =
                   shown.has(key) &&
-                  (labelAll || key === centre || far) &&
+                  (labelAll || few || key === centre || far) &&
                   (labelAll || (apartRef.current?.has(key) ?? true));
                 // zoomed out only the chosen labels show (sigma's own would cover them); zoomed in, its grid decides
                 if (!lead && far && !labelAll) return { ...a, label: '', zIndex: 0 };
@@ -210,7 +322,7 @@ export const GraphCanvas: React.FC<{
                   label: named ? focusLabel(a) : '',
                 };
               }
-              return { ...a, color: '#e2e8f0', label: '', zIndex: 0 };
+              return { ...a, color: shade, label: '', zIndex: 0 };
             },
             edgeReducer: (key, a) => {
               const focus = focusRef.current;
@@ -219,7 +331,8 @@ export const GraphCanvas: React.FC<{
             },
           });
         } catch {
-          return; // no WebGL here (an old browser): nothing drawn
+          setFailed(true); // no WebGL here
+          return;
         }
         const s = r;
         const where = (node: string) => {
@@ -252,9 +365,9 @@ export const GraphCanvas: React.FC<{
         let far = ratioRef.current > 0.5;
         // recount the labels to show; true when they changed
         const recount = () => {
-          const leads = labelAll ? null : apart(boxes(ranked, (k) => g.getNodeAttribute(k, 'label')));
+          const leads = labelAll ? null : apart(boxes(ranked, (k) => g.getNodeAttribute(k, 'label')), undefined, el.clientWidth);
           const focus = focusRef.current;
-          const focused = focus ? apart(boxes(focusOrder(focus), (k) => focusLabel(g.getNodeAttributes(k)))) : null;
+          const focused = focus ? apart(boxes(focusOrder(focus), (k) => focusLabel(g.getNodeAttributes(k))), undefined, el.clientWidth) : null;
           const changed = !same(leads, apartRef.current) || !same(focused, focusApartRef.current);
           apartRef.current = leads;
           focusApartRef.current = focused;
@@ -290,6 +403,7 @@ export const GraphCanvas: React.FC<{
           el.style.cursor = '';
         });
         s.on('clickNode', ({ node }) => open.current(node));
+        s.on('clickStage', () => clear.current?.());
         s.getCamera().on('updated', (state) => {
           ratioRef.current = state.ratio;
           spread();
@@ -297,10 +411,20 @@ export const GraphCanvas: React.FC<{
           if (h) setHovered({ key: h, ...where(h), w: el.clientWidth, h: el.clientHeight });
         });
         sigma.current = s;
+        setFailed(false);
+        show();
       })
-      .catch(() => undefined);
+      .catch(() => live && setFailed(true));
+    // the wheel scrolls the page, which the graph is only a part of: over it, it would zoom into the
+    // space between the nodes. With Ctrl or ⌘ (a pinch too), and in full screen, it zooms.
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) e.preventDefault();
+      else if (!document.fullscreenElement) e.stopPropagation();
+    };
+    el.addEventListener('wheel', wheel, { capture: true, passive: false });
     return () => {
       live = false;
+      el.removeEventListener('wheel', wheel, { capture: true });
       cancelAnimationFrame(pending);
       spreadRef.current = () => undefined;
       apartRef.current = null;
@@ -357,13 +481,15 @@ export const GraphCanvas: React.FC<{
   // the list: the shown nodes, the centre and the chosen one first, then the best-linked
   const listed = listing
     ? g
-        .filterNodes((_, a) => !hidden.has(a.cat ?? a.kind))
+        .filterNodes((k, a) => !isHidden(k, a))
         .sort(
           (a, b) =>
             Number(b === centre || b === selected) - Number(a === centre || a === selected) || g.degree(b) - g.degree(a),
         )
+        .slice(0, LISTED)
     : [];
-  const showing = hidden.size ? g.filterNodes((_, a) => !hidden.has(a.cat ?? a.kind)).length : g.order;
+  const filtered = hide ? hide.size > 0 : hidden.size > 0;
+  const showing = filtered ? g.filterNodes((k, a) => !isHidden(k, a)).length : g.order;
   const toggle = (type: string) =>
     setHidden((h) => {
       const next = new Set(h);
@@ -390,12 +516,14 @@ export const GraphCanvas: React.FC<{
           {t('graph_list')}
         </Button>
         <span className={styles.muted}>
-          {hidden.size
+          {filtered
             ? t('graph_showing', { shown: showing, nodes: g.order })
             : t('graph_size', { nodes: g.order, edges: g.size })}
           {layout === 'islands' ? ` · ${t('graph_clusters', { count: found.filter((c) => c.size >= 4).length })}` : ''}
+          {` · ${t('graph_wheel')}`}
         </span>
       </div>
+      {failed && <p className={styles.error}>{t('graph_failed')}</p>}
       <div className={styles.canvasWrap}>
         <div ref={box} className={styles.canvas} role="img" aria-label={t('graph_map')} data-nodes={g.order} />
         {h &&
@@ -404,7 +532,7 @@ export const GraphCanvas: React.FC<{
             const tip: NodeTip = describe?.(hovered.key, h) ?? {
               title: h.label,
               lines: [[h.kind, h.path ? `${h.path}${h.line ? `:${h.line}` : ''}` : null].filter(Boolean).join(' · ')],
-              hint: clickHint === undefined ? t('tip_open_depth') : clickHint,
+              hint: clickHint === undefined ? t('tip_open_node') : clickHint,
             };
             // the card opens to the left of the pointer near the right edge, and above it near the bottom
             const w = hovered.w;
@@ -450,7 +578,7 @@ export const GraphCanvas: React.FC<{
           })}
         </div>
       )}
-      <TypeFilter
+      {!hide && (<TypeFilter
         cats={cats.map((c) => ({
           key: c.key,
           label: c.family ? t(`family_${c.key}`) : c.key,
@@ -461,7 +589,7 @@ export const GraphCanvas: React.FC<{
         onToggle={toggle}
         onAll={() => setHidden(new Set())}
         t={t}
-      />
+      />)}
       {colouring === 'cluster' && <ClusterLegend found={found} t={t} />}
     </div>
   );

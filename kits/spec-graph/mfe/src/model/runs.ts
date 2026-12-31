@@ -23,3 +23,15 @@ export function elapsed(iso: string | null | undefined, now = Date.now()): strin
 
 /** The newest succeeded run of a list (newest first), if any. */
 export const lastSucceeded = (runs: readonly Run[]) => runs.find((r) => r.state === 'succeeded') ?? null;
+
+/**
+ * The last run that read every document's facts with a model, so a model review asks only about its
+ * change: a preparation, a contradictions run, or an index with facts.
+ */
+export function factsRead(runs: { prepare: Run[]; index: Run[]; contradictions: Run[] }): Run | null {
+  return (
+    lastSucceeded(runs.prepare) ??
+    lastSucceeded(runs.index.filter((r) => typeof r.result?.facts === 'number')) ??
+    lastSucceeded(runs.contradictions)
+  );
+}

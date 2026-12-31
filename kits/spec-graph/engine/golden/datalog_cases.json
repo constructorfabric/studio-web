@@ -1,0 +1,43 @@
+{
+  "facts": {
+    "node": [["a", "document"], ["b", "document"], ["c", "document"], ["d", "document"], ["s", "section"]],
+    "prop": [["a", "path", "x/README.md"], ["b", "path", "x/b.md"], ["c", "path", "x/c.md"], ["d", "path", "x/d.md"],
+             ["a", "line", 1], ["b", "line", 12], ["c", "line", 2.5], ["s", "title", "Goals: 100% of them // all"]],
+    "edge": [["links_to", "a", "b"], ["links_to", "b", "c"], ["links_to", "d", "d"], ["has_section", "a", "s"]],
+    "edge_prop": [["links_to", "a", "b", "line", 3]],
+    "in_doc": [["s", "a"]]
+  },
+  "programs": {
+    "recursion and negation": "entry(D) :- node(D, \"document\"), prop(D, \"path\", P), match(P, \"readme\\\\.md$\").  % roots\nreach(D) :- entry(D).\nreach(B) :- reach(A), edge(\"links_to\", A, B).\nfinding(D) :- node(D, \"document\"), not reach(D).",
+    "cycle": "dep(A, B) :- edge(\"links_to\", A, B).\ndep(A, C) :- dep(A, B), edge(\"links_to\", B, C).\nfinding(A) :- dep(A, A).",
+    "count with zero": "finding(D, N) :- node(D, \"document\"), N = count(B : edge(\"links_to\", D, B)).",
+    "count compared": "finding(D) :- node(D, \"document\"), N = count(B : edge(\"links_to\", D, B)), N < 1.",
+    "count of anything": "finding(D, N) :- node(D, \"document\"), N = count(_ : edge(_, D, _)).",
+    "numbers": "finding(D, N) :- prop(D, \"line\", N), N >= 2, N != 12.",
+    "assignment": "finding(D, M) :- node(D, \"section\"), M = \"a section\".",
+    "whole and fraction": "finding(D) :- prop(D, \"line\", 1.0).",
+    "negative number": "finding(D) :- prop(D, \"line\", N), N > -1.",
+    "same variable twice": "finding(D) :- edge(\"links_to\", D, D).",
+    "percent and slashes in text": "finding(D) :- prop(D, \"title\", \"Goals: 100% of them // all\"). // a comment",
+    "regex classes": "finding(D) :- prop(D, \"path\", P), match(P, \"/\\w\\.md$\").",
+    "look-behind": "finding(D) :- prop(D, \"path\", P), match(P, \"(?<!README)\\.md$\").",
+    "edge fields": "finding(A, L) :- edge_prop(\"links_to\", A, _, \"line\", L).",
+    "nothing found": "finding(D) :- node(D, \"decision\").",
+    "facts in the program": "watch(\"a\").\nwatch(\"zz\").\nfinding(D) :- watch(D), not node(D, \"document\").",
+    "empty": "  % nothing\n",
+    "no finding": "p(X) :- node(X, _).",
+    "never defined": "finding(X) :- node(X, T), not reach(X).",
+    "misspelt": "finding(X) :- nod(X, \"document\").",
+    "head variable": "finding(X, Y) :- node(X, \"document\").",
+    "not stratifiable": "p(X) :- node(X, _), not p(X).\nfinding(X) :- p(X).",
+    "arity": "finding(X) :- node(X).",
+    "unsafe negation": "finding(X) :- node(X, \"d\"), not edge(\"x\", X, Y).",
+    "unsafe comparison": "finding(X) :- node(X, _), Y < 3.",
+    "three arguments": "finding(X, X, X) :- node(X, _).",
+    "defines a built-in": "node(X, X) :- edge(_, X, _).\nfinding(X) :- node(X, X).",
+    "missing dot": "finding(X) :- node(X, _)",
+    "unreadable character": "finding(X) :- node(X, _), X & 1.",
+    "count into a constant": "finding(X) :- node(X, _), 1 = count(Y : edge(_, X, Y)).",
+    "several problems": "finding(X, Y) :- nod(X, _), edge(X).\nq(Z) :- node(_, _)."
+  }
+}

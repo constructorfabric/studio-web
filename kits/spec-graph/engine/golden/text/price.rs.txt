@@ -1,0 +1,19 @@
+// @cpt-dod:cpt-cf-billing-dod-price:p1
+// @cpt-algo:cpt-cf-billing-algo-price:ph-2 @cpt-flow:cpt-cf-billing-flow-pay:p1
+fn price() {
+    // @cpt-begin:cpt-cf-billing-algo-price:p1:inst-read-rate
+    let rate = 1; // see `cpt-cf-billing-fr-real-cost`
+    /* see `cpt-cf-billing-fr-real-cost` and `cpt-cf-billing-fr-second` */
+    // @cpt-end:cpt-cf-billing-algo-price:p1:inst-read-rate
+    // @cpt-begin:cpt-cf-billing-algo-price:p1:inst-twice
+    // @cpt-begin:cpt-cf-billing-algo-price:p1:inst-twice
+    // @cpt-end:cpt-cf-billing-algo-price:p1:inst-twice
+    // @cpt-end:cpt-cf-billing-algo-price:p1:inst-never-begun
+    // @cpt-begin:cpt-cf-billing-algo-price:p2:inst-never-ended
+    // @cpt-begin:cpt-cf-billing-algo-price:p1
+    // @cpt-algo:Not-An-Id:p1
+    // @cpt-algo: a note, not a marker
+    // @cpt-begin:cpt-cf-billing-algo-price:p1:inst-one-line @cpt-end:cpt-cf-billing-algo-price:p1:inst-one-line
+}
+   * `cpt-cf-billing-fr-second`
+# `cpt-cf-billing-fr-second` is no comment here

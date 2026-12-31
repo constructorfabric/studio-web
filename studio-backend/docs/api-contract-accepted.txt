@@ -1186,8 +1186,10 @@ request	POST /studio-spec-graph/v1/graph/search	types	Vec<String>	optional
 request	POST /studio-spec-graph/v1/profile/infer	effect	bool	optional
 request	POST /studio-spec-graph/v1/reviews	base	String	required
 request	POST /studio-spec-graph/v1/reviews	head	String	required
+request	POST /studio-spec-graph/v1/reviews	key	String	optional
 request	POST /studio-spec-graph/v1/reviews	model	bool	optional
 request	POST /studio-spec-graph/v1/runs	job	String	required
+request	POST /studio-spec-graph/v1/runs	key	String	optional
 request	POST /studio-spec-graph/v1/runs	params	Value	optional
 request	POST /studio-spec-mapping/v1/conformance	capabilities	Vec<String>	required
 request	POST /studio-spec-mapping/v1/conformance	contracts	BTreeMap<String,Vec<String>>	optional
@@ -7548,13 +7550,22 @@ response	GET /studio-spec-graph/v1/calibration	answer	Value	always
 response	GET /studio-spec-graph/v1/findings	dismissed	u32	always
 response	GET /studio-spec-graph/v1/findings	items	Vec<Value>	always
 response	GET /studio-spec-graph/v1/findings	total	u32	always
+response	GET /studio-spec-graph/v1/graph/fact-map	answer	Value	always
+response	GET /studio-spec-graph/v1/graph/facts	answer	Value	always
+response	GET /studio-spec-graph/v1/graph/links	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/neighbors	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/node	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/ontology	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/overview	answer	Value	always
+response	GET /studio-spec-graph/v1/graph/shared-concepts	answer	Value	always
 response	GET /studio-spec-graph/v1/graph/subgraph	answer	Value	always
 response	GET /studio-spec-graph/v1/metrics	answer	Value	always
 response	GET /studio-spec-graph/v1/profile	answer	Value	always
+response	GET /studio-spec-graph/v1/project	folders	Vec<{}>	always
+response	GET /studio-spec-graph/v1/project	folders.chosen	bool	always
+response	GET /studio-spec-graph/v1/project	folders.documents	u32	always
+response	GET /studio-spec-graph/v1/project	folders.path	String	always
+response	GET /studio-spec-graph/v1/project	folders.specs	u32	always
 response	GET /studio-spec-graph/v1/project	project	Value	always
 response	GET /studio-spec-graph/v1/project	project_id	String	always
 response	GET /studio-spec-graph/v1/project	proposed_scope	String	always
@@ -11301,8 +11312,11 @@ response	POST /studio-session/v1/sessions/{}/git-token	token	String	always
 response	POST /studio-spec-graph/v1/checks	blocking	u32	always
 response	POST /studio-spec-graph/v1/checks	count	u32	always
 response	POST /studio-spec-graph/v1/checks	dismissed	u32	always
+response	POST /studio-spec-graph/v1/checks	dismissed_documents	Vec<Value>	always
 response	POST /studio-spec-graph/v1/checks	documents	Vec<Value>	always
 response	POST /studio-spec-graph/v1/checks	judged	Value	optional
+response	POST /studio-spec-graph/v1/checks	not_in_graph	Vec<String>	always
+response	POST /studio-spec-graph/v1/checks	outdated_documents	Vec<Value>	always
 response	POST /studio-spec-graph/v1/checks	revision	String	always
 response	POST /studio-spec-graph/v1/findings/{}/decision	decision	Value	always
 response	POST /studio-spec-graph/v1/findings/{}/decision	label	Value	always
@@ -12915,6 +12929,11 @@ response	PUT /studio-reports/v1/reports/{}/source	snapshot.sha	String	optional
 response	PUT /studio-reports/v1/reports/{}/source	snapshot.size	u32	optional
 response	PUT /studio-spec-graph/v1/findings/{}/label	label	Value	always
 response	PUT /studio-spec-graph/v1/profile	answer	Value	always
+response	PUT /studio-spec-graph/v1/project	folders	Vec<{}>	always
+response	PUT /studio-spec-graph/v1/project	folders.chosen	bool	always
+response	PUT /studio-spec-graph/v1/project	folders.documents	u32	always
+response	PUT /studio-spec-graph/v1/project	folders.path	String	always
+response	PUT /studio-spec-graph/v1/project	folders.specs	u32	always
 response	PUT /studio-spec-graph/v1/project	project	Value	always
 response	PUT /studio-spec-graph/v1/project	project_id	String	always
 response	PUT /studio-spec-graph/v1/project	proposed_scope	String	always
@@ -13261,6 +13280,7 @@ route	DELETE /studio-documents/v1/delivery-scopes/{}
 route	DELETE /studio-documents/v1/organizations/{}/capabilities/{}
 route	DELETE /studio-documents/v1/organizations/{}/stages/{}
 route	DELETE /studio-documents/v1/organizations/{}/types/{}
+route	DELETE /studio-documents/v1/project-domain-model/findings/{}/decision
 route	DELETE /studio-documents/v1/project-domain-model/uploads/{}
 route	DELETE /studio-documents/v1/workspaces/{}/capabilities/{}
 route	DELETE /studio-documents/v1/workspaces/{}/document-bindings/{}
@@ -13298,6 +13318,7 @@ route	DELETE /studio-presence/v1/me
 route	DELETE /studio-scheduler/v1/schedules/{}
 route	DELETE /studio-session/v1/desktop-sessions/{}
 route	DELETE /studio-session/v1/sessions/{}
+route	DELETE /studio-spec-graph/v1/findings/{}/decision
 route	DELETE /studio-user/v1/me/avatar
 route	DELETE /studio-user/v1/me/memberships/{}
 route	DELETE /studio-user/v1/organizations/{}/invitations/{}
@@ -13586,10 +13607,14 @@ route	GET /studio-session/v1/sessions/{}
 route	GET /studio-session/v1/workspaces/{}/sizes
 route	GET /studio-spec-graph/v1/calibration
 route	GET /studio-spec-graph/v1/findings
+route	GET /studio-spec-graph/v1/graph/fact-map
+route	GET /studio-spec-graph/v1/graph/facts
+route	GET /studio-spec-graph/v1/graph/links
 route	GET /studio-spec-graph/v1/graph/neighbors
 route	GET /studio-spec-graph/v1/graph/node
 route	GET /studio-spec-graph/v1/graph/ontology
 route	GET /studio-spec-graph/v1/graph/overview
+route	GET /studio-spec-graph/v1/graph/shared-concepts
 route	GET /studio-spec-graph/v1/graph/subgraph
 route	GET /studio-spec-graph/v1/metrics
 route	GET /studio-spec-graph/v1/profile

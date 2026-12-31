@@ -50,4 +50,4 @@ backend:
       requests: { cpu: "2", memory: 6Gi }
       limits: { cpu: "4", memory: 8Gi }
 # Not here: STUDIO_PLAIN_HTTP_* (Gitea is https, the registry ghcr.io);
-# specGraph (its own release); image tags (command line).
+# image tags (command line).

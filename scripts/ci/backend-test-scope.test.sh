@@ -34,6 +34,8 @@ check "one kit" "$CORE | rdeps(=vm-sessions-kit)" kits/vm-sessions/backend/src/p
 check "a kit's non-crate file" "$CORE | rdeps(=audit-kit)" kits/audit/kit.json
 check "a kit with a gear crate" "$CORE | rdeps(=project-lifecycle-kit) | rdeps(=project-lifecycle-kit-gear)" \
   kits/project-lifecycle/config/dev.yaml
+check "a kit with an engine crate" "$CORE | rdeps(=spec-graph-engine) | rdeps(=spec-graph-kit)" \
+  kits/spec-graph/engine/src/lib.rs
 check "delivery and research share the e2e by rdeps" \
   "$CORE | rdeps(=constructor-research-e2e) | rdeps(=constructor-research-kit) | rdeps(=delivery-kit)" \
   kits/delivery/backend/src/deploy.rs kits/constructor-research/backend/src/lib.rs

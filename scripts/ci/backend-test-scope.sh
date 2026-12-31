@@ -54,10 +54,11 @@ crate_name() {
   ' "$1/Cargo.toml"
 }
 
-# The crates a kit folder holds: kits/<k>/{backend,e2e,gear}.
+# The crates a kit folder holds: kits/<k>/{backend,e2e,gear,engine}.
 kit_crates() {
   local dir
-  for dir in "$root/kits/$1"/backend "$root/kits/$1"/e2e "$root/kits/$1"/gear; do
+  for dir in "$root/kits/$1"/backend "$root/kits/$1"/e2e "$root/kits/$1"/gear \
+    "$root/kits/$1"/engine; do
     [ -f "$dir/Cargo.toml" ] && crate_name "$dir"
   done
   return 0

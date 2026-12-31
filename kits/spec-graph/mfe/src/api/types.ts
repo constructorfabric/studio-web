@@ -22,10 +22,22 @@ export interface Finding {
   evidence: string[];
   source: string | null;
   suggestion: { path: string; line_start: number; line_end: number; text: string } | null;
-  /** Findings of one cause in one place share it; a list shows them as one row (service 0.1.6+). */
+  /** Findings of one cause in one place share it; a list shows them as one row. */
   group?: string | null;
-  /** A judge's stored finding shown with the findings now: the revision it was judged at (service 0.1.18+). */
+  /** A judge's stored finding shown with the findings now: the revision it was judged at. */
   judged_at?: string | null;
+  /** What people decided about it; absent while undecided. */
+  decision?: FindingDecision | null;
+}
+
+export interface FindingDecision {
+  decision: Decision;
+  /** Why, in the person's words; may be empty. */
+  reason: string;
+  by?: string | null;
+  at?: string | null;
+  /** `repository`: committed in `.spec-quality/`, so only a commit takes it back. */
+  from: 'repository' | 'service';
 }
 
 /** One document's findings, as one spec_finding node. */
@@ -41,21 +53,30 @@ export interface SpecGraphProject {
   project: {
     name?: string;
     scope?: string;
-    repository?: { url: string; ref: string };
-    /** The trace mode the project's last check ran in (service 0.1.9+). */
+    repository?: { ref: string };
+    /** The trace mode the project's last check ran in. */
     trace?: { mode: 'strict' | 'mixed' | 'none'; asked: string; share: number | null; why: string } | null;
   } | null;
   /** The repository the graph reads, as the provider names it (`owner/name`); null when unknown. */
   repository?: string | null;
-  /**
-   * The scope a setup with none proposes: the docs root and system the repository's CyPilot
-   * registry names (`--docs-root documentation/architecture --name learn .`), else `docs`.
-   */
+  /** The scope a setup with none takes: the chosen ones of `folders`, else `docs`. */
   proposed_scope?: string;
-  service: { server?: { version?: string } } | null;
+  /** The folders of documents found in the repository, as last synced. */
+  folders?: DocumentFolder[];
 }
 
-/** A project's profile: how its repository maps onto the model (service 0.1.13+). */
+/** A folder of a repository's documents. */
+export interface DocumentFolder {
+  path: string;
+  /** The Markdown files in it. */
+  documents: number;
+  /** The PRDs, designs, features and decisions among them. */
+  specs: number;
+  /** It is proposed. */
+  chosen: boolean;
+}
+
+/** A project's profile: how its repository maps onto the model. */
 export interface Profile {
   preset: string;
   /** The dotted keys each layer set: `repository` (.spec-quality.json), `service` (the project's). */
@@ -97,6 +118,12 @@ export interface SpecGraphCheck {
   blocking: number;
   dismissed: number;
   documents: DocumentFindings[];
+  /** The dismissed findings, each with its `decision`. */
+  dismissed_documents?: DocumentFindings[];
+  /** The judges' stored findings whose passages have changed since: not among `documents`. */
+  outdated_documents?: DocumentFindings[];
+  /** The findings an index has not put in the graph yet, by id. */
+  not_in_graph?: string[];
   /** The judges' stored findings: how many still hold and are shown, how many are stale. */
   judged?: { shown: number; stale: number; revision?: string[] } | null;
 }
@@ -104,6 +131,7 @@ export interface SpecGraphCheck {
 export interface SpecGraphFindingList {
   items: DocumentFindings[];
   total: number;
+  /** How many are dismissed: left out of `items`, unless those were asked for. */
   dismissed: number;
 }
 
@@ -142,9 +170,24 @@ export interface Review {
   threads: ReviewThread[];
   outside_diff: Finding[];
   fingerprints: string[];
+  /** The same findings in full; a thread names its own by fingerprint. */
+  documents?: DocumentFindings[];
 }
 
-/** What a running step last reported (`specq.progress`): `facts` 40 of 85, `embeddings`, `judging`. */
+/** What the realization judge said of one requirement. */
+export interface RealizationAnswer {
+  requirement: string;
+  title?: string | null;
+  realized: boolean;
+  /** Not confirmed by an earlier run. */
+  new: boolean;
+  elements: string[];
+  quote?: string | null;
+  path: string;
+  line?: string | null;
+}
+
+/** What a running step last reported: `facts` 40 of 85, `embeddings`, `judging`. */
 export interface RunProgress {
   stage: string;
   done?: number | null;
@@ -160,9 +203,24 @@ export interface Run {
   started?: string | null;
   finished?: string | null;
   revision?: string;
+  /** The model asked, `provider/model`. */
+  model?: string;
   params?: { base?: string; head?: string; head_rev?: string; facts?: boolean } | null;
   progress?: RunProgress | null;
-  result: (Partial<Review> & { stats?: { model_cost_usd?: number }; cost_usd?: number; confirmed?: number; judged?: number }) | null;
+  result: (Partial<Review> & {
+    confirmed?: number;
+    judged?: number;
+    /** A contradictions run: the pairs that could disagree, of which it judged `judged`. */
+    pairs?: number;
+    /** An index: the facts a model extracted; absent without one. */
+    facts?: number;
+    /** An index run: the findings of the rules. */
+    findings?: number;
+    /** A realization run's answers, the confirmed first. */
+    answers?: RealizationAnswer[];
+    /** False: the deployment has no embedding model, and facts were paired by exact names only. */
+    embeddings?: boolean;
+  }) | null;
 }
 
 /** The latest review of a pull request branch: the deterministic one kept, or the latest model run. */
@@ -211,9 +269,11 @@ export interface Ontology {
   edges: Record<string, { description: string; from: string[]; to: string[]; kind: string }>;
   keys?: string;
   counts?: Record<string, number>;
+  /** What the `phantom_node`s stand for: what the documents and the code name and nothing read defines. */
+  undefined?: Record<'markers' | 'ids' | 'headings' | 'files', number>;
 }
 
-/** A node of the project's spec graph (the service's `node` tool). */
+/** A node of the project's spec graph (`graph/node`). */
 export interface GraphNode {
   key: string;
   name?: string | null;
@@ -226,6 +286,10 @@ export interface GraphNode {
     kind?: string;
     gear?: string;
     title?: string;
+    /** A fact's. */
+    aspect?: string;
+    value?: string;
+    line_start?: number;
   } | null;
 }
 
@@ -238,17 +302,54 @@ export interface JudgedEdge {
   lines?: string;
   quote?: string;
   realized?: string;
-  built?: string;
   by?: { method?: string; model?: string; at?: string };
 }
 
-/** The edges at a node, by type and direction (the service's `neighbors` tool). */
+/** The edges at a node, by type and direction (`graph/neighbors`). */
 export interface Neighbors {
   key: string;
   in: Record<string, string[]>;
   out: Record<string, string[]>;
   judged: JudgedEdge[];
   truncated?: boolean;
+}
+
+/** What the documents state about a concept, or what a section states (`graph/facts`). */
+export interface Facts {
+  key: string;
+  name?: string | null;
+  facts: Stated[];
+  /** The sections whose headings name the concept. */
+  named_in: PictureNode[];
+  truncated?: boolean;
+}
+
+/** A fact as it is drawn, with its links (`graph/fact-map`). */
+export type FactDot = Pick<Stated, 'key' | 'concept' | 'subject' | 'aspect' | 'value' | 'status' | 'path' | 'line' | 'section'>;
+
+/** A concept that several documents state something of (`graph/shared-concepts`). */
+export interface SharedConcept {
+  key: string;
+  name?: string | null;
+  facts: number;
+  /** The documents' paths. */
+  documents: string[];
+}
+
+export interface Stated {
+  key: string;
+  /** The concept's key. */
+  concept: string;
+  subject: string;
+  aspect: string;
+  value: string;
+  /** `active`, or why it is not in force: `proposed`, `deferred`, `superseded`, `evidence`. */
+  status: string;
+  quote: string;
+  path: string;
+  line?: number | null;
+  line_end?: number | null;
+  section?: string | null;
 }
 
 export interface SearchHit {
@@ -263,9 +364,17 @@ export interface SearchHit {
 /** A person's label on one finding, for its rule's calibration. */
 export type Verdict = 'real' | 'not' | 'unsure';
 
-/** The project's spec quality in numbers (the service's `metrics` tool). */
+/** The project's spec quality in numbers (`metrics`). */
 export interface Metrics {
-  findings: { total: number; block: number; advise: number; by_rule: Record<string, number>; checked_by_reading?: number };
+  /** Without the dismissed ones, which `dismissed` counts. */
+  findings: {
+    total: number;
+    dismissed?: number;
+    block: number;
+    advise: number;
+    by_rule: Record<string, number>;
+    checked_by_reading?: number;
+  };
   requirements_p1?: {
     count: number;
     realized_in_markup: number;
@@ -277,7 +386,7 @@ export interface Metrics {
 }
 
 /** Each rule's precision from people's labels, and whether it has earned the right to block. */
-/** A project's rule override kept by the service. */
+/** A project's rule override. */
 export interface RuleOverride {
   rule: string;
   gate?: 'block' | 'advise';
@@ -296,7 +405,7 @@ export interface Calibration {
       precision_lower_95: number | null;
       precision_upper_95?: number | null;
       may_block: boolean;
-      /** The rule's gate now (service 0.1.15+), and who set it when not as built. */
+      /** The rule's gate now, and who set it when not as built. */
       gate?: 'block' | 'advise';
       overridden_by?: string | null;
       /** Where the labels say the gate is wrong. */

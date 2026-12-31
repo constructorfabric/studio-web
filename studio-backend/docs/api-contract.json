@@ -113,6 +113,20 @@
     },
     {
       "method": "DELETE",
+      "path": "/studio-documents/v1/project-domain-model/findings/{fingerprint}/decision",
+      "operation_id": "studio_documents.delete_project_domain_model_decision",
+      "tag": "StudioDocuments",
+      "summary": "Take a decision on a finding back",
+      "authenticated": true,
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-documents/v1/project-domain-model/uploads/{upload_id}",
       "operation_id": "studio_documents.delete_project_domain_model_upload",
       "tag": "StudioDocuments",
@@ -646,6 +660,20 @@
       "summary": "Stop and remove an IDE session",
       "authenticated": true,
       "errors": [
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/studio-spec-graph/v1/findings/{fingerprint}/decision",
+      "operation_id": "studio_spec_graph.delete_finding_decision",
+      "tag": "StudioSpecGraph",
+      "summary": "Take back a decision on a spec-graph finding of a project",
+      "authenticated": true,
+      "errors": [
+        "400",
         "401",
         "404",
         "500"
@@ -5318,6 +5346,57 @@
     },
     {
       "method": "GET",
+      "path": "/studio-spec-graph/v1/graph/fact-map",
+      "operation_id": "studio_spec_graph.get_graph_fact_map",
+      "tag": "StudioSpecGraph",
+      "summary": "Every fact of a project's spec graph with its links, to be drawn",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-spec-graph/v1/graph/facts",
+      "operation_id": "studio_spec_graph.get_graph_facts",
+      "tag": "StudioSpecGraph",
+      "summary": "The facts a project's documents state: about a concept, or answering a question",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-spec-graph/v1/graph/links",
+      "operation_id": "studio_spec_graph.get_graph_links",
+      "tag": "StudioSpecGraph",
+      "summary": "Every edge of some types in a project's spec graph",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-spec-graph/v1/graph/neighbors",
       "operation_id": "studio_spec_graph.get_graph_neighbors",
       "tag": "StudioSpecGraph",
@@ -5386,6 +5465,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-spec-graph/v1/graph/shared-concepts",
+      "operation_id": "studio_spec_graph.get_graph_shared_concepts",
+      "tag": "StudioSpecGraph",
+      "summary": "The concepts that several documents of a project state something of",
+      "authenticated": true,
+      "responses": [
+        "SpecGraphAnswerDto"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "404",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-spec-graph/v1/graph/subgraph",
       "operation_id": "studio_spec_graph.get_subgraph",
       "tag": "StudioSpecGraph",
@@ -5440,7 +5536,7 @@
       "path": "/studio-spec-graph/v1/project",
       "operation_id": "studio_spec_graph.get_project",
       "tag": "StudioSpecGraph",
-      "summary": "Whether a project is set up for the spec graph, and the service's state",
+      "summary": "Whether a project is set up for the spec graph",
       "authenticated": true,
       "responses": [
         "SpecGraphProjectDto"

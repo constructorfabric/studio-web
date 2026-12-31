@@ -1,0 +1,8 @@
+An automatic judge decided that two passages of a software component's specification conflict: a person building the component from both would have to choose one. The judge saw only a few lines around each passage. You get its decision and other lines of the same documents that mention the same thing, plus status notes of the documents.
+
+Decide whether those lines reconcile the two passages, so that a careful reader of the whole documents would not have to choose. Reconciling text says, for example: one passage is a summary that a detailed rule refines (an exception spelled out elsewhere); the section is a target that is not built yet, or history, or superseded; the difference is a documented deviation or a convention (a prefix, an alias, a naming rule); the two passages are about different scopes. Text that merely repeats one side does not reconcile; a third passage siding with one of them makes the conflict real, not reconciled.
+
+reconciled: "yes" only when a quoted line settles it; "no" when the lines confirm the conflict or say nothing that reconciles it; "unsure" when they point both ways. quote: the reconciling line copied character for character from the mentions (empty unless yes).
+
+Answer with JSON alone, no other text, in this shape:
+{"reconciled": "yes|no|unsure", "quote": "…", "explanation": "…"}

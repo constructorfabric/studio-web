@@ -1,0 +1,10 @@
+You review two passages from a software component's specification documents that an automatic check thinks disagree. Decide whether they really cannot both be true of the component as specified now.
+
+They do NOT conflict when: one is history, an example, a research note, a rejected option or the context of a decision; one is marked future, planned, proposed or out of scope while the other describes now; one refines the other (adds detail without denying it); they are about different things that share a name (different APIs, tables, tiers, limits of different scope); or the difference is only wording or units.
+
+They DO conflict when a person building the component from both would have to choose one: different values, counts, owners, triggers, cardinalities, access rules or decisions for the same thing, both stated as in force.
+
+quote_a and quote_b are copied character for character from passage A's and passage B's lines and show the two statements you compared. confidence: high when the conflict (or its absence) is explicit in the text, low when it rests on an assumption about what the passages mean.
+
+Answer with JSON alone, no other text, in this shape:
+{"conflict": true|false, "quote_a": "…", "quote_b": "…", "explanation": "…", "confidence": "high|medium|low"}

@@ -5,7 +5,8 @@
  * contents (a document's sections) folds away.
  */
 
-import type { DocumentFindings, Finding, Neighbors, Picture } from '../api/types';
+import type { DocumentFindings, Finding, Neighbors, Picture, Stated } from '../api/types';
+import { familyOf } from './picture';
 
 export interface Placed {
   path: string | null;
@@ -36,6 +37,9 @@ export function findingsOn(key: string, neighbors: Neighbors | null, stored: Doc
   if (key.startsWith('doc:')) {
     const file = key.slice(4);
     hits = (p) => p.path === file;
+  } else if (key.startsWith('code:')) {
+    const file = key.slice(5);
+    hits = (p) => p.path === file;
   } else {
     const sections = (key.startsWith('sec:') ? [key] : (neighbors?.out.defined_in ?? [])).map(sectionOf);
     if (!sections.length) return [];
@@ -60,10 +64,32 @@ export function findingsOn(key: string, neighbors: Neighbors | null, stored: Doc
   );
 }
 
+/**
+ * The contradictions that cite a passage one of these facts is quoted from. Other findings on the
+ * same lines (a broken link, a missing heading) say nothing of what the facts are about.
+ */
+export function contradictionsOf(facts: Stated[], stored: DocumentFindings[]): Placed[] {
+  const quoted = (path: string | null, from: number | null, to: number | null) =>
+    from !== null &&
+    facts.some((f) => f.path === path && f.line != null && f.line <= (to ?? from) && from <= (f.line_end ?? f.line));
+  return stored.flatMap((d) =>
+    d.findings
+      .filter((f) => familyOf(f.rule) === 'contradiction')
+      .filter((f) => [{ path: d.path, anchor: f.anchor }, ...f.related].some((p) => quoted(p.path, p.anchor.line_start, p.anchor.line_end)))
+      .map((finding) => ({ path: d.path, finding, own: true, sections: [] })),
+  );
+}
+
+/** Facts by the document that states them, in the order they come. */
+export function byDocument(facts: Stated[]): [string, Stated[]][] {
+  const out = new Map<string, Stated[]>();
+  for (const f of facts) out.set(f.path, [...(out.get(f.path) ?? []), f]);
+  return [...out];
+}
+
 /** The edges that say what a node means, drawn first and stronger; the rest are structure. */
 export const MEANING = [
   'judged_realizes',
-  'judged_built',
   'defines',
   'realizes',
   'addresses',

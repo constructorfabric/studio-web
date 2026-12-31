@@ -142,14 +142,6 @@
   overflow-wrap: anywhere;
 }
 
-.setup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--space-3);
-  margin-top: var(--space-3);
-}
-
 .label {
   display: flex;
   flex: 1 1 20rem;
@@ -226,87 +218,12 @@
   padding: var(--space-1);
 }
 
-.graphScroll {
-  overflow-x: auto;
-}
-
-.graph {
-  display: block;
-  font-size: 12px;
-}
-
-.graphNode {
-  cursor: pointer;
-}
-
-/* The browser's focus ring would frame the whole group, its line to the centre included (a black
-   box after a click that changes the map in place); the box's own frame shows focus instead. */
-.graphNode:focus {
-  outline: none;
-}
-
-.graphNode rect {
-  fill: var(--muted);
-  stroke: var(--border);
-}
-
-.graphNode:hover rect,
-.graphNode:focus rect {
-  stroke: var(--primary);
-}
-
-.graphNode:focus-visible rect {
-  stroke-width: 2.5;
-}
-
-/* A spec item (requirement, component, decision): framed, not filled, so its text stays legible. */
-.graphNode[data-kind='item'] rect {
-  fill: var(--background);
-  stroke: var(--primary);
-}
-
-.graphNode text {
-  fill: var(--foreground);
-}
-
-.graphEdge {
-  stroke: var(--border);
-  stroke-width: 1.5;
-}
-
-/* A judge's conclusion: told apart by the dash, not by colour alone. */
-.graphJudged {
-  stroke: var(--primary);
-  stroke-width: 1.5;
-  stroke-dasharray: 6 4;
-}
-
-.graphEdgeLabel {
-  fill: var(--muted-foreground);
-  font-size: 10px;
-}
-
-.graphCenter rect {
-  fill: var(--primary);
-}
-
-.graphCenter text {
-  fill: var(--primary-foreground);
-  font-weight: 600;
-}
-
 /* Graph pictures (GraphCanvas): the whole graph, or a node's surroundings to a depth. */
 .picture {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
-
-
-
-
-
-
 
 .legend {
   display: flex;
@@ -328,20 +245,81 @@
   gap: var(--space-2);
 }
 
-.slider {
-  display: inline-flex;
-  align-items: center;
+.status {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.875rem;
 }
 
-.status {
+.statusHead,
+.statusRun {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.statusHead > :last-child {
+  margin-inline-start: auto;
+}
+
+/* What is checked, a row each: the tick, what it finds, how its last run ended. */
+.checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  align-items: start;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+.check[data-results] {
+  grid-template-columns: auto minmax(0, 3fr) minmax(14rem, 2fr);
+}
+
+.check > input {
+  margin-top: 0.25rem;
+}
+
+.checkName {
+  font-weight: 600;
+}
+
+.checkResult {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.going {
+  color: var(--primary);
+}
+
+@media (max-width: 45rem) {
+  .check[data-results] {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .checkResult {
+    grid-column: 2;
+  }
+}
+
+.buildNow {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 
 .table {
@@ -424,6 +402,11 @@
   color: var(--foreground);
   font: inherit;
   cursor: pointer;
+}
+
+.typeSwitch:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .typeSwitch:hover,
@@ -523,16 +506,6 @@
   font-style: italic;
 }
 
-/* A node's health above its map (Graph › Neighbours): its findings, then what its links say. */
-.health {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
 .healthList {
   display: flex;
   flex-direction: column;
@@ -571,6 +544,12 @@
   border-radius: 50%;
 }
 
+/* What a card is about, before its title: a finding's kind, a node's type. */
+.kind {
+  gap: var(--space-1);
+  align-self: flex-start;
+}
+
 .signals {
   display: flex;
   flex-wrap: wrap;
@@ -593,39 +572,6 @@
   font-weight: 600;
 }
 
-/* An edge that says what the node means (defines, realizes, addresses…): solid and stronger. */
-.graphMeaning {
-  stroke: var(--primary);
-  stroke-width: 2;
-}
-
-.graphNode[data-meaning='yes'] text:first-of-type {
-  font-weight: 600;
-}
-
-/* The row that folds a document's sections: dashed, as a control rather than a node. */
-.graphNode[data-kind='fold'] rect {
-  fill: var(--background);
-  stroke-dasharray: 4 3;
-}
-
-/* A finding whose problem is in another passage: this node is only its evidence. */
-.cited {
-  color: var(--muted-foreground);
-}
-
-.healthAt {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-/* A section chosen on the map, or one the finding in hand cites: a thick frame. */
-.graphNode[data-lit='yes'] rect {
-  stroke: var(--primary);
-  stroke-width: 2.5;
-}
-
 /* the trace modes: one per line, each with what it does */
 .traceModes {
   display: flex;
@@ -634,4 +580,147 @@
   border: 0;
   padding: 0;
   margin: 0;
+}
+
+/* The set-up form: a row for each question; fields side by side start at one height. */
+.setupForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+}
+
+/* A column: a label's width, as `.label` asks for it, would be its height. */
+.setupForm > .label {
+  flex: none;
+}
+
+.folderPath {
+  flex: 0 1 24rem;
+}
+
+.folders {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+/* The graph's controls: search, depth, colour. */
+.graphBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+}
+
+.depth {
+  width: 140px;
+  accent-color: var(--primary);
+}
+
+/* As wide as its longest text, so the bar does not move with the slider. */
+.depthText {
+  min-width: 15em;
+  color: var(--muted-foreground);
+}
+
+/* Its filters: node types in one row, findings by kind in the other. */
+.filters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.filters .legend {
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.filterTitle {
+  min-width: 5rem;
+  font-weight: 600;
+}
+
+.filterGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-inline-start: var(--space-2);
+  border-inline-start: 1px solid var(--border);
+}
+
+.filterGroup > strong {
+  padding: 2px var(--space-1);
+}
+
+/* A switch without a colour of its own. */
+.tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--muted-foreground);
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1;
+}
+
+/* A line of a list in the panel: what it is, and under it where. */
+.lineText {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A node's own passage: read here, not a page of it. */
+.passage {
+  flex-shrink: 0;
+  max-height: 14rem;
+  margin: 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border-radius: var(--radius);
+  background: var(--muted);
+  font-family: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A dismissed finding: kept to be restored, not to be worked on. */
+.finding[data-decision='dismissed'] {
+  border-left-color: var(--border);
+}
+
+/* One side of a pull request's finding: whose words, and the words. */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* What a realization run said, under the bar it ran from. */
+.answers {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
 }

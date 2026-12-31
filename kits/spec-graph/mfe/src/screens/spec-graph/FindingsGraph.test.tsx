@@ -54,7 +54,7 @@ vi.mock('sigma', () => ({
   },
 }));
 
-import { FindingsGraph, fingerprintOf } from './FindingsGraph';
+import { FindingsGraph } from './FindingsGraph';
 
 const t = ((key: string, p?: Record<string, unknown>) =>
   p ? `${key} ${JSON.stringify(p)}` : key) as unknown as Parameters<typeof FindingsGraph>[0]['t'];
@@ -63,7 +63,6 @@ const anchor = (line: number, quote: string) => ({ section: null, line_start: li
 describe('FindingsGraph', () => {
   it("opens a finding's panel beside the graph: both passages, the judge's explanation, and a decision", async () => {
     const decide = vi.fn((..._a: unknown[]) => Promise.resolve({}));
-    const open = vi.fn();
     Object.assign(service, {
       overview: () => ({
         fetch: () =>
@@ -131,7 +130,7 @@ describe('FindingsGraph', () => {
       decide: (_p: string, fp: string) => ({ fetch: (body: unknown) => decide(fp, body) }),
     });
     drawn.length = 0;
-    render(<FindingsGraph projectId="p1" onOpen={open} t={t} />);
+    render(<FindingsGraph projectId="p1" t={t} />);
     await waitFor(() => expect(drawn.length).toBeGreaterThan(0));
     // hovering says what it is, where, what about, and that a click opens it
     act(() => drawn[drawn.length - 1].handlers.enterNode({ node: 'finding:95d2:run1' }));
@@ -177,15 +176,7 @@ describe('FindingsGraph', () => {
       expect(decide).toHaveBeenCalledWith('95d2', { decision: 'confirmed', rule: 'contradiction.value' }),
     );
     expect(await screen.findByText('decided_confirmed')).toBeTruthy();
-    // a document still opens to a depth
-    act(() => drawn[drawn.length - 1].handlers.clickNode({ node: 'doc:docs/PRD.md' }));
-    expect(open).toHaveBeenCalledWith('doc:docs/PRD.md');
     fireEvent.click(screen.getByLabelText('finding_panel_close'));
     expect(screen.queryByText('A includes employee_id; B keeps four canonical types.')).toBeNull();
-  });
-
-  it('reads the fingerprint from a finding key', () => {
-    expect(fingerprintOf('finding:95d2e9a3aa96ca9b:20261126T190000Z')).toBe('95d2e9a3aa96ca9b');
-    expect(fingerprintOf('doc:a.md')).toBeNull();
   });
 });

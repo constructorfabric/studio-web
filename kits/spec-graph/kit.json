@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "icon": "lucide:waypoints",
   "name": "Spec graph",
-  "description": "Extends Application model with a typed graph of a project's documents: rules that may gate a pull request, contradictions judged by models and calibrated on people's decisions, review threads, and the graph to resolve what was found. A Spec graph tab in each project, and tools for the organization or one project. Needs Application model and Git.",
+  "description": "Extends Application model with a typed graph of a project's documents: rules that may gate a pull request, contradictions judged by models and calibrated on people's decisions, review threads, and the graph to resolve what was found. A Spec graph tab in each project, and tools for the organization or one project. Needs Application model, Git and Assistant.",
   "publisher": "Constructor Fabric",
   "category": "planning",
   "levels": [
@@ -22,12 +22,13 @@
   ],
   "requires": [
     "project-domain-model",
-    "project-git"
+    "project-git",
+    "assistant"
   ],
   "mcp_tools": [
     {
       "name": "spec_graph_project",
-      "description": "Whether a project is set up for the spec graph, and the service's state"
+      "description": "Whether a project is set up for the spec graph"
     },
     {
       "name": "spec_graph_setup",
@@ -78,6 +79,10 @@
       "description": "One node of the graph"
     },
     {
+      "name": "spec_graph_facts",
+      "description": "What the documents state, with quotes: limits, defaults, rules"
+    },
+    {
       "name": "spec_graph_neighbors",
       "description": "The edges at a node"
     },
@@ -104,14 +109,17 @@
       "GET /studio-spec-graph/v1/rules",
       "POST /studio-spec-graph/v1/graph/search",
       "GET /studio-spec-graph/v1/graph/node",
+      "GET /studio-spec-graph/v1/graph/facts",
+      "GET /studio-spec-graph/v1/graph/fact-map",
       "GET /studio-spec-graph/v1/graph/neighbors",
+      "GET /studio-spec-graph/v1/graph/shared-concepts",
       "GET /studio-spec-graph/v1/graph/subgraph",
+      "GET /studio-spec-graph/v1/graph/links",
       "GET /studio-spec-graph/v1/graph/overview",
       "GET /studio-spec-graph/v1/graph/ontology",
       "GET /studio-spec-graph/v1/runs",
       "GET /studio-spec-graph/v1/reviews",
       "GET /studio-spec-graph/v1/metrics",
-      "GET /studio-git/v1/sources",
       "GET /studio-artifact-ingest/v1/open-pull-requests"
     ],
     "writes": [
@@ -145,6 +153,7 @@
         "spec_graph_calibration",
         "spec_graph_search",
         "spec_graph_node",
+        "spec_graph_facts",
         "spec_graph_neighbors",
         "spec_graph_metrics",
         "spec_graph_subgraph",

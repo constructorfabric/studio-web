@@ -27,7 +27,7 @@
   chart is not listed.
 */}}
 {{- define "studio-web.kits" -}}
-gitea project-git project-specs insight project-product assistant delivery spec-graph constructor-research
+gitea project-git project-specs insight project-product assistant delivery constructor-research
 {{- end -}}
 
 {{- /* Every listed kit's env for one place: (list <the chart's context> <place>). */}}

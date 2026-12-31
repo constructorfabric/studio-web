@@ -240,11 +240,11 @@ reason to have none.
 `studio-pg-connections` is an absolute count rather than a fraction of
 `max_connections` on purpose: the exporter family carrying that setting
 (`cnpg_pg_settings_setting`) is dropped at the collector as static dead weight,
-so there is nothing to divide by. `max_connections` is 160, against at most
-two backend replicas of 68 connections each and about 23 for everything else
+so there is nothing to divide by. `max_connections` is 164, against at most
+two backend replicas of 69 connections each and about 23 for everything else
 ([the connection budget](../k8s/cloudnative-pg/README.md)). The threshold, 120,
 is three quarters of the ceiling (it was 80 while the ceiling was 100): both
-backend replicas near their pools (136) cross it, one does not. Move it with a
+backend replicas near their pools (138) cross it, one does not. Move it with a
 baseline of the backends a stand holds, not from the ceilings.
 
 ## Access: SSO over a port-forward
