@@ -478,6 +478,18 @@ different handle), is left alone.
   disk by its serial, never by device order. It formats a blank disk as ext4
   with the label `cf-workspace`, runs `resize2fs` when the disk is larger
   than its filesystem, and mounts it at `/workspace`.
+- **Blank, and told so.** The guest formats only a disk Studio calls new and
+  that carries no filesystem signature, so a damaged filesystem is never
+  formatted. On `openstack` a volume stays new until a session's guest has
+  mounted it: when the session port answers (the guest opens it only after
+  the mount), Studio sets `cf.studio.mounted: yes` in the volume's metadata.
+  A volume made by a launch whose guest never mounted it (a boot that failed
+  before the boot agent ran) is still blank, and the next launch formats it
+  instead of failing on it forever. The server names its workspace volume in
+  `cf.studio.workspace_volume`.
+- **A failed start says where.** The boot agent writes
+  `STUDIO-BOOT failed at line N: <command>` to the console, which the cloud
+  API serves (`os-getConsoleOutput`); systemd starts it again after 10 s.
 - **Why the claim has a name of its own on KubeVirt.** A Pod's claim
   (`…-workspace`) holds files; a VM's holds a disk. A workspace whose
   deployment moves from Pods to VMs starts with a fresh disk instead of
