@@ -20,6 +20,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { promisify } from 'util';
 import { injectable } from '@theia/core/shared/inversify';
+import { hostedSession } from './hosted-session';
 
 const execFileAsync = promisify(execFile);
 
@@ -315,11 +316,10 @@ export function findOrcaBinary(
 
 /**
  * Where this IDE runs, for the advice the panel gives: a portal session
- * (the session gate hands it STUDIO_SESSION_TOKEN, and the container starts
- * Orca), or a person's own machine, where Orca is their own install.
+ * (hosted-session.ts; the container starts Orca), or a person's own machine, where Orca is their own install.
  */
 export function orcaHost(env: NodeJS.ProcessEnv = process.env): 'session' | 'local' {
-    return env.STUDIO_SESSION_TOKEN?.trim() ? 'session' : 'local';
+    return hostedSession(env) ? 'session' : 'local';
 }
 
 @injectable()

@@ -47,6 +47,7 @@ import {
     type OrcaTerminalService
 } from '../common/orca-terminal-protocol';
 import { OrcaCli } from './orca-cli';
+import { hostedSession } from './hosted-session';
 
 /** Long enough for a cold runtime to authenticate a first socket. */
 const ATTACH_TIMEOUT_MS = 15_000;
@@ -132,11 +133,11 @@ export function savedPairingFile(home: string = os.homedir()): string {
 
 /**
  * Whether the pairing is made by hand: an IDE on a person's own machine. Never
- * a session (the session gate hands it STUDIO_SESSION_TOKEN; its entrypoint
+ * a hosted session (hosted-session.ts; its entrypoint
  * pairs it, or Orca is off there), nor where the environment names a pairing.
  */
 export function pairsByHand(env: NodeJS.ProcessEnv = process.env): boolean {
-    return !env.STUDIO_SESSION_TOKEN?.trim()
+    return !hostedSession(env)
         && !env.STUDIO_ORCA_PAIRING_URL?.trim()
         && !env.STUDIO_ORCA_PAIRING_FILE?.trim();
 }

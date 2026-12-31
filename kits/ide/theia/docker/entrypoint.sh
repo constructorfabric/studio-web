@@ -620,6 +620,16 @@ http
 GATE
 node /tmp/gate.js &
 
+# The session token is the gate's alone: it checks it on every request, and was
+# started with it above. What starts below (the sources' clone, Orca, the IDE, and
+# what the IDE starts: terminals, the plugin host, the agent's server) only
+# needs to know it runs in a hosted session, which STUDIO_HOSTED_SESSION says
+# without the token (hosted-session.ts).
+if [ -n "${STUDIO_SESSION_TOKEN:-}" ]; then
+  export STUDIO_HOSTED_SESSION=1
+fi
+unset STUDIO_SESSION_TOKEN
+
 # ── Sources, behind the IDE ──────────────────────────────────────────────
 # The clones used to run in front of everything: the session was not reported
 # ready until they finished, so opening one document — which needs no checkout
