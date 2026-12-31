@@ -183,7 +183,9 @@ pub fn junit_summary(bytes: &[u8]) -> anyhow::Result<serde_json::Value> {
     let mut remaining = 4_194_304_u64;
     for i in 0..archive.len() {
         let file = archive.by_index(i)?;
-        if !file.name().ends_with(".xml") {
+        // An entry whose name does not decode (zip 9 reports it) is skipped
+        // like any other entry that is not a report.
+        if !file.name().is_ok_and(|name| name.ends_with(".xml")) {
             continue;
         }
         let mut xml = String::new();
