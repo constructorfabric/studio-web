@@ -1824,6 +1824,79 @@ export default {
 
     // The commands now running, by tool call: the protected entries and the agent's processes before each one.
     const running = new Map();
+    // The agent's commands run one at a time: a command waits until the one before it has ended and been checked,
+    // so no process of another command is running while the guard checks and puts back the protected files. The
+    // launcher ends what a command leaves behind (landlock.py), but another command's processes are still alive.
+    // A command that waits longer than this is refused.
+    const commandWait = Math.max(0, Number(options.commandWait ?? 60) || 0) * 1000;
+    // A command OpenCode let through but never started (a waiting call cancelled by the stop button still wakes, and
+    // no hook after it comes): once this long has passed with no process of its own, the guard checks after it as
+    // after one that ended, and lets the next command run.
+    const commandStart = Math.max(0, Number(options.commandStart ?? 3) || 0) * 1000;
+    const waiting = [];
+    /** Wakes the commands waiting for the others to end, once none is running. */
+    const wakeWaiting = () => {
+      if (running.size > 0) return;
+      for (const wake of waiting.splice(0)) wake();
+    };
+    /**
+     * Ends, as after a tool call, each running command that has no process of its own past `commandStart`: one that
+     * never started. Every shell command runs under its launcher, which carries the mark while the command runs.
+     */
+    const releaseUnstarted = () => {
+      let alive;
+      for (const [key, job] of [...running]) {
+        if (Date.now() - job.since < commandStart) continue;
+        alive ??= markedProcesses();
+        if ([...alive].some((pid) => !job.processes.has(pid))) continue;
+        audit({ kind: "released", command: job.command, reason: "no process of its own: never started, or ended without the hook after it" });
+        try {
+          afterTool({ tool: "shell", id: key, input: { command: job.command }, status: "error", result: {} });
+        } finally {
+          running.delete(key);
+        }
+      }
+      wakeWaiting();
+    };
+    /**
+     * A command the guard lets through is running until the hook after it. Past `commandStart` it is looked at again
+     * even when no other command comes: one that never started is checked after then, not when the next command
+     * comes, so the developer's own edits in between are not taken for its changes and put back.
+     */
+    const startRunning = (key, job) => {
+      running.set(key, job);
+      const timer = setTimeout(() => {
+        try {
+          releaseUnstarted();
+        } catch (error) {
+          audit({ kind: "error", command: job.command, reason: `checking after a command that never started failed: ${error?.message ?? error}` });
+        }
+      }, commandStart + 50);
+      timer.unref?.();
+    };
+    /** Resolves when no command is running, or rejects with a refusal at the deadline. */
+    const untilIdle = (event, deadline) => new Promise((resolve, reject) => {
+      const wake = () => {
+        clearTimeout(timer);
+        clearInterval(check);
+        resolve();
+      };
+      // While it waits, a command that never started is looked for now and then.
+      const check = setInterval(releaseUnstarted, Math.max(50, Math.min(500, commandStart / 4)));
+      const timer = setTimeout(() => {
+        clearInterval(check);
+        waiting.splice(waiting.indexOf(wake), 1);
+        const command = String(event.input?.command ?? event.tool).trim();
+        const others = [...running.values()].map((job) => job.command).join(", ");
+        const reason = `another of the agent's commands (${others}) is still running. The guard runs the agent's commands ` +
+          "one at a time, so that nothing a command started is running while it checks the protected files, and this one " +
+          `waited ${commandWait / 1000} seconds. Run it again when the other has finished; a long-running process, such ` +
+          "as a development server, is the developer's to start.";
+        audit({ kind: "denied", action: event.tool, resources: [command], reason });
+        reject(new Error(PREFIX + reason));
+      }, Math.max(0, deadline - Date.now()));
+      waiting.push(wake);
+    });
     // Without the lock: the copy of the protected files taken when the first of the running commands started.
     let baseline;
     // ...and the package.json scripts at the same moment.
@@ -2060,7 +2133,8 @@ export default {
       }
     });
 
-    await ctx.tool.hook("execute.before", (event) => {
+    /** The hook before a tool call, once no other command runs (or for a call that need not wait). */
+    const beforeTool = (event) => {
       // Only the policy's tools, whichever configuration enabled the others (#1303).
       if (!toolAllowed(toolsAllowed, String(event.tool))) {
         const reason = `the tool "${event.tool}" is not allowed in this workspace; ${toolsText}.`;
@@ -2140,7 +2214,7 @@ export default {
           }
           // They share the earliest scripts too: a command's snapshot must never hold another's changed scripts.
           const scripts = [...running.values()][0]?.scripts ?? scriptsSnapshot();
-          running.set(event.id ?? command, { command, entries, scripts, processes: markedProcesses() });
+          startRunning(event.id ?? command, { command, entries, scripts, processes: markedProcesses(), since: Date.now() });
           return;
         }
         // Without the lock, one copy serves all the commands that run at the same time, so one command's change
@@ -2157,7 +2231,7 @@ export default {
           audit({ kind: "denied", action: "shell", resources: [command], reason });
           throw new Error(PREFIX + reason);
         }
-        running.set(event.id ?? command, { command, processes: markedProcesses() });
+        startRunning(event.id ?? command, { command, processes: markedProcesses(), since: Date.now() });
         return;
       }
       // The scripts of package.json are what `npm test` runs: keep them as they are.
@@ -2179,9 +2253,24 @@ export default {
           throw new Error(PREFIX + reason);
         }
       }
-    });
+    };
 
-    await ctx.tool.hook("execute.after", (event) => {
+    /**
+     * A command, or the retry of a failed restore before any tool call, waits while another command runs: the guard
+     * writes only when nothing of a command is running. A call that need not wait runs at once, as before.
+     */
+    const enter = (event, deadline) => {
+      const waits = running.size > 0 && (event.tool === "shell" || pending !== undefined) &&
+        toolAllowed(toolsAllowed, String(event.tool));
+      if (!waits) return beforeTool(event);
+      releaseUnstarted();
+      if (running.size === 0) return enter(event, deadline);
+      return untilIdle(event, deadline).then(() => enter(event, deadline));
+    };
+    await ctx.tool.hook("execute.before", (event) => enter(event, Date.now() + commandWait));
+
+    /** The hook after a tool call; a command that ends wakes the ones waiting for it. */
+    const afterTool = (event) => {
       const input = event.input ?? {};
       const command = typeof input.command === "string" ? input.command.trim() : undefined;
       audit({ kind: "tool", tool: event.tool, status: event.status, target: input.path ?? command ?? input.pattern ?? input.url });
@@ -2304,6 +2393,13 @@ export default {
           "inside the workspace and in their own temp folder (TMPDIR). Do not try another route; tell the user what it tried to write");
       }
       if (notes.length > 0) tell(event, PREFIX + notes.map((note, index) => (index === 0 ? note : note[0].toUpperCase() + note.slice(1))).join(". ") + ".");
+    };
+    await ctx.tool.hook("execute.after", (event) => {
+      try {
+        return afterTool(event);
+      } finally {
+        wakeWaiting();
+      }
     });
 
     // The model cannot lift a rule, but it can explain one to the person it works for.

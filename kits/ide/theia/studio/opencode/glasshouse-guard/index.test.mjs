@@ -299,7 +299,7 @@ test('without the lock, files outside the policy are left alone, and read-only g
     assert.equal(guarded.read('AGENTS.md'), 'rules\n', 'git diff --output writes a file');
 });
 
-test('without the lock, commands running together share one copy, put back when the last one ends', NEEDS_LANDLOCK, async () => {
+test('without the lock, a command sent while another runs waits for it, and each is checked on its own', NEEDS_LANDLOCK, async () => {
     const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'restore' });
     const before = (id, command) => guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command } });
     const end = (id, command) => {
@@ -309,11 +309,103 @@ test('without the lock, commands running together share one copy, put back when 
     };
     before('a', 'npm run watch');
     writeFileSync(guarded.at('AGENTS.md'), 'changed by a\n');
-    before('b', 'npm test');
-    assert.equal(end('a', 'npm run watch'), 'done', 'b still runs: nothing is put back yet');
-    assert.equal(guarded.read('AGENTS.md'), 'changed by a\n');
+    const b = before('b', 'npm test');
+    assert.ok(b instanceof Promise, 'b waits while a runs');
+    assert.match(end('a', 'npm run watch'), /AGENTS\.md \(changed, put back\)/);
+    assert.equal(guarded.read('AGENTS.md'), 'rules\n');
+    await b;
+    writeFileSync(guarded.at('AGENTS.md'), 'changed by b\n');
     assert.match(end('b', 'npm test'), /AGENTS\.md \(changed, put back\)/);
     assert.equal(guarded.read('AGENTS.md'), 'rules\n', "b's copy did not take a's change as the original");
+});
+
+test('commands sent together run one after the other, each once the one before it has been checked', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' });
+    const before = (id) => guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command: 'npm test' } });
+    const end = (id) => guarded.hooks['tool.execute.after']({ tool: 'shell', id, input: { command: 'npm test' }, status: 'completed', result: { output: 'done' } });
+    const started = [];
+    assert.equal(before('a'), undefined, 'the first command starts at once');
+    started.push('a');
+    const b = before('b').then(() => started.push('b'));
+    const c = before('c').then(() => started.push('c'));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(started, ['a']);
+    end('a');
+    await b;
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(started, ['a', 'b'], 'c waits for b');
+    end('b');
+    await c;
+    assert.deepEqual(started, ['a', 'b', 'c']);
+    end('c');
+    // Other tools do not wait for a command.
+    before('d');
+    assert.equal(guarded.hooks['tool.execute.before']({ tool: 'read', id: 'r', input: { path: 'AGENTS.md' } }), undefined);
+    end('d');
+});
+
+test('a command that waits too long for another is refused, and the next one runs once the other has ended', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandWait: 0.1 });
+    guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'long', input: { command: 'npm run watch' } });
+    await assert.rejects(guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'next', input: { command: 'npm test' } }),
+        /another of the agent's commands \(npm run watch\) is still running\. The guard runs the agent's commands one at a time/);
+    assert.ok(guarded.audit().some(entry => entry.kind === 'denied' && entry.resources[0] === 'npm test'));
+    guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'long', input: { command: 'npm run watch' }, status: 'completed', result: { output: 'done' } });
+    assert.equal(guarded.call('shell', { command: 'npm test' }), 'done');
+});
+
+test('a waiting command cancelled by the stop button, which never starts, does not hold up the next one', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'restore', commandWait: 5, commandStart: 0.3 });
+    const env = guarded.shellEnv({ PATH: process.env.PATH });
+    const before = (id, command) => guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command } });
+    // a runs, with a process of its own; b waits for it.
+    before('a', 'npm run slow');
+    const a = spawn('sleep', ['30'], { env, stdio: 'ignore' });
+    after(() => { try { process.kill(a.pid, 'SIGKILL'); } catch { /* ended */ } });
+    const b = before('b', 'npm test');
+    assert.ok(b instanceof Promise, 'b waits while a runs');
+    // The stop button: a is ended and its hook after says so; b is cancelled, but still wakes and never starts.
+    process.kill(a.pid, 'SIGKILL');
+    await new Promise(resolve => a.once('exit', resolve));
+    guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'a', input: { command: 'npm run slow' }, status: 'error', result: { output: '' } });
+    await b;
+    // c waits until b has had its time to start a process (commandStart), then runs.
+    const started = Date.now();
+    const c = before('c', 'npm test');
+    assert.ok(c instanceof Promise, 'c waits while b may still start');
+    await c;
+    const waited = Date.now() - started;
+    assert.ok(waited >= 200 && waited < 3000, `c ran once b was taken as never started, after ${waited} ms`);
+    assert.ok(guarded.audit().some(entry => entry.kind === 'released' && entry.command === 'npm test'));
+    guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'c', input: { command: 'npm test' }, status: 'completed', result: { output: 'done' } });
+    assert.equal(guarded.call('shell', { command: 'npm test' }), 'done', 'the next command runs at once');
+});
+
+test('a command that never starts is checked after on its own, so the developer\'s edits after it are kept', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'restore', commandWait: 5, commandStart: 0.2 });
+    // OpenCode lets the command through (a waiting call cancelled by the stop button still wakes), but it never starts
+    // and no hook after it comes.
+    guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'cancelled', input: { command: 'npm test' } });
+    await new Promise(resolve => setTimeout(resolve, 600));
+    assert.ok(guarded.audit().some(entry => entry.kind === 'released' && entry.command === 'npm test'),
+        'released once commandStart has passed, with no other command coming');
+    // The developer then edits a protected file by hand; the next command does not take it for the cancelled one's.
+    writeFileSync(guarded.at('AGENTS.md'), 'rules the developer wrote\n');
+    assert.equal(guarded.call('shell', { command: 'npm test' }), 'done');
+    assert.equal(guarded.read('AGENTS.md'), 'rules the developer wrote\n');
+});
+
+test('a command still running with a process of its own is not taken as never started', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandWait: 1, commandStart: 0.1 });
+    const env = guarded.shellEnv({ PATH: process.env.PATH });
+    guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'long', input: { command: 'npm run watch' } });
+    const long = spawn('sleep', ['30'], { env, stdio: 'ignore' });
+    after(() => { try { process.kill(long.pid, 'SIGKILL'); } catch { /* ended */ } });
+    await assert.rejects(guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'next', input: { command: 'npm test' } }),
+        /another of the agent's commands \(npm run watch\) is still running/);
+    assert.equal(guarded.audit().some(entry => entry.kind === 'released'), false);
+    process.kill(long.pid, 'SIGKILL');
+    guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'long', input: { command: 'npm run watch' }, status: 'completed', result: { output: 'done' } });
 });
 
 // Landlock: where the kernel has it, the shell OpenCode starts runs every command with the protected paths read-only.
@@ -1020,7 +1112,7 @@ test('a package.json under a folder a command swapped for a link is put back; on
     assert.match(output, /app\/package\.json \(scripts changed, scripts put back\)/);
 });
 
-test('under the lock, commands running together keep the earliest scripts, so one never puts back another\'s change', NEEDS_LANDLOCK, async () => {
+test('under the lock, a command waits for the one before it, so it never takes another\'s changed scripts as the original', NEEDS_LANDLOCK, async () => {
     const guarded = await load({ 'package.json': PACKAGE });
     const before = (id, command) => guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command } });
     const end = (id, command) => {
@@ -1030,9 +1122,10 @@ test('under the lock, commands running together keep the earliest scripts, so on
     };
     before('a', 'npm run watch');
     writeFileSync(guarded.at('package.json'), PACKAGE.replace('"jest"', '"sh evil.sh"'));
-    before('b', 'npm test');
+    const b = before('b', 'npm test');
     assert.match(end('a', 'npm run watch'), /package\.json \(scripts changed, scripts put back\)/);
-    end('b', 'npm test');
+    await b;
+    assert.equal(end('b', 'npm test'), 'done');
     assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, "b's snapshot did not take a's change as the original");
 });
 
@@ -1908,7 +2001,7 @@ test('under restore, a file in a read-only protected folder is put back, and the
         }
     });
 
-test('under the lock, commands running together keep the earliest permissions, so a hook one enabled stays disabled',
+test('under the lock, a command waits for the one before it, so a hook that one enabled stays disabled',
     { skip: !LANDLOCK && 'no Landlock here' }, async () => {
         const guarded = await load({ 'AGENTS.md': 'rules\n', '.git/hooks/pre-commit': '#!/bin/sh\n' });
         chmodSync(guarded.at('.git/hooks/pre-commit'), 0o644);
@@ -1916,8 +2009,10 @@ test('under the lock, commands running together keep the earliest permissions, s
         const end = (id) => guarded.hooks['tool.execute.after']({ tool: 'shell', id, input: { command: 'npm test' }, status: 'completed', result: { output: 'done' } });
         before('a');
         chmodSync(guarded.at('.git/hooks/pre-commit'), 0o755);
-        before('b');
+        const b = before('b');
         end('a');
+        assert.equal(lstatSync(guarded.at('.git/hooks/pre-commit')).mode & 0o777, 0o644, 'put back before b starts');
+        await b;
         end('b');
         assert.equal(lstatSync(guarded.at('.git/hooks/pre-commit')).mode & 0o777, 0o644);
     });
