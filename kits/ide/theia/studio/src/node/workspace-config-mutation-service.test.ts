@@ -340,6 +340,12 @@ describe('workspace config mutation service', () => {
             source: { path: '../code' }
         });
 
+        // The first mutation reaches its gate in its own time (a slow runner
+        // took longer than a fixed 50 ms); wait for it, then give the second
+        // a chance to start, which the per-path queue must refuse.
+        for (const deadline = Date.now() + 5000; started.length === 0 && Date.now() < deadline;) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
         await new Promise(resolve => setTimeout(resolve, 50));
         expect(started).toEqual(['beforeReplace']);
         releaseFirst();
