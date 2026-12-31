@@ -420,6 +420,12 @@ impl Catalog<'_> {
         let all = listed["volumes"]
             .as_array()
             .ok_or_else(|| anyhow!("invalid volume list"))?;
+        // A volume is new to the guest until a session has mounted it: one
+        // made by a launch whose guest never got that far (a boot that
+        // failed before boot.sh ran) is still blank, and a guest formats only
+        // a new volume (boot.sh: never an unrecognized filesystem). The guest
+        // still formats only a disk without any signature.
+        let mut mounted = false;
         let id = match all.as_slice() {
             [] => {
                 let mut volume = json!({"name":name,"size":gib,"metadata":{
@@ -441,6 +447,7 @@ impl Catalog<'_> {
                         && v["metadata"]["owner"] == spec.labels["cf.studio.owner"],
                     "unexpected volume owner"
                 );
+                mounted = was_mounted(v);
                 uuid(&v["id"])?
             }
             _ => anyhow::bail!("ambiguous workspace volume"),
@@ -448,13 +455,35 @@ impl Catalog<'_> {
         for _ in 0..30 {
             let v = self.get("volumev3", &format!("volumes/{id}")).await?;
             match v["volume"]["status"].as_str() {
-                Some("available") => return Ok((id, all.is_empty())),
+                Some("available") => return Ok((id, !mounted)),
                 Some("creating" | "detaching") => tokio::time::sleep(Duration::from_secs(1)).await,
                 _ => anyhow::bail!("workspace volume unavailable"),
             }
         }
         anyhow::bail!("workspace volume timed out")
     }
+}
+
+/// The workspace volume's metadata key a session sets once its guest has
+/// mounted the volume (its session port answers only after the mount).
+const MOUNTED: &str = "cf.studio.mounted";
+/// The server metadata key naming the workspace volume a session mounts.
+const WORKSPACE_VOLUME: &str = "cf.studio.workspace_volume";
+
+/// Whether a session's guest has mounted this workspace volume.
+fn was_mounted(volume: &Value) -> bool {
+    volume["metadata"][MOUNTED] == "yes"
+}
+
+#[test]
+fn a_volume_no_guest_has_mounted_is_still_new() {
+    // Made by a launch whose guest never ran boot.sh: still blank.
+    assert!(!was_mounted(
+        &json!({"metadata": {"workspace": "w", "owner": "o"}})
+    ));
+    assert!(was_mounted(
+        &json!({"metadata": {"cf.studio.mounted": "yes"}})
+    ));
 }
 
 /// The root disk: a volume Nova makes from the image and deletes with the
@@ -617,6 +646,7 @@ impl Cloud for CloudApi {
             .await?;
         let pooled = spec.labels.contains_key("cf.studio.pool");
         let mut mapping = vec![root_volume(image, *boot_gib, volume_type.as_deref())];
+        let mut workspace = None;
         let data = if pooled {
             user_data(spec, &self.settings, "pending", false)?
         } else {
@@ -629,6 +659,7 @@ impl Cloud for CloudApi {
                 )
                 .await?;
             mapping.push(json!({"uuid":volume,"source_type":"volume","destination_type":"volume","boot_index":-1,"delete_on_termination":false}));
+            workspace = Some(volume);
             user_data(spec, &self.settings, &volume.to_string()[..20], new)?
         };
         let name = format!("studio-{}", launch.simple());
@@ -637,11 +668,15 @@ impl Cloud for CloudApi {
         let result:Result<Machine>=async {
             let fixed:std::net::Ipv4Addr=serde_json::from_value(port["port"]["fixed_ips"][0]["ip_address"].clone())?;
             ensure!(fixed.is_private(),"private session network required");
+            let mut metadata=json!({"cf.studio.launch_id":launch,"cf.studio.port_id":port_id,"cf.studio.fixed_ip":fixed,"cf.studio.image":image,
+                "cf.studio.workspace_id":spec.labels["cf.studio.workspace_id"],"cf.studio.owner":spec.labels["cf.studio.owner"]});
+            if let Some(volume) = workspace {
+                metadata[WORKSPACE_VOLUME] = json!(volume);
+            }
             let server=api.post("compute","servers",json!({"server":{
                 "name":name,"flavorRef":size.flavor,"networks":[{"port":port_id}],
                 "config_drive":true,"user_data":STANDARD.encode(data),"tags":["cf-studio-session"],
-                "metadata":{"cf.studio.launch_id":launch,"cf.studio.port_id":port_id,"cf.studio.fixed_ip":fixed,"cf.studio.image":image,
-                    "cf.studio.workspace_id":spec.labels["cf.studio.workspace_id"],"cf.studio.owner":spec.labels["cf.studio.owner"]},
+                "metadata":metadata,
                 "block_device_mapping_v2":mapping
             }})).await?;
             Ok(Machine{handle:format!("{}:{port_id}",uuid(&server["server"]["id"])?),host:fixed.to_string(),launch,live:true})
@@ -671,6 +706,12 @@ impl Cloud for CloudApi {
             "compute",
             &format!("servers/{server}/os-volume_attachments"),
             json!({"volumeAttachment":{"volumeId":volume}}),
+        )
+        .await?;
+        api.post(
+            "compute",
+            &format!("servers/{server}/metadata"),
+            json!({"metadata":{WORKSPACE_VOLUME:volume}}),
         )
         .await?;
         Ok((volume.to_string()[..20].into(), new))
@@ -749,6 +790,20 @@ impl Cloud for CloudApi {
                 .and_then(|s| s.parse::<std::net::Ipv4Addr>().ok())
             && listening(ip, port).await
         {
+            // Best effort: a mark that fails is set again by the next poll,
+            // and an unmarked volume only tells the guest it may format a
+            // disk that carries no filesystem signature at all.
+            if let Some(volume) = server["metadata"][WORKSPACE_VOLUME].as_str()
+                && let Ok(api) = self.auth().await
+            {
+                let _ = api
+                    .post(
+                        "volumev3",
+                        &format!("volumes/{volume}/metadata"),
+                        json!({"metadata":{MOUNTED:"yes"}}),
+                    )
+                    .await;
+            }
             return Ok(Some(LaunchStage::StartingEditor));
         }
         Ok(stage)

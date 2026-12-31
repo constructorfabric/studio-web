@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# systemd restarts a failed start every few seconds; say where it failed on
+# the console, the one log an operator reads from the cloud API.
+trap 'echo "STUDIO-BOOT failed at line $LINENO: $BASH_COMMAND" > /dev/console' ERR
 # Cloud-init delivers launch data into tmpfs. Never evaluate it as shell.
 cd /run/studio
 read -r port < port
