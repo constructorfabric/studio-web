@@ -217,8 +217,13 @@ test('a link with a plain name is followed: to a folder the guard leaves out, or
     for (const command of ['npx prettier --write ide/new.json', 'npx prettier --write ide/sub/new.json']) {
         assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
     }
+    // A script's name is not a folder, even with a link of that name: `npm run docs`, with docs -> node_modules/dep.
+    symlinkSync(guarded.at('node_modules/dep'), guarded.at('docs'));
+    for (const command of ['npm --prefix docs run test', 'npm run test --prefix docs']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
     // A link to an ordinary folder of the project is fine, for a file that is there and for one that is not yet.
-    for (const command of ['npx prettier --write code/main.ts', 'npx prettier --write code/new.ts', 'npm --prefix code run test']) {
+    for (const command of ['npx prettier --write code/main.ts', 'npx prettier --write code/new.ts', 'npm --prefix code run test', 'npm run docs']) {
         assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
     }
 });

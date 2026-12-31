@@ -734,7 +734,11 @@ export default {
         const inside = relative(workspace, path);
         return inside.startsWith("..") || isAbsolute(inside) || inside.split(sep).some((part) => SKIPPED_FOLDERS.has(part));
       };
-      for (const word of words.slice(1)) {
+      for (const [index, word] of words.entries()) {
+        if (index === 0) continue;
+        // The script's name, right after `run` (`npm run docs`): a name in package.json, not a folder, even when a link
+        // of the same name is there.
+        const script = !word.startsWith("-") && ["run", "run-script"].includes(words[index - 1]);
         let value = word.startsWith("-") ? (word.includes("=") ? word.slice(word.indexOf("=") + 1) : "") : word;
         value = /^!?\{(.*)\}/.exec(value)?.[1] ?? value.replace(/^!/, "").replace(/^\.\.\.\^?(?=[^/.])/, "").replace(/\^?\.\.\.$/, "");
         if (value === "") continue;
@@ -743,7 +747,7 @@ export default {
         if (value.startsWith("~")) return word;
         // A path: a word with a slash, one that is a folder name the guard leaves out or a dot folder, or a link (a plain
         // name such as `nm` that leads to node_modules/dep).
-        if (!(value.includes("/") || SKIPPED_FOLDERS.has(value) || value === "." || value === "..") && !isLink(resolve(base, value))) continue;
+        if (!(value.includes("/") || SKIPPED_FOLDERS.has(value) || value === "." || value === "..") && (script || !isLink(resolve(base, value)))) continue;
         // A scoped package's name (@scope/name) is not a path.
         if (/^@[^/]+\/[^/]+$/.test(value) && !existsSync(resolve(base, value))) continue;
         const path = resolve(base, value);
