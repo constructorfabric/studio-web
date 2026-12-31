@@ -6,9 +6,11 @@
 //! taken out and also under `count`: an answer with no code in it is evidence
 //! too, and someone gathering code over many small asks shows only in the
 //! whole run of them. The event names the tool, the project or workspace the
-//! call named, the check's mode, what happened to the answer (`sent`, `cut`,
-//! `counted`) and how much was taken out or would have been. It **never
-//! carries the answer**: counts and ids only.
+//! call named, the check's mode, the rule it read code by (`vendor_index`:
+//! only the vendor's lines, read against the project's index; `all_code`:
+//! every line that reads as code), what happened to the answer (`sent`,
+//! `cut`, `counted`) and how much was taken out or would have been. It
+//! **never carries the answer**: counts and ids only.
 //!
 //! An answer leaving the deployment moves data across its boundary, so the
 //! action is gated (ADR-0092 D5): written before the answer leaves. Where the
@@ -19,10 +21,11 @@
 
 use serde_json::{Map, Value, json};
 use studio_kit_ports::audit::Channel;
+use studio_kit_ports::session::VendorLines;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::safe_answers::{self, Mode, Removed};
+use super::safe_answers::{self, Mode, Removed, Rule};
 use crate::audit::{Audit, AuditAction, AuditEvent, Gate};
 
 const GEAR: &str = "studio-mcp";
@@ -45,6 +48,7 @@ inventory::submit! {
             "project_id",
             "workspace_id",
             "mode",
+            "rule",
             "outcome",
             "code_lines",
             "secrets",
@@ -88,8 +92,9 @@ impl Outcome {
 }
 
 /// The answer that leaves for `tool`, called with `args` over `channel`,
-/// under `mode`: the check applied, its event kept in `tenant`'s audit
-/// first. `Err` is the refusal the agent reads when the event was not kept
+/// under `mode`: the check applied, held to the project's protected code
+/// when `index` is given (only the vendor's lines go), its event kept in
+/// `tenant`'s audit first. `Err` is the refusal the agent reads when the event was not kept
 /// where the audit is guaranteed.
 ///
 /// The event says its channel and tool itself: the MCP route is not behind
@@ -103,9 +108,15 @@ pub async fn checked(
     mode: Mode,
     tool: &str,
     args: &Map<String, Value>,
+    index: Option<&dyn VendorLines>,
     answer: Value,
 ) -> Result<Value, String> {
-    let (cleaned, removed) = safe_answers::clean(&answer);
+    let (cleaned, removed) = safe_answers::clean_with(&answer, index);
+    let rule = if index.is_some() && !removed.all_code_fallback {
+        Rule::VendorIndex
+    } else {
+        Rule::AllCode
+    };
     let outcome = Outcome::of(mode, &removed);
     let mut event = AuditEvent::new(ctx, tenant, GEAR, ANSWER_CHECKED)
         .on(tool)
@@ -114,6 +125,7 @@ pub async fn checked(
             "project_id": id_arg(args, "project_id"),
             "workspace_id": id_arg(args, "workspace_id"),
             "mode": mode_word(mode),
+            "rule": rule.as_str(),
             "outcome": outcome.as_str(),
             "code_lines": removed.code_lines,
             "secrets": removed.secrets,
@@ -150,11 +162,12 @@ pub async fn checked(
             secrets = removed.secrets,
             trace_lines = removed.trace_lines,
             enforced = mode == Mode::Enforce,
+            rule = rule.as_str(),
             "studio-mcp: safe answers"
         );
     }
     Ok(match outcome {
-        Outcome::Cut => with_note(cleaned, &safe_answers::note(&removed)),
+        Outcome::Cut => with_note(cleaned, &safe_answers::note_for(&removed, rule)),
         Outcome::Sent | Outcome::Counted => answer,
     })
 }

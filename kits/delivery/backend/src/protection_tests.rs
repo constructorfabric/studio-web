@@ -446,3 +446,40 @@ fn the_vendor_index_survives_its_file() {
         vec![Finding::Source("app/src/price.ts".into())]
     );
 }
+
+/// The Studio MCP's safe answers ask the same index through the port, and it
+/// answers as it does for a build's log: the vendor's line, not the
+/// company's own.
+#[test]
+fn the_index_answers_the_safe_answers_port_as_it_masks_a_log() {
+    let mut incomplete = index();
+    incomplete.mark_incomplete();
+    let index: std::sync::Arc<dyn studio_kit_ports::session::VendorLines> =
+        std::sync::Arc::new(index());
+    assert!(index.holds("  const base = order.items.reduce((s, i) => s + i.price, 0);"));
+    assert!(index.holds("return applyLoyaltyRules(base, order.customer);"));
+    assert!(!index.holds("const ours = order.items.filter((i) => i.onSale);"));
+    assert!(index.covers("src/pricing.ts"));
+    assert!(
+        !index.covers("docs/pricing.md"),
+        "a document is not read into the index"
+    );
+    let index: std::sync::Arc<dyn studio_kit_ports::session::VendorLines> =
+        std::sync::Arc::new(incomplete);
+    assert!(
+        !index.covers("src/pricing.ts"),
+        "a code file was left out, so no file is covered"
+    );
+    assert!(index.holds("return applyLoyaltyRules(base, order.customer);"));
+    assert!(!index.complete());
+}
+
+#[test]
+fn a_protected_line_that_starts_with_a_minus_sign_is_still_known() {
+    use studio_kit_ports::session::VendorLines as _;
+    let mut index = ProtectedLines::default();
+    index.add("VALUES = [\n    1,\n    -vendor_price_schedule(plan),\n]\n");
+    assert!(index.holds("-vendor_price_schedule(plan),"), "as written");
+    assert!(index.holds("    -vendor_price_schedule(plan),"));
+    assert!(index.complete());
+}

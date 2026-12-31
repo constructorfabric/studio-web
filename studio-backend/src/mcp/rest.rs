@@ -201,7 +201,14 @@ impl protocol::Gate for KitGate {
     /// taken out, and a note saying so (`safe_answers.rs`). Under `count` the
     /// answer leaves as it is. Either way the answer's event is kept in the
     /// audit before it leaves, and where the audit is guaranteed an answer
-    /// whose event is not kept is not given (`answer_audit.rs`).
+    /// whose event is not kept is not given (`answer_audit.rs`). For a tool
+    /// that reads only the project it names ([`INDEXED_TOOLS`]), where that
+    /// project's protected code can be read (the delivery kit's index,
+    /// `ProjectVendorLines`), only the vendor's lines are taken out of a
+    /// diff of a code file the index covers (not a brand-new file), so the
+    /// company's own code may leave, unless a diff in the answer touches the
+    /// vendor's code; else, and for new files, documents, configuration and
+    /// text outside a diff, every code line is.
     async fn answer(
         &self,
         tool: &str,
@@ -224,12 +231,58 @@ impl protocol::Gate for KitGate {
         } else {
             studio_kit_ports::audit::Channel::Mcp
         };
+        let index = self.vendor_lines(tool, args).await;
         let audit = crate::audit::Audit::new(std::sync::Arc::clone(&self.state.hub));
-        answer_audit::checked(&audit, &self.ctx, tenant, channel, mode, tool, args, answer).await
+        answer_audit::checked(
+            &audit,
+            &self.ctx,
+            tenant,
+            channel,
+            mode,
+            tool,
+            args,
+            index.as_deref(),
+            answer,
+        )
+        .await
     }
 }
 
+/// The tools whose answer is read against the named project's protected
+/// code: those that read only that project's own sources (a pull request of
+/// one of them, resolved within the project), so the project's index covers
+/// everything they can return. A tool that reads further (`gdl_file` also
+/// reads the gear repositories a product reads) keeps the rule that takes out
+/// every code line: naming a project must not decide which index another
+/// repository's code is held to.
+const INDEXED_TOOLS: &[&str] = &["pull_request_diff", "pull_request_get", "pull_request_list"];
+
 impl KitGate {
+    /// The protected code of the project the call names (`project_id`), as
+    /// the caller may read it, for a tool in [`INDEXED_TOOLS`]; `None` for
+    /// any other tool, without a project, without the kit that reads it, or
+    /// where it cannot be read, and the check then takes out every code line
+    /// (fails closed).
+    async fn vendor_lines(
+        &self,
+        tool: &str,
+        args: &serde_json::Map<String, serde_json::Value>,
+    ) -> Option<std::sync::Arc<dyn studio_kit_ports::session::VendorLines>> {
+        if !INDEXED_TOOLS.contains(&tool) {
+            return None;
+        }
+        let project = args
+            .get("project_id")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|raw| uuid::Uuid::parse_str(raw.trim()).ok())?;
+        let port = self
+            .state
+            .hub
+            .get::<dyn studio_kit_ports::session::ProjectVendorLines>()
+            .ok()?;
+        port.vendor_lines(&self.ctx, project).await
+    }
+
     /// Safe answers' mode when this deployment runs the glasshouse edition
     /// and the check is on.
     fn safe_answers(&self) -> Option<Mode> {

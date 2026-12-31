@@ -554,3 +554,35 @@ pub trait VendorCodeImports: Send + Sync {
         repository_url: &str,
     ) -> anyhow::Result<VendorImport>;
 }
+
+/// A project's protected code, line by line, as build protection reads it
+/// (#1306): the vendor's code where the project's checkouts hold the
+/// vendor's revisions, else every code file of the checkouts. Asked only
+/// whether a line is one of them, and whether it reads files at a path; it
+/// never hands a line out.
+pub trait VendorLines: Send + Sync {
+    fn holds(&self, line: &str) -> bool;
+    /// Whether the index reads the file at repository path `path` (a code
+    /// file): a line of any other file (a document, configuration) is not
+    /// in it, so its absence says nothing.
+    fn covers(&self, path: &str) -> bool;
+    /// Whether every file the index would read was read. An incomplete index
+    /// covers no file, and an exit that leans on it says it fell back.
+    fn complete(&self) -> bool {
+        true
+    }
+}
+
+/// The protected code of a project, for an exit that answers outside
+/// Glasshouse (the Studio MCP's safe answers): contributed on the ClientHub
+/// by the delivery kit, asked as the caller. `None`: there is nothing to read
+/// it from (a source never synced here, a checkout that cannot be read), and
+/// the exit withholds every code line instead (fails closed).
+#[async_trait]
+pub trait ProjectVendorLines: Send + Sync {
+    async fn vendor_lines(
+        &self,
+        caller: &toolkit_security::SecurityContext,
+        project_id: Uuid,
+    ) -> Option<std::sync::Arc<dyn VendorLines>>;
+}

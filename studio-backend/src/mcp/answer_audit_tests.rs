@@ -8,6 +8,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 use studio_kit_ports::audit::{AuditRecorder, Channel, Outcome as Kept};
+use studio_kit_ports::session::VendorLines;
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
@@ -67,6 +68,7 @@ async fn check(
         mode,
         "a_tool",
         &args(called),
+        None,
         answer,
     )
     .await
@@ -103,6 +105,7 @@ async fn an_answer_with_nothing_to_take_out_is_recorded_too_and_leaves_as_it_was
             "project_id": PROJECT,
             "workspace_id": null,
             "mode": "enforce",
+            "rule": "all_code",
             "outcome": "sent",
             "code_lines": 0,
             "secrets": 0,
@@ -138,6 +141,91 @@ async fn a_cut_answer_is_recorded_with_its_counts_and_never_the_code() {
             "the event carries the answer: {written}"
         );
     }
+}
+
+/// The vendor's code as an index knows it: whole lines of `.rs` files.
+struct VendorIndex;
+
+impl VendorLines for VendorIndex {
+    fn holds(&self, line: &str) -> bool {
+        line.trim() == "fn price_with_tax(net: u64) -> u64 {"
+    }
+    fn covers(&self, path: &str) -> bool {
+        path.ends_with(".rs")
+    }
+}
+
+#[tokio::test]
+async fn a_diff_whose_only_change_is_its_hunk_headers_context_is_cut_not_sent_as_it_was() {
+    // The company's own lines, and in the header a shortened vendor signature
+    // the index does not hold as such: trimming it is the only change.
+    let diff = "diff --git a/src/discount.rs b/src/discount.rs\n--- a/src/discount.rs\n+++ b/src/discount.rs\n@@ -11,3 +11,4 @@ fn price_with_tax(net\n     let base = p * 9 / 10;\n+    let floor = base.max(100);\n     base\n";
+    let all = Arc::new(All::default());
+    let out = checked(
+        &Audit::fixed(all.clone()),
+        &ctx(),
+        ORG,
+        Channel::Mcp,
+        Mode::Enforce,
+        "a_tool",
+        &args(json!({"project_id": PROJECT})),
+        Some(&VendorIndex),
+        json!(diff),
+    )
+    .await
+    .unwrap();
+    let text = out.as_str().unwrap();
+    assert!(!text.contains("price_with_tax"), "{text}");
+    assert!(text.contains("@@ -11,3 +11,4 @@\n"), "{text}");
+    assert!(text.contains("+    let floor = base.max(100);"), "{text}");
+    let detail = &all.0.lock().unwrap()[0].detail;
+    assert_eq!(detail["outcome"], "cut", "{detail}");
+    assert_eq!(detail["rule"], "vendor_index", "{detail}");
+    assert_eq!(detail["code_lines"], 1, "{detail}");
+}
+
+/// Checks a diff at the MCP exit in enforce mode, with the vendor index.
+async fn enforced_with_index(diff: &str) -> (String, Value) {
+    let all = Arc::new(All::default());
+    let out = checked(
+        &Audit::fixed(all.clone()),
+        &ctx(),
+        ORG,
+        Channel::Mcp,
+        Mode::Enforce,
+        "a_tool",
+        &args(json!({"project_id": PROJECT})),
+        Some(&VendorIndex),
+        json!(diff),
+    )
+    .await
+    .unwrap();
+    let detail = all.0.lock().unwrap()[0].detail.clone();
+    (out.as_str().unwrap().to_owned(), detail)
+}
+
+#[tokio::test]
+async fn a_code_diff_whose_first_hunk_holds_fence_lines_still_withholds_its_second_hunk() {
+    // The vendor's code (a context line the index holds), so the diff goes
+    // whole. The first hunk's fence lines are lines of the diff and use up its
+    // range, so the second hunk is read as a hunk, not as prose.
+    let diff = "diff --git a/src/rates.rs b/src/rates.rs\n--- a/src/rates.rs\n+++ b/src/rates.rs\n@@ -1,4 +1,4 @@\n fn price_with_tax(net: u64) -> u64 {\n ```\n-old example\n+new example\n ```\n@@ -20 +20 @@\n-    net * 119 / 100\n+    net * 120 / 100";
+    let (text, detail) = enforced_with_index(diff).await;
+    assert!(!text.contains("net * 120 / 100"), "{text}");
+    assert!(!text.contains("net * 119 / 100"), "{text}");
+    assert!(!text.contains("price_with_tax"), "{text}");
+    assert_eq!(detail["outcome"], "cut", "{detail}");
+}
+
+#[tokio::test]
+async fn a_document_diff_whose_first_hunk_holds_fence_lines_still_withholds_its_second_hunk() {
+    // A document is not a file the index reads, so its diff goes whole, the
+    // second hunk too.
+    let diff = "diff --git a/docs/rates.md b/docs/rates.md\n--- a/docs/rates.md\n+++ b/docs/rates.md\n@@ -1,3 +1,3 @@\n ```\n-old example\n+new example\n ```\n@@ -20 +20 @@\n-The old regional rate, as the vendor wrote it.\n+The new regional rate, as the vendor wrote it.";
+    let (text, detail) = enforced_with_index(diff).await;
+    assert!(!text.contains("regional rate"), "{text}");
+    assert!(!text.contains("example"), "{text}");
+    assert_eq!(detail["outcome"], "cut", "{detail}");
 }
 
 #[tokio::test]

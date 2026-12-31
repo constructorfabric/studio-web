@@ -527,15 +527,35 @@ before it leaves (`safe_answers` below, `enforce` by default): what reads as
 code (a fenced block, a diff, a line of code in the usual shapes, a numbered
 line, a YAML block, a quoted statement), secrets and the middle of a long
 stack trace are taken out, the explanation stays, and a note tells the agent
-what went and that the code can be seen in the Glasshouse IDE. The check reads
-only the answer's text: it is a net, not a guarantee, and code retold in
-words passes it. The session's own answers filter, which knows the vendor's
+what went and that the code can be seen in the Glasshouse IDE. For the tools
+that read only the named project's own sources (`pull_request_diff`,
+`pull_request_get`, `pull_request_list`), the check reads the answer against
+the project's protected code, the index build protection masks a build's log
+with. In a diff of a code file the index covers, other than a brand-new file
+(nothing in a new file shows whose code it is), only the vendor's lines are
+taken out (`[vendor code withheld: …]`), and the company's own code may leave,
+but only when no diff in the answer touches the vendor's code (a removed or
+context line the index holds): a pull request that changes the vendor's code
+brings new vendor lines the index has not synced yet, so all its diffs go
+whole. This is decided once for the whole answer, and a patch the host cut
+short, or an index that had to leave a code file out (too large, too many
+files), always takes the safe side. A hunk header keeps only its range, not
+the function line git adds after it. A renamed or copied file is held to the
+index only when both its names are code the index covers, and the lines of a
+hunk are counted from its header, so a removed or added line that reads like a
+header is still checked as a line. Diffs of documents and configuration, and text outside a diff, go by
+the rule below, plus any line the index holds. Where that index cannot be read (a source
+never synced, a checkout that cannot be read), and for every other tool, the
+check reads only the answer's text and takes out everything that reads as
+code. Either way it is a net, not a guarantee: code retold in words, or a line
+too short for the index to keep, passes it. The session's own answers filter, which knows the vendor's
 lines, is what holds for `ide_agent_ask` (ADR-0094 D6); there the IDE also
 refuses `sandbox: workspace-write` from an outside caller.
 
 Each answer the check sees is recorded in the organization's audit before it
 leaves (`mcp.answer_checked`, ADR-0092): the tool, the project or workspace the
-call named, the mode, whether the answer was `sent` as it was, `cut`, or
+call named, the mode, the rule it read code by (`vendor_index` or
+`all_code`), whether the answer was `sent` as it was, `cut`, or
 `counted` (under `count`), how many lines of code, secrets and trace lines were
 taken out or would have been, and the answer's length. Never the answer. An
 answer with nothing taken out is recorded too. Where the edition guarantees the

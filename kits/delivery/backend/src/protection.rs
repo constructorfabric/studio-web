@@ -143,6 +143,28 @@ fn fingerprint(line: &str) -> u64 {
 #[derive(Debug, Default)]
 pub struct ProtectedLines {
     lines: HashSet<u64>,
+    /// A code file was left out (over [`MAX_FILE`], or past [`MAX_FILES`]):
+    /// the index cannot say a file's lines are not the vendor's.
+    incomplete: bool,
+}
+
+/// What the Studio MCP's safe answers ask of the index
+/// (`studio_kit_ports::session::VendorLines`): only whether a line is one of
+/// the protected lines.
+impl studio_kit_ports::session::VendorLines for ProtectedLines {
+    fn holds(&self, line: &str) -> bool {
+        ProtectedLines::holds(self, line)
+    }
+
+    /// A code file, while every code file was read: once one was left out,
+    /// no file is covered, since which one is not known.
+    fn covers(&self, path: &str) -> bool {
+        !self.incomplete && is_code(path)
+    }
+
+    fn complete(&self) -> bool {
+        !self.incomplete
+    }
 }
 
 /// A text, masked.
@@ -159,6 +181,11 @@ pub struct Masked {
 }
 
 impl ProtectedLines {
+    /// A code file was not read into the index.
+    pub fn mark_incomplete(&mut self) {
+        self.incomplete = true;
+    }
+
     /// Every significant line of `content`, one file's.
     pub fn add(&mut self, content: &str) {
         for line in content.lines() {
@@ -169,8 +196,14 @@ impl ProtectedLines {
         }
     }
 
-    /// Whether `line` of a log is one of the protected lines.
+    /// Whether `line` of a log is one of the protected lines: as written
+    /// first (a line of code may itself start with `-` or `+`), then as the
+    /// code a log line may quote.
     pub fn holds(&self, line: &str) -> bool {
+        let written = normalize(line);
+        if significant(&written) && self.lines.contains(&fingerprint(&written)) {
+            return true;
+        }
         let candidate = bare(line);
         if !significant(&candidate) {
             return false;
