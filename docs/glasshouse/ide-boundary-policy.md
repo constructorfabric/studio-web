@@ -181,6 +181,13 @@ of allowed commands is not the security boundary, and it does not limit
 reading: a test can read any file the session can read, `.env` included, and
 print it in its output, though the agent's own read of `.env` is refused.
 
+The agent is told the same in the notice the guard adds to its instructions:
+the list limits which commands start, not what they do, so it should not
+write code that reads secret files or files outside the workspace, or prints
+them. That asks the model; it enforces nothing. The notice claims the write
+limit only where the lock is in force, and does not say commands cannot reach
+outside the workspace: they can read there.
+
 What holds whatever the command runs:
 
 - the session reaches only the hosts its egress allows
