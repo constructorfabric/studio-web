@@ -7,7 +7,8 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 
 const entrypoint = await readFile(new URL('./entrypoint.sh', import.meta.url), 'utf8');
@@ -261,4 +262,27 @@ try {
     await new Promise((resolve) => child.once('exit', resolve));
   }
   await rm(directory, { recursive: true, force: true });
+}
+
+// The session token stays with the gate: what the entrypoint starts after the gate (the sources' clone, Orca, the
+// IDE) gets STUDIO_HOSTED_SESSION=1 in its place, and the token's SHA-256 for the filters, never the token.
+{
+  const handOff = entrypoint.match(/\nnode \/tmp\/gate\.js &\n([\s\S]*?)\n# ── Sources/);
+  assert.ok(handOff, 'the entrypoint starts the gate, then hands the session over before the sources');
+  assert.ok(entrypoint.indexOf(handOff[1]) < entrypoint.indexOf('exec npm --prefix /app/browser-app run start'),
+    'before the IDE starts');
+  const after = (env) => {
+    const run = spawnSync('bash', ['-c', `set -euo pipefail\n${handOff[1]}\nenv`], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    return Object.fromEntries(run.stdout.trim().split('\n').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+  };
+  const hosted = after({ STUDIO_SESSION_TOKEN: 'session-token-value' });
+  assert.equal(hosted.STUDIO_SESSION_TOKEN, undefined);
+  assert.equal(hosted.STUDIO_HOSTED_SESSION, '1');
+  assert.equal(hosted.STUDIO_SESSION_GATE_SHA256, createHash('sha256').update('session-token-value').digest('hex'));
+  assert.ok(!Object.values(hosted).some((value) => value.includes('session-token-value')));
+  const local = after({});
+  assert.equal(local.STUDIO_HOSTED_SESSION, undefined);
+  assert.equal(local.STUDIO_SESSION_GATE_SHA256, undefined);
+  console.log('session token stays with the gate; what starts after it is told the session is hosted');
 }

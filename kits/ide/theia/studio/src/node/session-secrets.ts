@@ -10,6 +10,7 @@
 // patterns of a known token format do not catch a mirror's token; its value
 // does.
 
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -51,14 +52,50 @@ export function sessionSecrets(env: NodeJS.ProcessEnv = process.env, home: strin
     return [...found].sort((a, b) => b.length - a.length);
 }
 
-/** `text` with every one of `secrets` replaced by `marker`, and how many were. */
-export function withoutSessionSecrets(text: string, secrets: readonly string[], marker: string): { text: string; count: number } {
+/**
+ * The variable with the SHA-256 of the session's gate token (64 lowercase hex characters, set by the entrypoint).
+ * The token itself stays with the gate; the filters get only its digest, and find the token by it. The name holds
+ * none of SECRET_NAME's words: the digest is not a secret, and is not taken out as one.
+ */
+export const SESSION_GATE_DIGEST_ENV = 'STUDIO_SESSION_GATE_SHA256';
+/** The gate token's form: two random UUIDs, hex, without dashes (studio_session/service.rs). */
+const TOKEN_LENGTH = 64;
+const HEX_RUN = /[0-9a-f]{64,}/g;
+
+/** The digests of the secrets the session holds by digest only: the gate token's, when the entrypoint set it. */
+export function sessionSecretDigests(env: NodeJS.ProcessEnv = process.env): string[] {
+    const digest = env[SESSION_GATE_DIGEST_ENV]?.trim().toLowerCase();
+    return digest && /^[0-9a-f]{64}$/.test(digest) ? [digest] : [];
+}
+
+/**
+ * `text` with every one of `secrets` replaced by `marker`, and how many were. With `digests`, also every run of
+ * 64 hex characters whose SHA-256 is one of them (inside a longer hex run too); other hex text stays as it is.
+ */
+export function withoutSessionSecrets(text: string, secrets: readonly string[], marker: string, digests: readonly string[] = []): { text: string; count: number } {
     let count = 0;
     let out = text;
     for (const secret of secrets) {
         const parts = out.split(secret);
         count += parts.length - 1;
         out = parts.join(marker);
+    }
+    if (digests.length) {
+        const wanted = new Set(digests);
+        out = out.replace(HEX_RUN, run => {
+            let kept = '';
+            let at = 0;
+            for (let start = 0; start + TOKEN_LENGTH <= run.length; start++) {
+                const window = run.slice(start, start + TOKEN_LENGTH);
+                if (wanted.has(createHash('sha256').update(window).digest('hex'))) {
+                    kept += run.slice(at, start) + marker;
+                    count++;
+                    at = start + TOKEN_LENGTH;
+                    start = at - 1;
+                }
+            }
+            return kept + run.slice(at);
+        });
     }
     return { text: out, count };
 }

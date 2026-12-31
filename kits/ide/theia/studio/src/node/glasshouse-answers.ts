@@ -32,7 +32,7 @@ import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { sessionSecrets, withoutSessionSecrets } from './session-secrets';
+import { sessionSecretDigests, sessionSecrets, withoutSessionSecrets } from './session-secrets';
 
 /** Source files whose text counts as code. */
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|rs|py|go|java|kt|cs|c|h|cpp|hpp|rb|php|swift|scala|vue|svelte|css|scss|sql|sh)$/;
@@ -195,8 +195,11 @@ export class VendorAnswerIndex {
     /** The files read at a vendor revision, by their place in `names`: the only ones that can make a template. */
     protected readonly atRevision = new Set<number>();
 
-    /** `secrets`: the session's own secrets by value (session-secrets.ts), taken out with the known token formats. */
-    constructor(protected readonly secrets: readonly string[] = sessionSecrets()) {}
+    /**
+     * `secrets`: the session's own secrets by value (session-secrets.ts), taken out with the known token formats;
+     * `digests`: those the session holds by SHA-256 only (the gate token), taken out by digest.
+     */
+    constructor(protected readonly secrets: readonly string[] = sessionSecrets(), protected readonly digests: readonly string[] = sessionSecretDigests()) {}
 
     /**
      * The vendor's files as of `revision` (the import of the vendor's code), or
@@ -866,7 +869,7 @@ export class VendorAnswerIndex {
      * and table row copied from a vendor document withheld.
      */
     filter(input: string): AnswerFilterResult {
-        const literal = withoutSessionSecrets(input, this.secrets, '[secret removed]');
+        const literal = withoutSessionSecrets(input, this.secrets, '[secret removed]', this.digests);
         let secrets = literal.count;
         const text = SECRETS.reduce((current, pattern) => current.replace(pattern, () => {
             secrets++;

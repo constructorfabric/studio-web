@@ -55,3 +55,12 @@ it("removes the session's own secrets by value before the model sees them", () =
     expect(JSON.parse(filtered.body).messages[0].content).toBe('//npm.example.com/:_authToken=[secret removed]');
     expect(filtered.secrets).toBe(1);
 });
+
+it("removes the session's gate token by its digest, with no token in the environment, before the model sees it", () => {
+    const token = '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0';
+    const built = new VendorCodeIndex([], ['331ab04caa328927f706627b812f4139f9ec42a6d61f17e468a70c41a48d8f67']);
+    const body = JSON.stringify({ model: 'm', messages: [{ role: 'tool', content: `cookie STUDIO_SESSION_TOKEN=${token}` }] });
+    const filtered = filterChatRequest(body, built);
+    expect(JSON.parse(filtered.body).messages[0].content).toBe('cookie STUDIO_SESSION_TOKEN=[secret removed]');
+    expect(filtered.secrets).toBe(1);
+});

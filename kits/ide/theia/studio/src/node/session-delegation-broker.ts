@@ -10,6 +10,7 @@ import {
     type DelegationGrant,
     type SessionDelegationClient,
 } from '../common/session-delegation-protocol';
+import { hostedSession } from './hosted-session';
 
 /**
  * The IDE backend's half of session delegation (see
@@ -250,12 +251,12 @@ function readBody(req: http.IncomingMessage): Promise<string> {
 }
 
 /**
- * Whether this IDE is a hosted session that should hand out grants: the
- * session gate's token and a project are set, and it is not the desktop (which
+ * Whether this IDE is a hosted session that should hand out grants: it runs
+ * in a hosted session (hosted-session.ts) with a project set, and it is not the desktop (which
  * has the person's own token broker, `desktop-token-broker.ts`).
  */
 export function delegationProject(env: NodeJS.ProcessEnv = process.env): string | undefined {
-    if (!env.STUDIO_SESSION_TOKEN || env.STUDIO_DESKTOP_URL) {
+    if (!hostedSession(env) || env.STUDIO_DESKTOP_URL) {
         return undefined;
     }
     const project = (env.STUDIO_WORKSPACE_ID ?? '').trim();
