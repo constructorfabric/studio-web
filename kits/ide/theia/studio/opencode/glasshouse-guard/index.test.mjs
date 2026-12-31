@@ -282,7 +282,7 @@ test("a command gets only the session's variables a shell and the toolchains rea
     const guarded = await load();
     const env = guarded.shellEnv({
         PATH: '/usr/bin', HOME: '/home/node', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', TERM: 'xterm', XDG_CONFIG_HOME: '/c',
-        npm_config_prefix: '/n', CARGO_HOME: '/w/.cargo', RUSTUP_HOME: '/r', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
+        npm_config_prefix: '/n', CARGO_HOME: '/w/.cargo', RUSTUP_HOME: '/r', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', GEARS_NO_HOOKS: '1',
         // The session's own settings.
         STUDIO_SOURCES: '[{"name":"r","dir":"r"}]', STUDIO_GIT_PAT: 'value-2',
         STUDIO_SESSION_DELEGATE: 'http://127.0.0.1:1', STUDIO_WORKSPACE_ID: 'w', OPENCODE_CONFIG_CONTENT: '{}',
@@ -295,7 +295,8 @@ test("a command gets only the session's variables a shell and the toolchains rea
         assert.equal(env[name], undefined, name);
     }
     for (const [name, value] of [['PATH', '/usr/bin'], ['HOME', '/home/node'], ['LANG', 'C.UTF-8'], ['LC_ALL', 'C.UTF-8'], ['TERM', 'xterm'],
-        ['XDG_CONFIG_HOME', '/c'], ['npm_config_prefix', '/n'], ['CARGO_HOME', '/w/.cargo'], ['RUSTUP_HOME', '/r'], ['COREPACK_ENABLE_DOWNLOAD_PROMPT', '0']]) {
+        ['XDG_CONFIG_HOME', '/c'], ['npm_config_prefix', '/n'], ['CARGO_HOME', '/w/.cargo'], ['RUSTUP_HOME', '/r'], ['COREPACK_ENABLE_DOWNLOAD_PROMPT', '0'],
+        ['GEARS_NO_HOOKS', '1']]) {
         assert.equal(env[name], value, name);
     }
 });
@@ -312,13 +313,21 @@ test("under the lock, a command sees none of the session's own settings, not eve
     writeFileSync(config, `[credential]\n\thelper = ${helper}\n`);
     const env = guarded.shellEnv({ PATH: process.env.PATH, HOME: root, GIT_CONFIG_GLOBAL: config,
         STUDIO_SOURCES: '[{"name":"r","note":"value-from-settings"}]' });
-    const ask = 'printenv STUDIO_SOURCES; printf "protocol=http\\nhost=git.example.invalid\\npath=o/r.git\\n\\n" | GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL=' + config + ' git credential fill';
+    // The marker and git's exit status show the command ran to the end, under the lock, and git was asked.
+    const ask = 'echo command-ran; printenv STUDIO_SOURCES; printf "protocol=http\\nhost=git.example.invalid\\npath=o/r.git\\n\\n" | GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL=' + config + ' git credential fill; echo git-exit=$?';
     // The same command with the session's settings in its environment: the helper sees them.
     const before = spawnSync('bash', ['-c', ask], { cwd: guarded.at(''), env: { PATH: process.env.PATH, HOME: root,
         STUDIO_SOURCES: '[{"name":"r","note":"value-from-settings"}]' }, encoding: 'utf8' });
     assert.match(before.stdout, /password=value-from-settings/, 'the helper reads the setting when it is there');
+    assert.match(before.stdout, /git-exit=0/);
     const shown = spawnSync(env.SHELL, ['-c', ask], { cwd: guarded.at(''), env, encoding: 'utf8' });
-    assert.doesNotMatch(shown.stdout, /value-from-settings/, shown.stdout + shown.stderr);
+    const seen = shown.stdout + shown.stderr;
+    // The launcher ran the command (a refused launch prints neither line and exits 126), and git found no password.
+    assert.equal(shown.error, undefined, seen);
+    assert.equal(shown.status, 0, seen);
+    assert.match(shown.stdout, /^command-ran$/m, seen);
+    assert.match(shown.stdout, /^git-exit=[1-9]\d*$/m, seen);
+    assert.doesNotMatch(shown.stdout, /value-from-settings/, seen);
 });
 
 test('without the lock, a link put in place of a protected folder is removed, and the file is restored inside the workspace', NEEDS_LANDLOCK, async () => {
