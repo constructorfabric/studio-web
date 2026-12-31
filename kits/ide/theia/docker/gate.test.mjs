@@ -23,6 +23,7 @@ const child = spawn(process.execPath, [gatePath], {
   env: {
     ...process.env,
     STUDIO_SESSION_TOKEN: token,
+    STUDIO_IDE_GATE_KEY: 'integration-gate-key',
     STUDIO_GATEWAY_URL: '',
     STUDIO_IDE_CONTROL_PORT: '3005',
     STUDIO_WORKSPACE_ID: '4f833466-15b5-5a9b-9091-7f93000e8c0f',
@@ -149,7 +150,7 @@ try {
         return res.end('self.addEventListener("fetch", () => {});');
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ by: name, url: req.url, token: req.headers['x-cfs-ide-token'] ?? null }));
+      res.end(JSON.stringify({ by: name, url: req.url, token: req.headers['x-cfs-ide-token'] ?? null, gate: req.headers['x-studio-ide-gate'] ?? null }));
     });
     return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server)));
   };
@@ -170,9 +171,12 @@ try {
     const v1 = await request('/internal/theia/v1/getRuntimeStatus');
     assert.equal(v1.response.statusCode, 200);
     assert.equal(JSON.parse(v1.body).by, 'ide');
-    const v2 = await request('/internal/ide/v2/getRuntimeStatus', { 'X-CFS-Ide-Token': 'abc' });
+    // Everything forwarded carries the gate's key, the one the IDE waits for,
+    // and a key a client sends is replaced, never passed on.
+    assert.equal(JSON.parse(v1.body).gate, 'integration-gate-key');
+    const v2 = await request('/internal/ide/v2/getRuntimeStatus', { 'X-CFS-Ide-Token': 'abc', 'X-Studio-Ide-Gate': 'a-guess' });
     assert.equal(v2.response.statusCode, 200);
-    assert.deepEqual(JSON.parse(v2.body), { by: 'bridge', url: '/internal/ide/v2/getRuntimeStatus', token: 'abc' });
+    assert.deepEqual(JSON.parse(v2.body), { by: 'bridge', url: '/internal/ide/v2/getRuntimeStatus', token: 'abc', gate: 'integration-gate-key' });
     // Theia's index page takes the watch script, asked for uncompressed;
     // nothing else is touched.
     const index = await request('/', { Cookie: cookie, 'Accept-Encoding': 'gzip, br' });
@@ -196,8 +200,10 @@ try {
   // A closed tab ends the IDE websocket while Theia is still writing to it.
   // On a stand that killed the gate with an unhandled EPIPE, and the session
   // stayed unreachable until it was recreated.
+  const upgrades = [];
   const upstream = net.createServer((socket) => {
     socket.on('error', () => {});
+    socket.once('data', (chunk) => upgrades.push(String(chunk)));
     const timer = setInterval(() => socket.write('x'.repeat(64 * 1024)), 1);
     socket.on('close', () => clearInterval(timer));
   });
@@ -225,7 +231,7 @@ try {
         const client = net.connect(3003, '127.0.0.1', () => {
           client.write(
             'GET /services HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\n' +
-              `Upgrade: websocket\r\nCookie: ${cookie}\r\n\r\n`,
+              `Upgrade: websocket\r\nX-Studio-Ide-Gate: a-guess\r\nCookie: ${cookie}\r\n\r\n`,
           );
         });
         client.on('error', () => {});
@@ -236,6 +242,11 @@ try {
         setTimeout(() => reject(new Error('no upgrade traffic')), 5000).unref();
       });
       await Promise.race([dropped, gateExited]);
+    }
+    assert.ok(upgrades.length > 0, 'the upgrades reached the IDE');
+    for (const upgrade of upgrades) {
+      assert.match(upgrade, /\r\nx-studio-ide-gate: integration-gate-key\r\n/, 'an upgrade carries the gate key');
+      assert.equal(upgrade.match(/x-studio-ide-gate:/gi).length, 1, 'only the gate key, once');
     }
     const after = await Promise.race([request('/__studio_session_ready__'), gateExited]);
     assert.equal(after.response.statusCode, 204, 'the gate survives a dropped websocket');

@@ -262,11 +262,21 @@ wait "$SPLASH_PID" 2>/dev/null || true
 # which is swapped for an HttpOnly cookie + redirect to the clean path;
 # every later request (including WebSocket upgrades) must carry the cookie.
 # With no token in the env the gate is transparent (old images/dev).
+# The key the gate adds to everything it forwards to the IDE, which refuses
+# what does not carry it (ide-gate.ts): so only the gate reaches the IDE's
+# loopback port. Made here for this start, never written down; the IDE takes
+# it out of its environment as it starts.
+export STUDIO_IDE_GATE_KEY="${STUDIO_IDE_GATE_KEY:-$(node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("hex"))')}"
 cat > /tmp/gate.js <<'GATE'
 const http = require("http");
 const net = require("net");
 const TOKEN = process.env.STUDIO_SESSION_TOKEN || "";
 const TARGET = { host: "127.0.0.1", port: 3004 };
+// Added to every request and upgrade forwarded to the IDE or the control port,
+// replacing any a client sent; never sent to the gateway. Without one (an
+// IDE-neutral session) nothing is added.
+const GATE_KEY = process.env.STUDIO_IDE_GATE_KEY || "";
+const GATE_HEADER = "x-studio-ide-gate";
 // One cookie name per workspace. The cookie is `Path=/` on the portal's host
 // (the gate cannot see the `/studio/{id}/` mount it is served under), and a
 // cookie is keyed by name, host and path only, never by port: under one shared
@@ -516,6 +526,7 @@ http
     let target = { ...(controlV2(req) ? CONTROL_V2 : TARGET), path: req.url };
     if (GW && req.url.startsWith("/studio-api/")) {
       const headers = { ...req.headers, host: GW.host };
+      delete headers[GATE_HEADER];
       // Which session the call came from, for the organization's audit of a
       // refused route (#1330): an id, never a credential.
       if (process.env.STUDIO_SESSION_ID) headers["x-studio-session"] = process.env.STUDIO_SESSION_ID;
@@ -545,6 +556,8 @@ http
     // for uncompressed. Only with a token: without one nothing goes stale.
     const watch = !!TOKEN && !controlV2(req) && indexPage(req);
     const headers = { ...req.headers };
+    delete headers[GATE_HEADER];
+    if (GATE_KEY) headers[GATE_HEADER] = GATE_KEY;
     if (watch) delete headers["accept-encoding"];
     const up = http.request(
       { ...target, method: req.method, headers },
@@ -605,8 +618,11 @@ http
     }
     const up = net.connect(TARGET.port, TARGET.host, () => {
       let raw = `${req.method} ${req.url} HTTP/1.1\r\n`;
-      for (let i = 0; i < req.rawHeaders.length; i += 2)
+      for (let i = 0; i < req.rawHeaders.length; i += 2) {
+        if (req.rawHeaders[i].toLowerCase() === GATE_HEADER) continue;
         raw += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
+      }
+      if (GATE_KEY) raw += `${GATE_HEADER}: ${GATE_KEY}\r\n`;
       up.write(raw + "\r\n");
       if (head && head.length) up.write(head);
       up.pipe(socket);
