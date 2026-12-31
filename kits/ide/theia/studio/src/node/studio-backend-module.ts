@@ -69,6 +69,8 @@ import {
     type WorkspaceGraphClient
 } from '../common/graph-model';
 import { StudioRuntimeConfigService, createBrowserSession } from './studio-runtime-config';
+import { IdeGateCheck } from './ide-gate';
+import { WsRequestValidatorContribution } from '@theia/core/lib/node/ws-request-validators';
 import { WorkspaceBoundary } from './workspace-boundary';
 import { GitExecutor } from './git-executor';
 import { OrcaCli } from './orca-cli';
@@ -814,6 +816,9 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(BackendApplicationContribution).toService(GitTokenBroker);
     bind(ConnectionContainerModule).toConstantValue(gitTokenConnectionModule);
     bind(BackendApplicationContribution).toService(StudioRuntimeConfigService);
+    bind(IdeGateCheck).toSelf().inSingletonScope();
+    bind(BackendApplicationContribution).toService(IdeGateCheck);
+    bind(WsRequestValidatorContribution).toService(IdeGateCheck);
     bind(BackendApplicationContribution).toService(StudioRuntimeEndpoint);
     bind(BackendApplicationContribution).toService(WorkspaceGraphServiceImpl);
     // ADR-0027: dormant unless STUDIO_DESKTOP_URL names a Studio.
