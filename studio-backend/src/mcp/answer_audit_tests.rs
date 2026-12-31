@@ -184,6 +184,50 @@ async fn a_diff_whose_only_change_is_its_hunk_headers_context_is_cut_not_sent_as
     assert_eq!(detail["code_lines"], 1, "{detail}");
 }
 
+/// Checks a diff at the MCP exit in enforce mode, with the vendor index.
+async fn enforced_with_index(diff: &str) -> (String, Value) {
+    let all = Arc::new(All::default());
+    let out = checked(
+        &Audit::fixed(all.clone()),
+        &ctx(),
+        ORG,
+        Channel::Mcp,
+        Mode::Enforce,
+        "a_tool",
+        &args(json!({"project_id": PROJECT})),
+        Some(&VendorIndex),
+        json!(diff),
+    )
+    .await
+    .unwrap();
+    let detail = all.0.lock().unwrap()[0].detail.clone();
+    (out.as_str().unwrap().to_owned(), detail)
+}
+
+#[tokio::test]
+async fn a_code_diff_whose_first_hunk_holds_fence_lines_still_withholds_its_second_hunk() {
+    // The vendor's code (a context line the index holds), so the diff goes
+    // whole. The first hunk's fence lines are lines of the diff and use up its
+    // range, so the second hunk is read as a hunk, not as prose.
+    let diff = "diff --git a/src/rates.rs b/src/rates.rs\n--- a/src/rates.rs\n+++ b/src/rates.rs\n@@ -1,4 +1,4 @@\n fn price_with_tax(net: u64) -> u64 {\n ```\n-old example\n+new example\n ```\n@@ -20 +20 @@\n-    net * 119 / 100\n+    net * 120 / 100";
+    let (text, detail) = enforced_with_index(diff).await;
+    assert!(!text.contains("net * 120 / 100"), "{text}");
+    assert!(!text.contains("net * 119 / 100"), "{text}");
+    assert!(!text.contains("price_with_tax"), "{text}");
+    assert_eq!(detail["outcome"], "cut", "{detail}");
+}
+
+#[tokio::test]
+async fn a_document_diff_whose_first_hunk_holds_fence_lines_still_withholds_its_second_hunk() {
+    // A document is not a file the index reads, so its diff goes whole, the
+    // second hunk too.
+    let diff = "diff --git a/docs/rates.md b/docs/rates.md\n--- a/docs/rates.md\n+++ b/docs/rates.md\n@@ -1,3 +1,3 @@\n ```\n-old example\n+new example\n ```\n@@ -20 +20 @@\n-The old regional rate, as the vendor wrote it.\n+The new regional rate, as the vendor wrote it.";
+    let (text, detail) = enforced_with_index(diff).await;
+    assert!(!text.contains("regional rate"), "{text}");
+    assert!(!text.contains("example"), "{text}");
+    assert_eq!(detail["outcome"], "cut", "{detail}");
+}
+
 #[tokio::test]
 async fn under_count_the_answer_leaves_whole_and_the_audit_says_what_would_have_gone() {
     let all = Arc::new(All::default());
