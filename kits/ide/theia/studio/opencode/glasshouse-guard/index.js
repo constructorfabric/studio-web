@@ -1883,11 +1883,11 @@ export default {
      * never started. Every shell command runs under its launcher, which carries the mark while the command runs.
      */
     const releaseUnstarted = () => {
-      let alive;
+      let marked;
       for (const [key, job] of [...running]) {
         if (Date.now() - job.since < commandStart) continue;
-        alive ??= markedProcesses();
-        if ([...alive].some((pid) => !job.processes.has(pid))) continue;
+        marked ??= markedProcesses();
+        if ([...marked].some((pid) => !job.processes.has(pid))) continue;
         audit({ kind: "released", command: job.command, reason: "no process of its own: never started, or ended without the hook after it" });
         try {
           afterTool({ tool: "shell", id: key, input: { command: job.command }, status: "error", result: {} });
