@@ -297,6 +297,10 @@ fn clean_text_held(
     // latest: its lines are the hunk's, so the next file's headers are read
     // even when the key has no END line in the hunk.
     let mut key_in_range = false;
+    // A key whose hunk ended before its END line: its body may go on in the
+    // next hunk of the same file (a long key changed near both ends), so it
+    // is taken out again from that hunk's header, until END or a new file.
+    let mut key_carry = false;
     let mut trace_run = 0usize;
     let mut marked = false;
     let cut = |out: &mut Vec<String>, marked: &mut bool, marker: &str| {
@@ -322,11 +326,13 @@ fn clean_text_held(
         // to the end of the hunk's range it began in.
         if in_key && key_in_range && !open_range {
             in_key = false;
+            key_carry = true;
         }
         if in_key {
             count_in_range(&mut left);
             if t.contains("-----END") {
                 in_key = false;
+                key_carry = false;
             }
             continue;
         }
@@ -338,6 +344,7 @@ fn clean_text_held(
             marked = false;
             in_key = !lower.contains("-----end");
             key_in_range = open_range;
+            key_carry = false;
             continue;
         }
         // A fence line inside a hunk's range is a line of the diff (a context
@@ -360,15 +367,22 @@ fn clean_text_held(
             left = None;
             in_hunk = false;
             covered = false;
+            key_carry = false;
         } else if !in_range && (is_diff_header(line) || (in_hunk && is_diff_meta(line))) {
             if line.starts_with("diff --git ") || (line.starts_with("--- ") && !paths.in_header) {
                 // A new file: nothing of the last one's carries over, until
                 // this one's paths are read and checked.
                 new_file = false;
                 paths = DiffPaths::default();
+                key_carry = false;
             }
             in_hunk = true;
             left = hunk_counts(line);
+            if key_carry && left.is_some() {
+                // The same file's next hunk: the key's body goes on in it.
+                in_key = true;
+                key_in_range = true;
+            }
             paths.in_header = left.is_none();
             if line.starts_with("new file mode ") || line.trim_end() == "--- /dev/null" {
                 new_file = true;
@@ -400,17 +414,35 @@ fn clean_text_held(
                 }
                 match diff_index.filter(|_| covered) {
                     Some(i) if !vendor_holds(i, line.get(1..).unwrap_or("")) => {
+                        // A long stack trace stays cut in the company's own
+                        // lines too: the first three frames, then the marker.
+                        if is_trace_line(line.get(1..).unwrap_or("").trim()) {
+                            trace_run += 1;
+                            if trace_run == 4 {
+                                out.push(TRACE_MARKER.to_owned());
+                            }
+                            if trace_run >= 4 {
+                                removed.trace_lines += 1;
+                                continue;
+                            }
+                        } else {
+                            trace_run = 0;
+                        }
                         marked = false;
                         let (masked, secrets) = mask_secrets(line);
                         removed.secrets += secrets;
                         out.push(masked);
                     }
                     Some(_) => {
+                        trace_run = 0;
                         removed.code_lines += 1;
                         removed.vendor_lines += 1;
                         cut(&mut out, &mut marked, VENDOR_MARKER);
                     }
-                    None => removed.code_lines += 1,
+                    None => {
+                        trace_run = 0;
+                        removed.code_lines += 1;
+                    }
                 }
                 continue;
             }
@@ -1420,6 +1452,34 @@ mod tests {
             "{cleaned}"
         );
         assert_eq!(removed.secrets, 1);
+    }
+
+    #[test]
+    fn a_key_whose_body_goes_on_in_the_next_hunk_of_the_same_file_stays_out_to_its_end() {
+        // The company's code: a long key changed near both ends, so its BEGIN
+        // is in the first hunk and the rest of its body in the second.
+        let keyed = "diff --git a/src/keys.rs b/src/keys.rs\n--- a/src/keys.rs\n+++ b/src/keys.rs\n@@ -1,1 +1,2 @@\n fn our_discount(p: u64) -> u64 {\n+-----BEGIN RSA PRIVATE KEY-----\n@@ -40,2 +41,3 @@\n MIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n+KUpRKfFLfRYC9AIKjbJTWit+CqvjWYzvQwECAwEAAQJAIJLixBy2qpFoS4DSmoEm\n -----END RSA PRIVATE KEY-----\n@@ -60,1 +62,2 @@\n fn our_total() -> u64 {\n+    let total = our_sum();";
+        let (cleaned, removed) = clean_text_with(keyed, Some(&vendor()));
+        assert!(!cleaned.contains("MIIBOg"), "{cleaned}");
+        assert!(!cleaned.contains("KUpRKf"), "{cleaned}");
+        assert!(
+            cleaned.contains(" fn our_discount(p: u64) -> u64 {"),
+            "{cleaned}"
+        );
+        // After END, the file's next hunk is read as it was.
+        assert!(cleaned.contains("+    let total = our_sum();"), "{cleaned}");
+        assert_eq!(removed.secrets, 1);
+    }
+
+    #[test]
+    fn a_long_stack_trace_in_the_companys_own_diff_lines_is_still_cut() {
+        let traced = "diff --git a/src/fixtures.rs b/src/fixtures.rs\n--- a/src/fixtures.rs\n+++ b/src/fixtures.rs\n@@ -1,1 +1,6 @@\n const OUR_TRACE: &str = r#\"\n+at a (/x/a.js:1:1)\n+at b (/x/b.js:2:2)\n+at c (/x/c.js:3:3)\n+at d (/x/d.js:4:4)\n+at e (/x/e.js:5:5)";
+        let (cleaned, removed) = clean_text_with(traced, Some(&vendor()));
+        assert!(cleaned.contains("+at c (/x/c.js:3:3)"), "{cleaned}");
+        assert!(cleaned.contains(TRACE_MARKER), "{cleaned}");
+        assert!(!cleaned.contains("/x/d.js"), "{cleaned}");
+        assert!(!cleaned.contains("/x/e.js"), "{cleaned}");
+        assert_eq!(removed.trace_lines, 2);
     }
 
     #[test]
