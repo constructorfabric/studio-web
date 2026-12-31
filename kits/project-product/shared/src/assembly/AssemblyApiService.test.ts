@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { ASSEMBLY_API_BASE_URL, AssemblyApiService, startsGearMatch, withOrganization } from './AssemblyApiService';
 

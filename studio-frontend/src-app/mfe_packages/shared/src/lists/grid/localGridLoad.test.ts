@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { listChoices, searchQuery, tagGroupChoice, TEXT_SEARCH_FILTER_KEY } from './dataGridFilters';
 import { pageOfRows, shownRows } from './localGridLoad';

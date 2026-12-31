@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FetchEventSource } from '../FetchEventSource';
 
 /** The run every event below is about. `subject_id` is the run id. */
@@ -49,12 +49,40 @@ function pending(): Promise<Response> {
   return new Promise<Response>(() => {});
 }
 
+/**
+ * Only the timers are fake: the reconnect backoff (500 ms and up, plus jitter)
+ * passes on the test's clock instead of the runner's, while the response
+ * bodies keep streaming on Node's own tasks.
+ */
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** One real task: lets the streams and every promise chain behind them move on. */
+const realTask = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** Steps the fake clock 10 ms at a time (60 s at most) until `predicate` holds. */
 async function until(predicate: () => boolean, label: string): Promise<void> {
-  for (let i = 0; i < 200; i += 1) {
+  for (let i = 0; i < 6_000; i += 1) {
     if (predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await realTask();
+    await vi.advanceTimersByTimeAsync(10);
   }
   throw new Error(`timed out waiting for ${label}`);
+}
+
+/**
+ * Longer than every backoff step and its jitter, on the fake clock, with the
+ * streams given a real task on either side: whatever the source was going to
+ * do next, it has done.
+ */
+async function settled(): Promise<void> {
+  await realTask();
+  await vi.advanceTimersByTimeAsync(60_000);
+  await realTask();
 }
 
 describe('FetchEventSource', () => {
@@ -163,8 +191,8 @@ describe('FetchEventSource', () => {
     });
 
     await until(() => errors.length === 1, 'the error to surface');
-    // Give the loop a chance to retry if it were going to.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Past every backoff step: a loop that were going to retry would have.
+    await settled();
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(source.readyState).toBe(2); // CLOSED
@@ -207,7 +235,7 @@ describe('FetchEventSource', () => {
     await until(() => source.readyState === 1, 'the connection to open');
     source.close();
     rejectGap(new Error('catch-up unavailable'));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settled();
 
     expect(ended).toBe(false);
   });

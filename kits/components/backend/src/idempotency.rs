@@ -16,7 +16,7 @@
 //! The core's `idempotency` module, as this kit's crate needs it: the same
 //! rule, the same words and the same error type on the wire, so a bad key is
 //! refused here exactly as a core gear refuses it (the rule's tests are the
-//! core's).
+//! workspace's shared ones, `studio_test_support::idempotency`).
 
 use axum::http::HeaderMap;
 use toolkit::api::canonical_prelude::*;
@@ -81,4 +81,24 @@ pub fn param() -> ParamSpec {
          the same run_id instead of starting the work again. Trimmed; 1-255 visible ASCII \
          characters, otherwise 400 invalid_argument.",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use studio_test_support::idempotency::{assert_key_rule, headers_with};
+
+    use super::*;
+
+    /// This copy holds the core's rule, checked by the workspace's shared
+    /// helper (the copy's own words, not only the core's tests).
+    #[test]
+    fn the_header_is_read_by_the_rule() {
+        assert_key_rule(parse, MAX_LEN);
+    }
+
+    #[test]
+    fn a_bad_key_is_refused_and_a_good_one_passes() {
+        assert!(key(&headers_with(&[" "])).is_err());
+        assert!(matches!(key(&headers_with(&["abc"])), Ok(Some(k)) if k == "abc"));
+    }
 }

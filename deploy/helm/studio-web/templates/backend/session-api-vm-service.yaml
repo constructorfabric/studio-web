@@ -1,0 +1,58 @@
+{{- with .Values.backend.sessionApi.vmService }}
+{{- if .enabled }}
+{{- if not $.Values.backend.sessions.enabled }}
+{{- fail "backend.sessionApi.vmService needs backend.sessions.enabled" }}
+{{- end }}
+# The session API for VM sessions (vm-sessions kit, #1341): the session API
+# listener's port alone, on a load balancer address the VM network reaches.
+# The backend reads this Service's address as the default gateway URL of VM
+# sessions (STUDIO_VM_GATEWAY_SERVICE).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "studio-web.fullname" $ }}-backend-vm
+  labels: {{- include "studio-web.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: backend-vm
+  {{- with .annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: LoadBalancer
+  selector: {{- include "studio-web.selectorLabels" $ | nindent 4 }}
+    app.kubernetes.io/component: backend
+  {{- with .loadBalancerIP }}
+  loadBalancerIP: {{ . | quote }}
+  {{- end }}
+  {{- with .loadBalancerSourceRanges }}
+  loadBalancerSourceRanges: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  ports:
+    - { name: session-api, port: {{ $.Values.backend.sessions.apiPort | default 8091 }}, targetPort: session-api, protocol: TCP }
+---
+# The backend reads this one Service's status, nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "studio-web.fullname" $ }}-backend-vm
+  labels: {{- include "studio-web.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    resourceNames: ["{{ include "studio-web.fullname" $ }}-backend-vm"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "studio-web.fullname" $ }}-backend-vm
+  labels: {{- include "studio-web.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "studio-web.fullname" $ }}-backend-vm
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "studio-web.serviceAccountName" $ }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}

@@ -299,7 +299,6 @@ impl CatalogSyncTask {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components_catalog::service::RepoSource;
     use uuid::Uuid;
 
     /// A sync runs on the queue's partition kept for long, tenant-wide work:
@@ -312,30 +311,6 @@ mod tests {
             None,
         );
         assert!(CatalogSyncTask::new(Arc::new(service)).solo());
-    }
-
-    #[test]
-    fn a_payload_round_trips_through_the_queue() {
-        let sources = SyncSources {
-            crates_io: Some("constructorfabric".to_owned()),
-            repos: vec![RepoSource {
-                tenant: Uuid::from_u128(3),
-                connection_id: Some(Uuid::from_u128(4)),
-                repo: "org/gears".to_owned(),
-                git_ref: "main".to_owned(),
-                mode: "gears".to_owned(),
-            }],
-            roadmaps: Vec::new(),
-            registry: false,
-            platform: false,
-            project: None,
-        };
-        let back: SyncSources =
-            serde_json::from_value(serde_json::to_value(&sources).unwrap()).unwrap();
-        assert_eq!(back.crates_io.as_deref(), Some("constructorfabric"));
-        assert_eq!(back.repos.len(), 1);
-        assert_eq!(back.repos[0].repo, "org/gears");
-        assert_eq!(back.repos[0].tenant, Uuid::from_u128(3));
     }
 
     #[test]

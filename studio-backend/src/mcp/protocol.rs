@@ -25,15 +25,23 @@ mod code {
 /// claims answers `KIT_NOT_INSTALLED` where its kit does not apply (ADR-0071
 /// §4). `Some(text)` is the refusal the agent reads.
 ///
-/// `answer` sees what the tool answered, or the error it gave, before the
-/// agent does, and may change it (the glasshouse edition's safe answers,
-/// `safe_answers.rs`). By default it passes the answer on as it is.
+/// `answer` sees what the tool answered, or the error it gave, and the
+/// arguments it was called with, before the agent does, and may change it
+/// (the glasshouse edition's safe answers, `safe_answers.rs`), or withhold it:
+/// `Err` is the text the agent reads instead, as an error (an answer whose
+/// audit event was not kept, `answer_audit.rs`). By default it passes the
+/// answer on as it is.
 #[async_trait::async_trait]
 pub trait Gate: Send + Sync {
     async fn refuse(&self, tool: &str, args: &Map<String, Value>) -> Option<String>;
 
-    async fn answer(&self, _tool: &str, answer: Value) -> Value {
-        answer
+    async fn answer(
+        &self,
+        _tool: &str,
+        _args: &Map<String, Value>,
+        answer: Value,
+    ) -> Result<Value, String> {
+        Ok(answer)
     }
 }
 
@@ -175,6 +183,7 @@ async fn call(params: &Value, tools: &[Tool], api: &Api, gate: &dyn Gate) -> Res
         }));
     }
     let started = std::time::Instant::now();
+    let called = args.clone();
     let outcome = sdk::call(tool, api.clone(), args).await;
     // One line per call: who used which tool, and whether it answered. The
     // requests it made are in the route metrics of the routes they reached.
@@ -187,13 +196,17 @@ async fn call(params: &Value, tools: &[Tool], api: &Api, gate: &dyn Gate) -> Res
     );
     // What leaves goes through the gate first: an error's text too, since a
     // failing tool can quote what it failed on.
-    Ok(match outcome {
+    let (answer, is_error) = match outcome {
+        Ok(answer) => (answer, false),
+        Err(why) => (Value::String(why.0), true),
+    };
+    Ok(match gate.answer(tool.name, &called, answer).await {
         Ok(answer) => json!({
-            "content": [{ "type": "text", "text": text(&gate.answer(tool.name, answer).await) }],
-            "isError": false,
+            "content": [{ "type": "text", "text": text(&answer) }],
+            "isError": is_error,
         }),
-        Err(why) => json!({
-            "content": [{ "type": "text", "text": text(&gate.answer(tool.name, Value::String(why.0)).await) }],
+        Err(withheld) => json!({
+            "content": [{ "type": "text", "text": withheld }],
             "isError": true,
         }),
     })
@@ -310,8 +323,16 @@ as you send it: nothing is read from your disk or your repository."
             None
         }
 
-        async fn answer(&self, tool: &str, answer: Value) -> Value {
-            json!({ "checked": tool, "was": answer })
+        async fn answer(
+            &self,
+            tool: &str,
+            args: &Map<String, Value>,
+            answer: Value,
+        ) -> Result<Value, String> {
+            if args.contains_key("withhold") {
+                return Err("withheld".to_owned());
+            }
+            Ok(json!({ "checked": tool, "was": answer }))
         }
     }
 
@@ -340,6 +361,17 @@ as you send it: nothing is read from your disk or your repository."
         let seen: Value =
             serde_json::from_str(failed["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(seen, json!({ "checked": "echo", "was": "refused" }));
+        // Withheld by the gate: its text, as an error, and nothing of the answer.
+        let withheld = handle_body(
+            call(json!({"x": 1, "withhold": true})).as_bytes(),
+            &tools(),
+            &api(),
+            &Marks,
+        )
+        .await
+        .unwrap();
+        assert_eq!(withheld["result"]["isError"], true);
+        assert_eq!(withheld["result"]["content"][0]["text"], "withheld");
     }
 
     /// A gate that refuses every call, and would mark any answer.
@@ -351,8 +383,13 @@ as you send it: nothing is read from your disk or your repository."
             Some("not here".to_owned())
         }
 
-        async fn answer(&self, _tool: &str, _answer: Value) -> Value {
-            json!("marked")
+        async fn answer(
+            &self,
+            _tool: &str,
+            _args: &Map<String, Value>,
+            _answer: Value,
+        ) -> Result<Value, String> {
+            Ok(json!("marked"))
         }
     }
 

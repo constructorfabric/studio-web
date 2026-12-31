@@ -1,6 +1,6 @@
 import { withOwnQueryCache } from '@frontx-test-utils/withOwnQueryCache';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FrontXProvider,
   eventBus,
@@ -13,27 +13,33 @@ import {
   mfeContextValue,
 } from '@frontx-test-utils/createMfeBridgeFixture.ts';
 import '../../events/workspaceEvents';
+// The real app: the form's slice and effect are registered by `init.ts`.
+import { mfeApp } from '../../init';
+import { NewWorkspaceForm } from './NewWorkspaceForm';
 
-const { createWorkspace, org, translations } = vi.hoisted(() => ({
-  createWorkspace: vi.fn(),
-  org: { current: { id: 'org-1', name: 'Fabric' } as { id: string; name: string } | null },
-  translations: { current: { isLoaded: true, error: null as Error | null } },
-}));
-
-/** Every gear this MFE registers refuses in jsdom, except the one write. */
-class StubService {
-  private readonly refuse = () => ({ fetch: () => Promise.reject(new Error('no gear in jsdom')) });
-  readonly getTenant = this.refuse;
-  readonly getProjects = this.refuse;
-  readonly getWorkspaces = this.refuse;
-  readonly getTenantMetadata = this.refuse;
-  readonly findTenantUser = this.refuse;
-  readonly connections = this.refuse;
-  readonly providers = this.refuse();
-  readonly createWorkspace = createWorkspace;
-  /** The mock plugin walks every registered service; a stub has none. */
-  readonly getPlugins = () => new Map();
-}
+const { createWorkspace, org, translations, StubService } = vi.hoisted(() => {
+  const createWorkspace = vi.fn();
+  /** Every gear this MFE registers refuses in jsdom, except the one write. */
+  class StubService {
+    private readonly refuse = () => ({ fetch: () => Promise.reject(new Error('no gear in jsdom')) });
+    readonly getTenant = this.refuse;
+    readonly getProjects = this.refuse;
+    readonly getWorkspaces = this.refuse;
+    readonly getTenantMetadata = this.refuse;
+    readonly findTenantUser = this.refuse;
+    readonly connections = this.refuse;
+    readonly providers = this.refuse();
+    readonly createWorkspace = createWorkspace;
+    /** The mock plugin walks every registered service; a stub has none. */
+    readonly getPlugins = () => new Map();
+  }
+  return {
+    createWorkspace,
+    org: { current: { id: 'org-1', name: 'Fabric' } as { id: string; name: string } | null },
+    translations: { current: { isLoaded: true, error: null as Error | null } },
+    StubService,
+  };
+});
 
 vi.mock('@gears-frontx/react', (importOriginal) => withOwnQueryCache(importOriginal));
 
@@ -83,8 +89,6 @@ function requests(calls: Chain[]): string[] {
 }
 
 async function mountForm(executeActionsChain?: ReturnType<typeof vi.fn>) {
-  const { mfeApp } = await import('../../init');
-  const { NewWorkspaceForm } = await import('./NewWorkspaceForm');
   const fixture = createMfeBridgeFixture({
     domainId: 'overlay',
     instanceId: 'inst',
@@ -124,14 +128,6 @@ async function mountForm(executeActionsChain?: ReturnType<typeof vi.fn>) {
     },
   };
 }
-
-// The cold import of the whole MFE, paid here and not inside the first test: on a
-// loaded run it took over 30 s, timing that test out and leaving its late render
-// behind for the next ones. (Not a static import: the mocks above use StubService.)
-beforeAll(async () => {
-  await import('../../init');
-  await import('./NewWorkspaceForm');
-}, 120_000);
 
 beforeEach(() => {
   org.current = { id: 'org-1', name: 'Fabric' };
@@ -226,7 +222,10 @@ describe('the form once the workspace is announced', () => {
     const { executeActionsChain, written } = await mountForm();
 
     await written('org-1');
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Whatever the announcement set off has run: every promise and React update.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
 
     expect(requests(executeActionsChain.mock.calls as never)).toEqual(['announce']);
   });

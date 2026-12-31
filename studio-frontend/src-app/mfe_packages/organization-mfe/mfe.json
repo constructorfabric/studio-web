@@ -67,7 +67,8 @@
         "order": 100,
         "level": "organization",
         "placement": "settings",
-        "section": "settings"
+        "section": "settings",
+        "administration": true
       }
     },
     {

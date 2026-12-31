@@ -271,7 +271,15 @@ impl AccountManagementClient for Documents {
 }
 
 async fn service() -> (IdentityService, Arc<PgStore>, Arc<Documents>) {
-    let dsn = crate::test_pg::fresh_database("studio_user").await;
+    let dsn = crate::test_pg::migrated_database("studio_user_grants", |dsn| async move {
+        let db = connect_db(&dsn, ConnectOpts::default())
+            .await
+            .expect("connect");
+        run_migrations_for_testing(&db, Migrator::migrations())
+            .await
+            .expect("run migrations");
+    })
+    .await;
     let db = connect_db(
         &dsn,
         ConnectOpts {
@@ -282,9 +290,6 @@ async fn service() -> (IdentityService, Arc<PgStore>, Arc<Documents>) {
     )
     .await
     .expect("connect");
-    run_migrations_for_testing(&db, Migrator::migrations())
-        .await
-        .expect("run migrations");
     let store = Arc::new(PgStore::new(Arc::new(DBProvider::<anyhow::Error>::new(db))));
     let am = Arc::new(Documents::default());
     let service = IdentityService::new(store.clone(), am.clone());
@@ -932,4 +937,105 @@ async fn a_member_privilege_is_every_members_on_the_tenant_model_and_a_grants_on
     am.put(roles_org, with_role("editor"));
     assert!(service.may_use(&ctx, roles_org, "session.open").await);
     assert!(service.may_use(&ctx, roles_org, kit_privilege).await);
+}
+
+/// Whether the caller may administer an organization at all, what the portal
+/// shows the organization's settings by: the owner on any model, an `admin`
+/// on the roles model, a platform administrator anywhere; never a plain
+/// member, nor a suspended owner.
+#[tokio::test]
+async fn administering_an_organization_is_the_owners_an_admins_on_roles_and_the_platforms() {
+    let (service, store, am) = service().await;
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+    let person = person_with_two_logins(&service, &store, first, second).await;
+    let ctx = caller(second);
+    let grant = |role: &str, model: &str| {
+        json!({
+            "model": model, "roles": crate::access_config::default_roles(), "grants": [
+                { "subjectType": "member", "subjectId": person, "roleKey": role, "scopeType": "org" },
+            ],
+        })
+    };
+
+    // Owner, on the tenant model.
+    let owned = Uuid::new_v4();
+    am.put(owned, grant("owner", "tenant"));
+    assert!(
+        !service.may_administer_organization(&ctx, owned).await,
+        "not a member yet"
+    );
+    service
+        .record_membership(&person, &owned.to_string(), "owner", "test")
+        .await
+        .unwrap();
+    assert!(service.may_administer_organization(&ctx, owned).await);
+
+    // A plain member, on the tenant model: no access document at all.
+    let joined = Uuid::new_v4();
+    service
+        .record_membership(&person, &joined.to_string(), "member", "test")
+        .await
+        .unwrap();
+    assert!(!service.may_administer_organization(&ctx, joined).await);
+
+    // An administrator by membership role: on the roles model they administer;
+    // on the tenant model, where ownership is the only arm, they do not.
+    let roles_org = Uuid::new_v4();
+    am.put(
+        roles_org,
+        json!({ "model": "roles", "roles": crate::access_config::default_roles(), "grants": [] }),
+    );
+    service
+        .record_membership(&person, &roles_org.to_string(), "admin", "test")
+        .await
+        .unwrap();
+    assert!(service.may_administer_organization(&ctx, roles_org).await);
+    let tenant_admin = Uuid::new_v4();
+    service
+        .record_membership(&person, &tenant_admin.to_string(), "admin", "test")
+        .await
+        .unwrap();
+    assert!(
+        !service
+            .may_administer_organization(&ctx, tenant_admin)
+            .await
+    );
+
+    // A viewer on the roles model holds only `.view` privileges.
+    let viewed = Uuid::new_v4();
+    am.put(viewed, grant("viewer", "roles"));
+    service
+        .record_membership(&person, &viewed.to_string(), "member", "test")
+        .await
+        .unwrap();
+    assert!(!service.may_administer_organization(&ctx, viewed).await);
+
+    // A suspended owner administers nothing while it stands.
+    let mut membership = store
+        .memberships_of(&person)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|m| m.org_id == owned.to_string())
+        .unwrap();
+    membership.status = "suspended".into();
+    store.upsert_membership(&membership).await.unwrap();
+    assert!(!service.may_administer_organization(&ctx, owned).await);
+
+    // A platform administrator administers every organization, a member of it or not.
+    service
+        .record_membership(
+            &person,
+            &super::service::PLATFORM_ROOT_TENANT_ID.to_string(),
+            "member",
+            "test",
+        )
+        .await
+        .unwrap();
+    for org in [owned, joined, tenant_admin, viewed, Uuid::new_v4()] {
+        assert!(
+            service.may_administer_organization(&ctx, org).await,
+            "{org}"
+        );
+    }
 }

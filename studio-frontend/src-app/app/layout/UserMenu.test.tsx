@@ -139,7 +139,7 @@ describe('UserMenu', () => {
     const { unmount } = render(<UserMenu />);
     openMenu();
     expect(await screen.findByText('Platform')).toBeTruthy();
-    expect(screen.getByText('Administration')).toBeTruthy();
+    expect(screen.getByText('Platform administration')).toBeTruthy();
     unmount();
 
     appContext.platformAdmin = false;
@@ -147,7 +147,7 @@ describe('UserMenu', () => {
     openMenu();
     await screen.findByText('Organization');
     expect(screen.queryByText('Platform')).toBeNull();
-    expect(screen.queryByText('Administration')).toBeNull();
+    expect(screen.queryByText('Platform administration')).toBeNull();
     screens.length = 0;
   });
 

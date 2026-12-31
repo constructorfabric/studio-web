@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 type Query = { data?: unknown; isError?: boolean; error?: unknown; refetch?: () => Promise<unknown> };
 
 const h = vi.hoisted(() => ({
-  org: { current: { id: 'org-1', name: 'Fabric' } as { id: string; name: string } | null },
+  org: { current: { id: 'org-1', name: 'Fabric' } as { id: string; name: string } | null, loading: false },
   queries: { tenant: {} as Query, me: {} as Query, workspaces: {} as Query, ci: {} as Query },
   rename: vi.fn(),
   remove: vi.fn(),
@@ -53,7 +53,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 
 vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useOrganization: () => ({ org: h.org.current, loading: false }),
+  useOrganization: () => ({ org: h.org.current, loading: h.org.loading }),
   openScreen: h.openScreen,
   openPlace: h.openPlace,
 }));
@@ -109,6 +109,7 @@ const ciQuery = (ci: string, effective: string, applies: boolean) => ({
 describe('Organization › Settings', () => {
   beforeEach(() => {
     h.org.current = { id: 'org-1', name: 'Fabric' };
+    h.org.loading = false;
     h.queries.tenant = tenant();
     h.queries.me = { data: { subject_id: 'u1', subject_tenant_id: 'root' } };
     h.queries.workspaces = { data: { items: [{ id: 'w1' }, { id: 'w2' }] } };
@@ -126,6 +127,15 @@ describe('Organization › Settings', () => {
     h.org.current = null;
     render(<SettingsScreen />);
     expect(screen.getByText('no_org')).toBeTruthy();
+    expect(screen.queryByText('resolving_org')).toBeNull();
+  });
+
+  it('says it is still finding the organization while none has been relayed yet', () => {
+    h.org.current = null;
+    h.org.loading = true;
+    render(<SettingsScreen />);
+    expect(screen.getByText('resolving_org')).toBeTruthy();
+    expect(screen.queryByText('no_org')).toBeNull();
   });
 
   it("shows the organization's name, id, mode and workspaces", () => {

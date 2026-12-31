@@ -30,14 +30,15 @@ static MIGRATED: OnceCell<String> = OnceCell::const_new();
 async fn dsn() -> &'static str {
     MIGRATED
         .get_or_init(|| async {
-            let dsn = crate::test_pg::fresh_database("domain_mirror").await;
-            let conn = connect_db(&dsn, ConnectOpts::default())
-                .await
-                .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
-            run_migrations_for_testing(&conn, Migrator::migrations())
-                .await
-                .expect("run migrations");
-            dsn
+            crate::test_pg::migrated_database("domain_mirror", |dsn| async move {
+                let conn = connect_db(&dsn, ConnectOpts::default())
+                    .await
+                    .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
+                run_migrations_for_testing(&conn, Migrator::migrations())
+                    .await
+                    .expect("run migrations");
+            })
+            .await
         })
         .await
 }

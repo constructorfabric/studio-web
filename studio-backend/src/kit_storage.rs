@@ -192,6 +192,13 @@ impl SettingsStore for Store {
         self.write(&key, &stored, replace).await?;
         Ok(stored.public())
     }
+    async fn credential(&self, caller: &SecurityContext) -> Result<Option<(String, String)>> {
+        self.authorize(caller).await?;
+        Ok(self
+            .read::<Stored>(&self.config_key())
+            .await?
+            .and_then(|s| s.credential))
+    }
 }
 #[async_trait]
 impl DriverStorage for Store {
@@ -209,6 +216,21 @@ impl DriverStorage for Store {
     }
     async fn remove(&self, id: Uuid) -> Result<()> {
         self.delete(&self.launch_key(id)).await
+    }
+    async fn record(&self, expected: &Value, settings: Value) -> Result<bool> {
+        let key = self.config_key();
+        let Some(old) = self.read::<Stored>(&key).await? else {
+            return Ok(false);
+        };
+        if old.settings != *expected {
+            return Ok(false);
+        }
+        let stored = Stored {
+            settings,
+            credential: old.credential,
+        };
+        self.write(&key, &stored, true).await?;
+        Ok(true)
     }
 }
 

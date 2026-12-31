@@ -25,6 +25,7 @@
 //! MCP adds a way in and no rights. Why that, and not in-process calls, is in
 //! `sdk`'s docs; how to use the server is `docs/mcp.md`.
 
+mod answer_audit; // every answer the safe-answers check sees, in the audit
 mod protocol;
 mod rest;
 mod safe_answers;

@@ -21,6 +21,7 @@ import {
   readAppContext,
   setContextAccess,
   setContextPlatformAdmin,
+  setContextAdministeredOrgs,
   setContextLoading,
   setContextOrganizations,
   setContextProjects,
@@ -205,6 +206,12 @@ export function createContextCatalogs(app: FrontXApp, onChange: () => void): Con
       const items = organizations.map(toEntity);
       dispatch(setContextOrganizations(items));
       // Before the access, so whatever reads both on `access` sees the fact too.
+      // Which organizations this person may administer is the backend's
+      // answer on each membership; a platform administrator administers every
+      // one by the same rule, so theirs is not read.
+      dispatch(
+        setContextAdministeredOrgs(memberships.filter((m) => m.may_administer === true).map((m) => m.org_id))
+      );
       dispatch(setContextPlatformAdmin(platformAdmin));
       // An authenticated person with no organization is a supported state, and
       // the shell has to say so rather than render an empty switcher. The

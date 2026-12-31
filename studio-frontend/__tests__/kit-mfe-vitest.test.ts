@@ -21,8 +21,8 @@ describe("a kit's MFE project keeps the portal MFE's test defaults", () => {
     expect(kit.test?.execArgv).toEqual(portal.test?.execArgv);
   });
 
-  it('has the same environment, timeout and test files', () => {
-    for (const key of ['globals', 'environment', 'passWithNoTests', 'testTimeout'] as const) {
+  it('has the same environment, pool, timeout and test files', () => {
+    for (const key of ['globals', 'environment', 'pool', 'passWithNoTests', 'testTimeout'] as const) {
       expect(kit.test?.[key], key).toEqual(portal.test?.[key]);
     }
     expect(kit.test?.include).toEqual([...TEST_INCLUDE_TSX]);

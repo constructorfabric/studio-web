@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { CatalogType } from '../api/types';
 import { byComponentThenId, familyOf, inLens, shortName, titleize } from './object-types';

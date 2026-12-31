@@ -511,6 +511,22 @@
     },
     {
       "method": "DELETE",
+      "path": "/studio-kits/v1/session-image-sync",
+      "operation_id": "studio_kits.cancel_session_image_sync",
+      "tag": "StudioKits",
+      "summary": "Cancel the VM guest image sync",
+      "authenticated": true,
+      "responses": [
+        "VmImageSyncView"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "DELETE",
       "path": "/studio-organizations/v1/access-grants",
       "operation_id": "studio_organizations.delete_access_grant",
       "tag": "StudioOrganizations",
@@ -4192,6 +4208,39 @@
     },
     {
       "method": "GET",
+      "path": "/studio-kits/v1/session-image-sync",
+      "operation_id": "studio_kits.get_session_image_sync",
+      "tag": "StudioKits",
+      "summary": "Read the VM guest image sync",
+      "authenticated": true,
+      "responses": [
+        "VmImageSyncView"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/session-images",
+      "operation_id": "studio_kits.list_session_images",
+      "tag": "StudioKits",
+      "summary": "List the VM guest images sessions may boot",
+      "authenticated": true,
+      "responses": [
+        "VmGuestImagesView"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-kits/v1/session-settings",
       "operation_id": "studio_kits.get_session_settings",
       "tag": "StudioKits",
@@ -4199,6 +4248,39 @@
       "authenticated": true,
       "responses": [
         "View"
+      ],
+      "errors": [
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/session-settings/discovery",
+      "operation_id": "studio_kits.get_session_cloud",
+      "tag": "StudioKits",
+      "summary": "What the connected cloud project offers",
+      "authenticated": true,
+      "responses": [
+        "VmCloudDiscovery"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/studio-kits/v1/session-settings/readiness",
+      "operation_id": "studio_kits.get_session_readiness",
+      "tag": "StudioKits",
+      "summary": "The last virtual machine readiness check",
+      "authenticated": true,
+      "responses": [
+        "VmReadinessView"
       ],
       "errors": [
         "401",
@@ -9117,6 +9199,58 @@
     },
     {
       "method": "POST",
+      "path": "/studio-kits/v1/session-image-sync",
+      "operation_id": "studio_kits.start_session_image_sync",
+      "tag": "StudioKits",
+      "summary": "Publish this release's VM guest image into Glance",
+      "authenticated": true,
+      "responses": [
+        "VmImageSyncView"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/session-settings/connect",
+      "operation_id": "studio_kits.upsert_session_cloud",
+      "tag": "StudioKits",
+      "summary": "Connect virtual machine sessions to a cloud",
+      "authenticated": true,
+      "request": "VmConnectRequest",
+      "responses": [
+        "VmConnectView"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/studio-kits/v1/session-settings/readiness",
+      "operation_id": "studio_kits.run_session_readiness",
+      "tag": "StudioKits",
+      "summary": "Run the virtual machine readiness check",
+      "authenticated": true,
+      "responses": [
+        "VmReadinessView"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/studio-llm/v1/chat/completions",
       "operation_id": "studio_llm.chat_completions",
       "tag": "StudioLlm",
@@ -11343,6 +11477,24 @@
         "401",
         "403",
         "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-kits/v1/session-images/choice",
+      "operation_id": "studio_kits.update_session_image_choice",
+      "tag": "StudioKits",
+      "summary": "Choose which VM guest image sessions boot",
+      "authenticated": true,
+      "request": "VmGuestImageChoice",
+      "responses": [
+        "VmGuestImagesView"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "500"
       ]
     },

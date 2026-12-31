@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { toKitTheme } from '@constructor-studio/mfe-shared';
 import { frontxThemes } from './index';

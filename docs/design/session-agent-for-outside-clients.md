@@ -18,7 +18,9 @@ lifecycle, the audit and the MCP tools. The decision is
 [ADR-0094](../adr/0094-an-outside-client-drives-the-sessions-agent-through-studio.md).
 
 Facts about OpenCode and ACP carry the version and the source they were read
-from; facts about Studio carry the file. Nothing here was run on a stand.
+from; facts about Studio carry the file. Nothing here was run on a stand,
+except the locked shell of [§3.4](#34-the-boundary-around-the-agent), which
+was tried on a local Compose stack running the glasshouse edition.
 
 ## Table of Contents
 
@@ -152,9 +154,137 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   `webfetch`, `websearch`, `browser`, `external_directory`, MCP and plugins
   denied; `.env` files unreadable; `protectedPaths` not editable;
 - the guard plugin (`kits/ide/theia/studio/opencode/glasshouse-guard/index.js`), which
-  re-checks every tool call in code, refuses chained shell commands, keeps
+  re-checks every tool call in code, refuses chained shell commands and
+  commands that name a protected path (read as bash reads the words, quotes
+  taken off; a file pattern is matched against the protected entries), refuses
+  every allowed command, read-only git included, that names a file closed to
+  the agent's reads (a secret file, a git folder, a path outside the workspace;
+  also git's `REV:path`, as in `git show HEAD:.env`, and an option's value),
+  takes the sections of such files out of a git command's diff output (a
+  committed `.env` in `git log -p`), keeps
   `package.json` scripts, strips secret-looking variables from the shell, and
-  tells the model in the system context what is blocked.
+  tells the model in the system context what is blocked;
+- around each allowed command, which still runs the project's own scripts,
+  the policy's `commandMode` decides what guards the protected paths:
+  `restore` (the default, and Glasshouse's), `lock`, or `off`;
+- `restore`: the guard copies the protected paths before a command and puts
+  them back after it, with their permissions, keeping the changed version in
+  the quarantine, and tells the agent. A new protected file or folder, even an
+  empty one or one too large to copy, is moved to the quarantine. When a
+  restore fails, the guard keeps its copy and refuses every tool call until a
+  retry puts the files back. **Limit:** the guard cannot tell a command's
+  change from the developer's own, so a protected file the developer saves or
+  creates in the editor while a command runs is put back or moved out too.
+  Their version is kept in the quarantine, but only the agent is told; the
+  IDE notice for the developer is a follow-up. Where Landlock is usable, the
+  command also runs in the launcher below with an outer lock only: the whole workspace is writable, so
+  builds work, but outside it the command writes only in its scratch folder
+  and `/dev`, and the launcher ends what it leaves running (a detached writer
+  cannot change a protected file after the check; `/tmp`, where OpenCode and
+  the IDE load code from, stays read-only). `.git` is writable to commands in
+  this mode, so the guard also puts back each repository's `.git/config`,
+  `.git/config.worktree`, `.git/commondir` (which sends git to another
+  folder's config and hooks), each linked worktree's
+  `.git/worktrees/<name>/config.worktree` and `commondir`, and `.git/hooks/`,
+  which decide what git runs later, outside any lock, with the config and hooks
+  of the folder an existing `commondir` names when that is in the workspace. A `.git` file (a linked worktree, a
+  submodule) is put back too, with the config and hooks of the git folder it
+  names when that is in the workspace. `.git` files and `commondir`s are put back first, then the
+  paths are scanned again, so the files of a git folder they no longer name are never taken for new ones; a
+  `commondir` the scan reaches only through a changed or new `.git` file is left where it is. A
+  protected link's target file in the workspace is kept and put back too; a file put in place of a folder on the way
+  to a protected file is kept in the quarantine and the folder made again. A folder's permissions are put back
+  after the files in it, and a read-only protected folder is opened for the time a file is put back in it. A
+  folder or a protected file the guard cannot read, a git folder or `.git` file it cannot read (or a `.git` that
+  is not a regular file), and a protected link to a folder would leave something out of the copy, so the guard
+  refuses commands until it can check it (under the lock, the launcher makes the folder a protected link points
+  at read-only instead). Commands running at the same time under the lock share the earliest permissions of the
+  protected files. Protected-path patterns match a line break in a folder's name too. What a kept
+  config makes git load or run is kept too: the files its `include.path` and `includeIf` sections name (every
+  condition taken as met, nested ones followed ten deep) and the folder `core.hooksPath` names, when they are in
+  the workspace. Other config values that name a command or script (`core.fsmonitor`, `core.sshCommand`, a
+  filter) are kept only as part of the config itself, not the script they point at. The agent cannot edit a
+  protected file through a hard link a command made to it;
+- where the kernel has no Landlock, the guard could find what a command
+  leaves running only by a mark in its environment, which a process can
+  clear, and so change a protected file after the check: there, unless
+  `commandMode` is `off`, the guard runs no agent command at all (it says so
+  to the agent, and its audit's `landlock` entry says `commands: refused`);
+- `lock`: where the kernel has Landlock ABI 3 (Linux 6.2) and the image has
+  Python 3 (the image build checks it), the guard sets OpenCode's `SHELL` to
+  `glasshouse-guard/shell/bash`, which runs `landlock.py --shell`. The
+  launcher starts bash and restricts it before it runs anything; the
+  launcher itself stays outside the lock:
+  - a command may write ordinary files in the workspace, a private scratch
+    folder (`TMPDIR`, `XDG_CACHE_HOME` and npm's cache point there) and
+    `/dev`; the protected paths, `.git`, the git folders a `.git` file, link
+    or `commondir` names elsewhere in the workspace, the files their configs
+    include and the folder `core.hooksPath` names, the workspace targets of
+    protected links, `/app`, the home folder and `/tmp` are read-only for it
+    and for everything it starts;
+  - the launcher is a child subreaper, and ends every process the command
+    started when it ends;
+  - in both modes the agent's commands run one at a time: a command sent while
+    another runs waits until that one has ended and the guard has checked
+    after it, so nothing of another command is running while the guard puts
+    files back. A command that waits longer than `commandWait` (the guard's
+    option, 60 seconds by default) is refused, and the agent is told to run it
+    again later. Other tool calls do not wait. A command let through that
+    has no process of its own after `commandStart` (3 seconds by default)
+    never started (a waiting call the stop button cancelled still wakes, and
+    no hook after it comes): the guard checks after it then, as after one
+    that ended, even when no other command comes, so the developer's own
+    edits after it are kept, and the next command runs;
+  - if the lock cannot be applied, or a workspace folder cannot be read to
+    plan it, the command does not run (exit 126);
+  - Landlock grants rights per folder, so a new protected file in a folder
+    that had none (`src/AGENTS.md`) can still be created. After each command
+    the guard moves such entries to `glasshouse-quarantine/` beside the audit
+    file and tells the agent; nothing is deleted;
+  - for the same reason, another name (a hard link) for a protected file in a
+    folder the lock grants would let a command change the file through it. A
+    command cannot make one under the lock; while one made before is there,
+    commands are refused and the agent is told to ask the developer to remove
+    it (`restore` puts back a change made that way, as any other);
+  - commands cannot create, remove or rename entries in a folder that holds
+    a protected file: the top of a repository with `AGENTS.md`, a package
+    with its own `jest.config.js`. Builds write there (`dist/`, `.next/`,
+    `.tsbuildinfo`, `Cargo.lock`, `target/`), so `npm run build`, a clean
+    rebuild and `cargo test` fail under the lock in the `/workspace/<name>`
+    layout (checked 23 Dec 2026). The guard makes the usual output folders
+    (`node_modules`, `dist`, `build`, `out`, `coverage`, `target`, and the
+    workspace-top folders `CARGO_TARGET_DIR` and `CARGO_HOME` name) at the
+    workspace's top before a command and removes those left empty; that does
+    not help inside a repository. This is why `restore` is the default;
+  - without Landlock ABI 3, no agent command runs (see above);
+  - from Landlock ABI 6 (Linux 6.12) a locked command also cannot send
+    signals to, or connect to the abstract Unix sockets of, processes outside
+    its lock. The launcher is one of them, so a command cannot end it
+    (`kill $PPID`) to keep a process it started running after the guard's
+    check; below ABI 6 it can. Network access (ABI 4, by port only) and pathname Unix sockets
+    (ABI 9) are not limited; the IDE's and the server's processes run as the
+    same user in the same container;
+- `off`: neither; the guard still refuses the agent's own edits.
+- under `restore` and `lock`, the `scripts` of every `package.json` in the
+  workspace (outside `node_modules`, `.git` and `target`) are compared before and after each
+  command, since they decide what the allowed commands run: changed scripts
+  are put back and the rest of the file is kept (an install's new
+  dependencies stay), a new `package.json` loses the scripts it brought
+  (one in a build's output folder, `dist/package.json`, keeps them when they
+  are scripts a `package.json` of the workspace had before the command: a
+  build's copy), a
+  link put in place of one is replaced by the file, the scripts of a
+  workspace file a link points at are checked there too (a target outside the
+  workspace is not followed), the version the command left goes to the
+  quarantine (with a developer's own edit made while the command ran, which
+  the agent is told of too), and the agent is told. One the guard cannot read before or
+  after a command, or that sits in a folder it cannot read, is reported as
+  not checked, and its earlier scripts are held until it can be. Scripts the
+  guard could not put back are tried again before the next command, and
+  commands are refused until they are, since a command would run them; other
+  tool calls go on. The agent's own edits to
+  the scripts are refused in every mode. Other files outside `protectedPaths`
+  a command changes stay as it left them.
 
 The boundary governs what the **agent** may do. It does not govern what a
 **client of the agent's server** may ask the server for: the server's own
@@ -587,7 +717,7 @@ client class:
 | Level | The client gets |
 |---|---|
 | `full` | What the IDE's chat shows: text, reasoning, tool calls with inputs, outputs and diffs. |
-| `answers` | The agent's own words about the vendor's code, never the code (ADR-0094 D6 and D11): no citation and no verbatim at all, not even one line, since many short quotes rebuild a file. Every vendor line in the text, every inline quote of one and every code block holding one is withheld by the answers filter (`kits/ide/theia/studio/src/node/glasshouse-answers.ts`); the company's own code, added after the vendor's import, passes. Tool calls as one line (kind, title, status); approvals with the path and no diff. |
+| `answers` | The agent's own words about the vendor's code, never the code (ADR-0094 D6 and D11): no citation and no verbatim at all, not even one line, since many short quotes rebuild a file. Every vendor line in the text, every inline quote of one and every code block holding one is withheld by the answers filter (`kits/ide/theia/studio/src/node/glasshouse-answers.ts`); the company's own code, added after the vendor's import, passes. The vendor's documents (`.md`, `.mdx`, `.adoc`, `.rst`, `.txt`) are not quoted either: a sentence of the answer that shares two runs of eight words in a row with one of them is withheld, and so is a heading or table row the same as one of theirs; text found in three or more of the vendor's documents is its template and passes. A summary in the agent's own words passes, and so does the company's own document, except any vendor sentence in it. Documents count against the file limit (`STUDIO_ANSWERS_MAX_FILES`) and a byte limit of their own (`STUDIO_ANSWERS_MAX_DOC_BYTES`, 16 MiB); past either the session gives no answer. `safe-answers-vectors.json`, next to the filter, holds test cases every implementation of these rules runs. Tool calls as one line (kind, title, status); approvals with the path and no diff. |
 | `off` | Nothing: the door is shut for that client class. |
 
 Glasshouse's defaults: `full` for Construct Browser on a trusted device (its
@@ -610,7 +740,9 @@ closed.
 
 **The loopback server.** The server OpenChamber starts for the IDE listens on
 loopback, and so would the fallback driver's, in a Pod where an allowed script
-runs the project's own code. `opencode acp` opens no port of its own (OpenCode
+runs the project's own code; the locked shell of
+[§3.4](#34-the-boundary-around-the-agent) limits that code's writes, not its
+connections. `opencode acp` opens no port of its own (OpenCode
 2's documentation; checked in [spike S3](#102-spikes)). The fallback driver's
 server always has a password only the host knows; [spike S1](#102-spikes)
 confirms the IDE's server is started the same way.
@@ -867,6 +999,8 @@ Listed apart, for Construct's own repository.
   `kits/ide/theia/studio/src/node/agent-runs.ts`,
   `kits/ide/theia/studio/src/common/glasshouse-boundary.ts`,
   `kits/ide/theia/studio/opencode/glasshouse-guard/index.js`,
+  `kits/ide/theia/studio/opencode/glasshouse-guard/landlock.py`,
+  `kits/ide/theia/studio/opencode/glasshouse-guard/shell/bash`,
   `deploy/helm/editions/glasshouse.yaml`,
   `deploy/helm/studio-web/templates/backend/sessions-netpol.yaml`,
   `studio-backend/src/studio_session/` (`proxy.rs`, `rest.rs`, `service.rs`,

@@ -208,10 +208,14 @@ pub async fn serve(fake: Arc<FakePlatform>) -> String {
     format!("http://{addr}")
 }
 
-/// A base URL nothing listens at.
+/// A base URL nothing listens at. The port stays bound, never listening,
+/// for the rest of the test run: a port only freed would be the next one a
+/// parallel test's [`serve`] may be given, and the "dead" resolver would
+/// answer.
 pub async fn dead_url() -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    drop(listener);
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let addr = socket.local_addr().unwrap();
+    std::mem::forget(socket);
     format!("http://{addr}")
 }

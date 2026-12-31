@@ -1,4 +1,5 @@
 import { withOwnQueryCache } from '@frontx-test-utils/withOwnQueryCache';
+import { createTestApp } from '@frontx-test-utils/createTestApp';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FrontXProvider, i18nRegistry } from '@gears-frontx/react';
@@ -6,6 +7,7 @@ import type { GitSpaceRequestDto, GitSpaceStatusDto } from '@constructor-studio/
 import { CONNECTION_LIST_NAMESPACE } from '../../../i18n';
 import en from '../i18n/en.json';
 import { GitSpacePanel } from './GitSpacePanel';
+
 
 vi.mock('@gears-frontx/react', (importOriginal) => withOwnQueryCache(importOriginal));
 
@@ -30,12 +32,14 @@ const status = (over: Partial<GitSpaceStatusDto> = {}): GitSpaceStatusDto => ({
   ...over,
 });
 
+/** A light app for the provider: the component calls no API service here, so `./init`'s are not needed. */
+const app = createTestApp();
+
 async function mount(s: GitSpaceStatusDto | null, extra: { asking?: boolean; askError?: unknown } = {}) {
-  const { mfeApp } = await import('../../../init');
   i18nRegistry.register(CONNECTION_LIST_NAMESPACE, 'en' as never, en);
   const onAsk = vi.fn();
   const view = render(
-    <FrontXProvider app={mfeApp}>
+    <FrontXProvider app={app}>
       <GitSpacePanel status={s} asking={extra.asking ?? false} askError={extra.askError ?? null} onAsk={onAsk} />
     </FrontXProvider>
   );

@@ -66,6 +66,7 @@ import { PathStepNote } from './ProjectPath';
 import { ProjectBindings } from './Bindings';
 import { ProjectBuilds } from './Builds';
 import { BuildPlan } from './BuildPlan';
+import { BuildDialog } from './BuildDialog';
 import { BuildSetup } from './BuildSetup';
 import { BuildRefPicker, useBuildRefs } from './BuildRef';
 import { EnvironmentConfig, EnvironmentPreviews } from './DeployActions';
@@ -307,7 +308,6 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
         environments.find((e) => targetKindOf(e) === 'kubernetes') ??
         null)
       : null;
-  const [starting, setStarting] = useState(false);
   // The ref the build takes: the branch last pushed from the IDE when the
   // server knows it, else the base -- until somebody picks or types another.
   const { refs: buildRefs, refreshing: refreshingRefs, refreshFailed: refsRefreshFailed, refresh: refreshRefs } = useBuildRefs(
@@ -317,43 +317,37 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
   );
   const [buildRef, setBuildRef] = useState<string | null>(null);
   const shownRef = buildRef ?? initialRef(buildRefs);
-  const buildInCluster = async () => {
+  // A build starts from the build dialog (#1052): it shows the plan first
+  // and asks for what is missing. `ref` is the one it builds; `release` the
+  // tip's branch a new release is built from.
+  const [buildDialog, setBuildDialog] = useState<{ ref?: string; release?: string } | null>(null);
+  const starting = buildDialog !== null;
+  const buildInCluster = () => {
     if (!clusterTarget) return;
-    setStarting(true);
-    try {
-      const ref = refToSend(shownRef, buildRefs);
-      const started = await api
-        .startBuild(projectId)
-        .fetch({ environment_id: clusterTarget.id, ...(ref ? { ref } : {}) });
-      changed(
-        ref
-          ? t('cluster_build_started_ref', { build: started.build_id, environment: clusterTarget.name, ref })
-          : t('cluster_build_started', { build: started.build_id, environment: clusterTarget.name })
-      );
-    } catch (e) {
-      setError(errText(e));
-    } finally {
-      setStarting(false);
-    }
+    setBuildDialog({ ref: refToSend(shownRef, buildRefs) });
   };
 
   // A new release: the tip of the project's branch built where builds run,
   // else the Build stage, where a build is started by hand.
   const tip = path?.tip ?? null;
-  const buildNewRelease = async () => {
+  const buildNewRelease = () => {
     if (!clusterTarget || !tip) {
       show('build');
       return;
     }
-    setStarting(true);
-    try {
-      const started = await api.startBuild(projectId).fetch({ environment_id: clusterTarget.id, ref: tip.branch });
-      changed(t('new_release_started', { build: started.build_id, branch: tip.branch, environment: clusterTarget.name }));
-    } catch (e) {
-      setError(errText(e));
-    } finally {
-      setStarting(false);
-    }
+    setBuildDialog({ ref: tip.branch, release: tip.branch });
+  };
+  const buildStarted = (buildId: string) => {
+    if (!clusterTarget || !buildDialog) return;
+    const environment = clusterTarget.name;
+    const { ref, release } = buildDialog;
+    changed(
+      release
+        ? t('new_release_started', { build: buildId, branch: release, environment })
+        : ref
+          ? t('cluster_build_started_ref', { build: buildId, environment, ref })
+          : t('cluster_build_started', { build: buildId, environment })
+    );
   };
 
   const steps = useMemo(
@@ -418,11 +412,11 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
         window.open(intent.url, '_blank', 'noopener,noreferrer');
         return;
       case 'rebuild':
-        if (clusterTarget) void buildInCluster();
+        if (clusterTarget) buildInCluster();
         else show('build');
         return;
       case 'release':
-        void buildNewRelease();
+        buildNewRelease();
         return;
       default:
     }
@@ -541,6 +535,15 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
           onIntent={onIntent}
         />
       )}
+      {buildDialog && clusterTarget && (
+        <BuildDialog
+          environment={clusterTarget}
+          gitRef={buildDialog.ref}
+          builds={builds}
+          onClose={() => setBuildDialog(null)}
+          onStarted={buildStarted}
+        />
+      )}
       {error && <ErrorLine>{error}</ErrorLine>}
       {deploymentError !== null && (
         <ErrorLine>
@@ -585,7 +588,7 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
               ? t('new_release_uncounted', { branch: tip.branch })
               : t.count('new_release_count', staleBuild.commits, { branch: tip.branch })}
           </span>
-          <Button size="sm" disabled={!!blocked || starting} title={blocked ?? undefined} onClick={() => void buildNewRelease()} data-new-release-build>
+          <Button size="sm" disabled={!!blocked || starting} title={blocked ?? undefined} onClick={buildNewRelease} data-new-release-build>
             {t('action_build_release', { commit: shortSha(tip.commit) })}
           </Button>
         </div>
@@ -629,7 +632,7 @@ function Releases({ projectId, onOrganization }: { projectId: string; onOrganiza
                     size="sm"
                     disabled={!!blocked || starting || refError(shownRef) !== null}
                     title={blocked ?? t('cluster_build_title', { environment: clusterTarget.name })}
-                    onClick={() => void buildInCluster()}
+                    onClick={buildInCluster}
                     data-cluster-build
                   >
                     {t('cluster_build', { environment: clusterTarget.name })}

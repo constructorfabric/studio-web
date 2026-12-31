@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { MNA_API_BASE_URL, dealPath, evidencePath, ledgerPath } from './MnaApiService';
 

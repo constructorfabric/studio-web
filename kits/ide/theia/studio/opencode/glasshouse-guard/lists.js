@@ -15,16 +15,25 @@ export function launchPolicy(raw) {
   }
 }
 
+/** What guards the protected paths around a command; the first is the default. */
+export const COMMAND_MODES = ["restore", "lock", "off"];
+
+const commandMode = (value) => COMMAND_MODES.includes(value) ? value : undefined;
+
 /**
  * The guard's lists: the options, never wider than the launch's policy.
- * `loosened` says the options tried to widen it.
+ * `loosened` says the options tried to widen it. The command mode is the
+ * launch's (its default when it names none): the options cannot change it.
  */
 export function effectiveLists(options, launch) {
   const shell = stringList(options.shellAllow) ?? [];
   const paths = stringList(options.protectedPaths) ?? [];
   const tools = stringList(options.tools);
-  if (!launch) return { shellAllow: shell, protectedPaths: paths, tools, loosened: false };
+  const mode = commandMode(options.commandMode) ?? COMMAND_MODES[0];
+  if (!launch) return { shellAllow: shell, protectedPaths: paths, tools, commandMode: mode, loosened: false };
   let loosened = false;
+  const launchMode = commandMode(launch.commandMode) ?? COMMAND_MODES[0];
+  if (options.commandMode !== undefined && options.commandMode !== launchMode) loosened = true;
   const launchShell = stringList(launch.shellAllow) ?? [];
   const shellAllow = shell.filter((entry) => launchShell.includes(entry) || !(loosened = true));
   const protectedPaths = [...paths];
@@ -44,7 +53,7 @@ export function effectiveLists(options, launch) {
       kept = tools.filter((entry) => launchTools.includes(entry) || !(loosened = true));
     }
   }
-  return { shellAllow, protectedPaths, tools: kept, loosened };
+  return { shellAllow, protectedPaths, tools: kept, commandMode: launchMode, loosened };
 }
 
 const globMatches = (pattern, text) =>
@@ -71,3 +80,38 @@ export function toolAllowed(tools, name) {
   }
   return tools.some((entry) => !entry.startsWith("mcp:") && globMatches(entry, name));
 }
+
+/**
+ * Words of npm and pnpm (aliases included) that start something other than a project's own script: what a
+ * `{arg}` never is, and what no word of an `{args}` tail is, so `--filter x exec sh test` is not `--filter {arg} test*`.
+ */
+export const PACKAGE_SUBCOMMANDS = ["exec", "dlx", "x", "add", "install", "i", "ci", "remove", "rm", "uninstall", "un",
+  "update", "up", "upgrade", "link", "ln", "unlink", "publish", "run", "run-script", "create", "init", "patch",
+  "patch-commit", "rebuild", "env", "config", "set-script", "pkg"];
+
+const escape = (text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+const SUBCOMMAND = `(?:${PACKAGE_SUBCOMMANDS.map(escape).join("|")})(?![^\\s])`;
+const SHELL_PLACEHOLDERS = {
+  // One word: no blank, no quote, not an option, not a subcommand.
+  "{arg}": `(?!-)(?!${SUBCOMMAND})[^\\s"'\`]+`,
+  // More of the same word, glued on: `test{word}` is `test`, `test:unit`.
+  "{word}": "[^\\s]*",
+  // Further words, none of them a subcommand: a script's own arguments.
+  "{args}": `(?:\\s+(?!${SUBCOMMAND})[^\\s]+)*`,
+};
+
+/**
+ * A shellAllow entry as the regular expression a whole command line must match. `*` is anything but a line
+ * break; `{arg}`, `{word}` and `{args}` are the narrower pieces above, for an entry whose `*` would also take
+ * further words (`pnpm --filter * test*` takes `pnpm --filter x exec sh test`).
+ */
+export function shellPattern(pattern) {
+  const body = pattern
+    .split(/(\{arg\}|\{word\}|\{args\}|\*+)/)
+    .map((part) => SHELL_PLACEHOLDERS[part] ?? (part.startsWith("*") ? ".*" : escape(part)))
+    .join("");
+  return new RegExp("^" + body + "$");
+}
+
+/** A shellAllow entry as OpenCode's own `*` glob, which knows no `{arg}`: never narrower than the guard's check. */
+export const shellGlob = (pattern) => pattern.replace(/\{(?:arg|word|args)\}/g, "*");

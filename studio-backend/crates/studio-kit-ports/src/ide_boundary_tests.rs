@@ -106,6 +106,33 @@ fn a_narrowing_is_checked_field_by_field() {
 }
 
 #[test]
+fn the_ceilings_command_mode_reaches_every_policy_and_an_organization_cannot_set_it() {
+    let mut c = ceiling();
+    c["commandMode"] = json!("lock");
+    assert_eq!(narrow(Some(&c), None).unwrap()["commandMode"], "lock");
+    let narrowed = narrow(
+        Some(&c),
+        Some(&json!({ "terminal": false, "commandMode": "off" })),
+    )
+    .unwrap();
+    assert_eq!(
+        narrowed["commandMode"], "lock",
+        "the organization's own value is ignored"
+    );
+    assert_eq!(strictest(Some(&c))["commandMode"], "lock");
+    assert!(checked_narrowing(&json!({ "commandMode": "off" })).is_err());
+    // A value the guard does not know, or none, is left out: the guard then uses its default.
+    c["commandMode"] = json!("strict");
+    assert!(narrow(Some(&c), None).unwrap().get("commandMode").is_none());
+    assert!(
+        narrow(Some(&ceiling()), None)
+            .unwrap()
+            .get("commandMode")
+            .is_none()
+    );
+}
+
+#[test]
 fn the_allow_lists_are_absent_where_they_limit_nothing() {
     let got = narrow(Some(&ceiling()), None).unwrap();
     assert!(got.get(TOOLS).is_none());

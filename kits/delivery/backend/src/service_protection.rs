@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
+use account_management_sdk::AccountManagementClient;
 use anyhow::{Context, bail};
 use serde_json::json;
 use studio_kit_ports::audit::{Audit, AuditAction, AuditEvent, Gate, Outcome};
@@ -41,6 +42,8 @@ pub(crate) const PROTECTION_UNAVAILABLE: &str = "BUILD_PROTECTION_UNAVAILABLE";
 const GEAR: &str = "studio-environments";
 
 pub(crate) const BUILD_LOG_MASKED: &str = "build_log.masked";
+pub(crate) const DEPLOYMENT_LOG_MASKED: &str = "deployment_log.masked";
+pub(crate) const DEPLOYMENT_CRASH_LOG_MASKED: &str = "deployment.crash_log_masked";
 pub(crate) const BUILD_PROTECTION_REFUSED: &str = "build.protection_refused";
 pub(crate) const DEPLOYMENT_PROTECTION_REFUSED: &str = "deployment.protection_refused";
 
@@ -50,8 +53,33 @@ inventory::submit! {
         action: BUILD_LOG_MASKED,
         gate: Gate::Noted,
         routes: &["GET /studio-environments/v1/builds/{build_id}/log"],
-        detail: &["build_id", "withheld", "secrets", "whole"],
-        summary: "A build's log was shown with protected code or secrets withheld.",
+        detail: &["build_id", "withheld", "secrets", "blocks", "whole"],
+        summary: "A build's log was shown with protected code, long code blocks or secrets \
+                  withheld.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: DEPLOYMENT_LOG_MASKED,
+        gate: Gate::Noted,
+        routes: &["GET /studio-environments/v1/deployments/{deployment_id}/logs"],
+        detail: &["deployment_id", "withheld", "secrets", "blocks", "whole"],
+        summary: "A deployed release's container logs were shown with protected code, long \
+                  code blocks or secrets withheld.",
+    }
+}
+
+inventory::submit! {
+    AuditAction {
+        gear: GEAR,
+        action: DEPLOYMENT_CRASH_LOG_MASKED,
+        gate: Gate::Noted,
+        routes: &[],
+        detail: &["deployment_id", "withheld", "secrets", "blocks", "whole"],
+        summary: "A deploy's failure reason quoted a crashing container's last lines with \
+                  protected code, long code blocks or secrets withheld.",
     }
 }
 
@@ -85,6 +113,56 @@ inventory::submit! {
 static INDEXES: LazyLock<TtlCache<String, Option<Arc<ProtectedLines>>>> =
     LazyLock::new(|| TtlCache::new(Duration::from_secs(10 * 60), 4));
 
+/// How a protected log is masked: against the protected code (`None`: it
+/// could not be read, the log is withheld whole), and, in the Glasshouse
+/// edition, its long code blocks withheld too.
+pub(crate) struct Masker {
+    index: Option<Arc<ProtectedLines>>,
+    blocks: bool,
+}
+
+impl Masker {
+    pub(crate) fn mask(&self, text: &str) -> protection::Masked {
+        let masked = match &self.index {
+            Some(index) => index.mask(text),
+            None => return protection::withheld_whole(text),
+        };
+        if self.blocks {
+            protection::mask_code_blocks(masked)
+        } else {
+            masked
+        }
+    }
+
+    /// `text` masked in place, its counts added to `total`.
+    fn mask_into(&self, text: &mut String, total: &mut Tally) {
+        let masked = self.mask(text);
+        total.add(&masked);
+        *text = masked.text;
+    }
+}
+
+/// What the masking of a log's parts came to.
+#[derive(Default)]
+struct Tally {
+    withheld: usize,
+    secrets: usize,
+    blocks: usize,
+}
+
+impl Tally {
+    /// Nothing was masked: nothing to note.
+    fn is_empty(&self) -> bool {
+        self.withheld == 0 && self.secrets == 0
+    }
+
+    fn add(&mut self, m: &protection::Masked) {
+        self.withheld += m.withheld;
+        self.secrets += m.secrets;
+        self.blocks += m.blocks;
+    }
+}
+
 /// One source's checkout, and the vendor's revisions in it.
 struct Protected {
     dir: PathBuf,
@@ -103,37 +181,77 @@ impl EnvironmentService {
         build_id: &str,
     ) -> Result<BuildLog> {
         let mut log = self.build_log(ctx, project, build_id).await?;
-        let sources = self.protected_sources(ctx, project).await;
-        let vendor = sources
-            .iter()
-            .any(|s| s.as_ref().is_some_and(|s| !s.revisions.is_empty()));
-        if !protection::guaranteed() && !vendor {
+        let Some(masker) = masker(&self.hub, ctx, project).await else {
             return Ok(log);
-        }
-        let index = protected_lines(sources).await;
-        let (mut withheld, mut secrets) = (0, 0);
+        };
+        let mut total = Tally::default();
         for step in &mut log.steps {
-            let masked = match &index {
-                Some(index) => index.mask(&step.log),
-                None => protection::withheld_whole(&step.log),
-            };
-            withheld += masked.withheld;
-            secrets += masked.secrets;
-            step.log = masked.text;
+            masker.mask_into(&mut step.log, &mut total);
         }
-        if withheld > 0 || secrets > 0 {
-            let org = self.organization_of_project(ctx, project).await?;
-            let event = AuditEvent::new(ctx, org, GEAR, BUILD_LOG_MASKED)
-                .on(project.to_string())
-                .with(json!({
-                    "build_id": build_id,
-                    "withheld": withheld,
-                    "secrets": secrets,
-                    "whole": index.is_none(),
-                }));
-            Audit::new(self.hub.clone()).note(ctx, event).await;
-        }
+        self.note_masked(
+            ctx,
+            project,
+            BUILD_LOG_MASKED,
+            ("build_id", build_id),
+            &total,
+            &masker,
+        )
+        .await?;
         Ok(log)
+    }
+
+    /// [`Self::logs`], as the caller is shown them: each container's log of
+    /// a deployed release masked as a build's log is, where it is protected
+    /// -- a running server can print its own sources too -- and the masking
+    /// noted in the organization's audit.
+    pub async fn logs_shown(
+        &self,
+        ctx: &SecurityContext,
+        caller: &SecurityContext,
+        org: Uuid,
+        project: Option<Uuid>,
+        id: Uuid,
+        lines: i64,
+    ) -> Result<Vec<crate::deploy::ContainerLog>> {
+        let project_id = self.deployment_of(ctx, org, project, id).await?.project_id;
+        let mut logs = self.logs(ctx, caller, org, project, id, lines).await?;
+        let Some(masker) = masker(&self.hub, ctx, project_id).await else {
+            return Ok(logs);
+        };
+        let mut total = Tally::default();
+        for log in &mut logs {
+            masker.mask_into(&mut log.text, &mut total);
+        }
+        self.note_masked(
+            ctx,
+            project_id,
+            DEPLOYMENT_LOG_MASKED,
+            ("deployment_id", &id.to_string()),
+            &total,
+            &masker,
+        )
+        .await?;
+        Ok(logs)
+    }
+
+    /// The masking of one log read, in the organization's audit: how many
+    /// lines, secrets and blocks, never what they said. Nothing when
+    /// nothing was masked.
+    async fn note_masked(
+        &self,
+        ctx: &SecurityContext,
+        project: Uuid,
+        action: &'static str,
+        subject: (&'static str, &str),
+        total: &Tally,
+        masker: &Masker,
+    ) -> Result<()> {
+        if total.is_empty() {
+            return Ok(());
+        }
+        let org = self.organization_of_project(ctx, project).await?;
+        note_masked(&self.hub, ctx, org, project, action, subject, total, masker).await;
+        Ok(())
     }
 
     /// The vendor's code imported into the build's repositories (`repo` and
@@ -204,58 +322,149 @@ impl EnvironmentService {
         }
         Ok(out)
     }
+}
 
-    /// Each of the project's sources with its checkout on this server and
-    /// the vendor's revisions imported into it; `None` for a source never
-    /// synced here. Empty when the sources cannot be read.
-    async fn protected_sources(
-        &self,
-        ctx: &SecurityContext,
-        project: Uuid,
-    ) -> Vec<Option<Protected>> {
-        let Ok(port) = self
-            .hub
-            .get::<dyn studio_kit_ports::project::SourceCheckouts>()
-        else {
-            return Vec::new();
+/// Each of the project's sources with its checkout on this server and
+/// the vendor's revisions imported into it; `None` for a source never
+/// synced here. Empty when the sources cannot be read.
+async fn protected_sources(
+    hub: &Arc<ClientHub>,
+    ctx: &SecurityContext,
+    project: Uuid,
+) -> Vec<Option<Protected>> {
+    let Ok(port) = hub.get::<dyn studio_kit_ports::project::SourceCheckouts>() else {
+        return Vec::new();
+    };
+    let origin = hub
+        .get::<dyn studio_kit_ports::session::SessionCodeOrigin>()
+        .ok();
+    // The vendor's share went to the project's workspace: the tenant
+    // above the project.
+    let workspace = match (&origin, hub.get::<dyn AccountManagementClient>()) {
+        (Some(_), Ok(am)) => am
+            .get_tenant(ctx, project)
+            .await
+            .ok()
+            .and_then(|t| t.parent_id)
+            .map(|p| p.0),
+        _ => None,
+    };
+    let mut out = Vec::new();
+    for (entry, checkout) in port.checkouts(ctx, project).await {
+        let Some(checkout) = checkout else {
+            out.push(None);
+            continue;
         };
-        let origin = self
-            .hub
-            .get::<dyn studio_kit_ports::session::SessionCodeOrigin>()
-            .ok();
-        // The vendor's share went to the project's workspace: the tenant
-        // above the project.
-        let workspace = match &origin {
-            Some(_) => self
-                .store
-                .am()
-                .get_tenant(ctx, project)
-                .await
-                .ok()
-                .and_then(|t| t.parent_id)
-                .map(|p| p.0),
-            None => None,
+        let revisions = match (&origin, workspace) {
+            (Some(origin), Some(workspace)) => studio_kit_ports::session::vendor_revisions(
+                &origin
+                    .origin_env(ctx, workspace, std::slice::from_ref(&entry.clone_url))
+                    .await,
+            ),
+            _ => Vec::new(),
         };
-        let mut out = Vec::new();
-        for (entry, checkout) in port.checkouts(ctx, project).await {
-            let Some(checkout) = checkout else {
-                out.push(None);
-                continue;
-            };
-            let revisions = match (&origin, workspace) {
-                (Some(origin), Some(workspace)) => studio_kit_ports::session::vendor_revisions(
-                    &origin.origin_env(ctx, workspace, &entry.clone_url).await,
-                ),
-                _ => Vec::new(),
-            };
-            out.push(Some(Protected {
-                dir: checkout.dir,
-                commit: checkout.commit,
-                revisions,
-            }));
-        }
-        out
+        out.push(Some(Protected {
+            dir: checkout.dir,
+            commit: checkout.commit,
+            revisions,
+        }));
     }
+    out
+}
+
+/// Whether a project's logs are masked: where the edition guarantees build
+/// protection, or where one of its sources holds a vendor's code.
+fn is_protected(sources: &[Option<Protected>]) -> bool {
+    protection::guaranteed()
+        || sources
+            .iter()
+            .any(|s| s.as_ref().is_some_and(|s| !s.revisions.is_empty()))
+}
+
+/// The one masking entry point: how a project's logs are masked -- a build's
+/// log, a deployed release's container logs and the crashing container's
+/// lines a deploy's failure reason quotes alike. `None` where they are not
+/// protected (not the Glasshouse edition and no vendor's code).
+pub(crate) async fn masker(
+    hub: &Arc<ClientHub>,
+    ctx: &SecurityContext,
+    project: Uuid,
+) -> Option<Masker> {
+    let sources = protected_sources(hub, ctx, project).await;
+    if !is_protected(&sources) {
+        return None;
+    }
+    Some(Masker {
+        index: protected_lines(sources).await,
+        blocks: protection::guaranteed(),
+    })
+}
+
+/// The masking of one log read, in organization `org`'s audit as `action`
+/// on `project`: how many lines, secrets and blocks, never what they said.
+#[allow(clippy::too_many_arguments)]
+async fn note_masked(
+    hub: &Arc<ClientHub>,
+    ctx: &SecurityContext,
+    org: Uuid,
+    project: Uuid,
+    action: &'static str,
+    subject: (&'static str, &str),
+    total: &Tally,
+    masker: &Masker,
+) {
+    let mut detail = serde_json::Map::new();
+    detail.insert(subject.0.to_owned(), json!(subject.1));
+    detail.insert("withheld".to_owned(), json!(total.withheld));
+    detail.insert("secrets".to_owned(), json!(total.secrets));
+    detail.insert("blocks".to_owned(), json!(total.blocks));
+    detail.insert("whole".to_owned(), json!(masker.index.is_none()));
+    let event = AuditEvent::new(ctx, org, GEAR, action)
+        .on(project.to_string())
+        .with(serde_json::Value::Object(detail));
+    Audit::new(hub.clone()).note(ctx, event).await;
+}
+
+/// The deploy that quotes a crashing container's lines: what its failure
+/// reason is masked for and noted against.
+pub(crate) struct CrashOf {
+    pub organization: Uuid,
+    pub project: Uuid,
+    pub deployment: Uuid,
+}
+
+/// What a project's container wrote, as a person is shown it: masked as a
+/// build's log is ([`masker`]) where the project is protected, as it is
+/// otherwise. A deploy's failure reason quotes a crashing container's last
+/// lines through it; a masking is noted in the organization's audit as
+/// `deployment.crash_log_masked` (counts, never content), by the run that
+/// deploys (`ctx`).
+pub(crate) async fn logs_masked(
+    hub: &Arc<ClientHub>,
+    ctx: &SecurityContext,
+    of: &CrashOf,
+    text: &str,
+) -> String {
+    let Some(masker) = masker(hub, ctx, of.project).await else {
+        return text.to_owned();
+    };
+    let mut text = text.to_owned();
+    let mut total = Tally::default();
+    masker.mask_into(&mut text, &mut total);
+    if !total.is_empty() {
+        note_masked(
+            hub,
+            ctx,
+            of.organization,
+            of.project,
+            DEPLOYMENT_CRASH_LOG_MASKED,
+            ("deployment_id", &of.deployment.to_string()),
+            &total,
+            &masker,
+        )
+        .await;
+    }
+    text
 }
 
 /// The protected code of `sources`, read once per checkout commit; `None`
@@ -423,6 +632,7 @@ pub(crate) fn protection_code(why: &str) -> Option<&'static str> {
         IMAGE_CARRIES_SOURCE,
         IMAGE_UNCHECKED,
         RUNNER_IMAGES_UNCHECKED,
+        RESEARCH_IMAGES_UNCHECKED,
     ]
     .into_iter()
     .find(|code| why.contains(code))
@@ -457,4 +667,63 @@ pub(crate) async fn refuse_runner_images(
         "{RUNNER_IMAGES_UNCHECKED}: build protection deploys only images Studio built and \
          checked; images a CI runner pushed are not taken"
     )
+}
+
+/// The code a build in a Constructor Research environment is refused with
+/// where the edition guarantees build protection: Research builds the
+/// images and keeps them in its own registry, so Studio cannot check them
+/// for the source, nor say they stay in the organization's registry.
+pub(crate) const RESEARCH_IMAGES_UNCHECKED: &str = "BUILD_RESEARCH_IMAGES_UNCHECKED";
+
+/// Under build protection, the refusal of a build Research would make: its
+/// code and why. `None` where protection is off.
+pub(crate) fn research_refused() -> Option<(&'static str, String)> {
+    protection::guaranteed().then(|| {
+        (
+            RESEARCH_IMAGES_UNCHECKED,
+            "build protection builds images only in the organization's own cluster, where \
+             Studio checks each one for the project's source before it is pushed to the \
+             organization's registry; Constructor Research builds and keeps its images \
+             itself. Build for an environment on one of the organization's clusters"
+                .to_owned(),
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_containers_lines_are_masked_as_a_build_log_is() {
+        let mut index = ProtectedLines::default();
+        index.add("    let licence_key = vendor::derive(seed, &salt);\n");
+        let log = "starting\n    let licence_key = vendor::derive(seed, &salt);\nError: boom";
+        let masker = Masker {
+            index: Some(Arc::new(index)),
+            blocks: false,
+        };
+        let masked = masker.mask(log);
+        assert_eq!(masked.withheld, 1);
+        assert!(!masked.text.contains("vendor::derive"), "{}", masked.text);
+        assert!(masked.text.contains("Error: boom"), "{}", masked.text);
+        // Nothing to mask against: nothing of it is shown.
+        let whole = Masker {
+            index: None,
+            blocks: false,
+        }
+        .mask(log);
+        assert!(!whole.text.contains("starting"), "{}", whole.text);
+        assert_eq!(whole.withheld, 3);
+    }
+
+    #[test]
+    fn a_source_holding_a_vendors_code_protects_the_project() {
+        let vendor = Some(Protected {
+            dir: PathBuf::from("/x"),
+            commit: "c".into(),
+            revisions: vec!["r1".into()],
+        });
+        assert!(is_protected(&[None, vendor]));
+    }
 }

@@ -1,8 +1,10 @@
 /**
  * The sidebar layout's navigation (the designer's prototype): the product,
  * the place switcher and Search at the head; Inbox, Projects (the open
- * project and its tabs, the recent ones), Components, Platform and
- * Administration; the pins; the person,
+ * project and its tabs, the recent ones), Components; then Administration,
+ * two groups apart: the organization's settings (its members, access,
+ * connections…) and the platform's (every organization, identities, platform
+ * administrators…, platform administrators only); the pins; the person,
  * the bell and the fold at the foot.
  *
  * Nothing here is a kit's: every list is a level's tabs as `useLevelTabs`
@@ -22,7 +24,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Search,
-  Server,
+  Settings2,
   Shield,
   Star,
   X,
@@ -30,7 +32,12 @@ import {
   Layers,
 } from 'lucide-react';
 import { APP_CONTEXT_SLICE_KEY, type AppContextState } from '@/app/slices/appContextSlice';
-import { entryPointOf, type ScreenLevel, type StudioScreenExtension } from '@/app/mfe/screenLevels';
+import {
+  entryPointOf,
+  organizationAdministration,
+  type ScreenLevel,
+  type StudioScreenExtension,
+} from '@/app/mfe/screenLevels';
 import { useShellText } from '@/app/i18n/shellTranslations';
 import { useScreenLabel } from '@/app/i18n/screenLabel';
 import { usePins } from '@/app/pins/usePins';
@@ -45,7 +52,7 @@ import { PinsMenu } from '../PinsMenu';
 import { useInboxEntry } from '../useInboxEntry';
 import { useSearchEntry } from '../useSearchEntry';
 import { chooseTab, type LevelTabsModel } from '../useLevelTabs';
-import { usePlatformAdmin } from '../usePlatformAdmin';
+import { useMayAdministerOrganization, usePlatformAdmin } from '../usePlatformAdmin';
 import { ContextSwitcher } from './ContextSwitcher';
 import { useRecentProjects, type RecentProject } from './recentProjects';
 import styles from './ShellSidebar.module.css';
@@ -69,7 +76,7 @@ const sidebarItemOf = (ext: StudioScreenExtension) => routeOf(ext)?.split('/').f
 const findTab = (model: LevelTabsModel, route: string) =>
   model.ordered.find((tab) => routeOf(tab.extension) === route)?.extension;
 
-type Group = 'projects' | 'project' | 'organization' | 'workspaces' | 'workspace' | 'platform' | 'admin' | 'pinned';
+type Group = 'projects' | 'project' | 'organization' | 'workspaces' | 'workspace' | 'orgSettings' | 'platform' | 'pinned';
 
 /** A group's open state: what the person chose, else open where the level on screen is. */
 function useGroups(level: ScreenLevel) {
@@ -81,8 +88,9 @@ function useGroups(level: ScreenLevel) {
     organization: level === 'organization',
     workspaces: level === 'workspace',
     workspace: level === 'workspace',
-    platform: level === 'platform',
-    admin: true,
+    orgSettings: true,
+    // Platform administration folds away below the platform, open on it.
+    platform: level === 'platform' || level === 'admin',
     pinned: true,
   };
   const isOpen = (group: Group) => chosen[group] ?? defaults[group];
@@ -162,18 +170,23 @@ const Row: React.FC<RowProps> = ({
   );
 };
 
-/** A level's tabs as a list under its row. */
-const TabList: React.FC<{ id: string; model: LevelTabsModel; without?: readonly (string | undefined)[]; label: string }> = ({
-  id,
-  model,
-  without = [],
-  label,
-}) => {
+/** A level's tabs as a list under its row; `items`, another list of that level's screens instead. */
+const TabList: React.FC<{
+  id: string;
+  model: LevelTabsModel;
+  without?: readonly (string | undefined)[];
+  items?: readonly StudioScreenExtension[];
+  label: string;
+  /** What the list is in the DOM: the level's tabs by default. */
+  data?: Record<string, string>;
+}> = ({ id, model, without = [], items, label, data }) => {
   const screenLabel = useScreenLabel();
-  const tabs = model.ordered.filter((tab) => !without.includes(tab.extension.id));
+  const tabs = (items ? items.map((extension) => ({ id: extension.id, extension })) : model.ordered).filter(
+    (tab) => !without.includes(tab.extension.id)
+  );
   if (tabs.length === 0) return null;
   return (
-    <ul id={id} className={styles.sub} aria-label={label} data-level-tabs={model.level}>
+    <ul id={id} className={styles.sub} aria-label={label} {...(data ?? { 'data-level-tabs': model.level })}>
       {tabs.map(({ id: tabId, extension }) => {
         const active = model.isActive(extension);
         return (
@@ -259,11 +272,27 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
   };
   const others = recent.filter((entry) => entry.project.id !== project?.id && entry.org.id === org?.id);
 
-  // The platform is administration: reached from the product menu ("Constructor
-  // Studio ▾"), named here only while it is the level on screen (2026-12-01).
-  // Both, like Admin, are the platform administrator's alone.
-  const showPlatform = level === 'platform' && platformAdmin;
-  const showAdmin = level === 'admin' && platformAdmin;
+  // Administration, two groups apart (owner's walk 2026-12-29): the
+  // organization's own settings, of the organization in scope, and the
+  // platform's, the platform administrator's alone. A screen is in one by its
+  // scope, as the gears behind it guard it: the organization's declare
+  // `presentation.administration`; the platform's are the Admin and platform
+  // levels, whose address names no organization.
+  //
+  // Organization settings are for who may administer the organization in
+  // scope, as the backend answers it (`may_administer`): not every member.
+  // Somebody else sees none of the administration screens, not even those
+  // that are ordinary organization tabs (Connections, Settings), and neither
+  // does anybody while the answer is still loading (no flash); a deep link to
+  // one still opens it, and the gears behind it refuse.
+  const mayAdminister = useMayAdministerOrganization(org?.id);
+  const orgAdministration = org ? organizationAdministration(screens, platformAdmin) : [];
+  const orgSettings = mayAdminister ? orgAdministration : [];
+  const orgAdministrationIds = orgAdministration.map((ext) => ext.id);
+  const raisedHere = mayAdminister ? raised : raised.filter((ext) => !orgAdministrationIds.includes(ext.id));
+  const orgSettingsActive = level === 'organization' && orgSettings.some((ext) => models.organization.isActive(ext));
+  const showPlatform = platformAdmin && (models.admin.ordered.length > 0 || models.platform.ordered.length > 0);
+  const platformOnScreen = level === 'platform' || level === 'admin';
 
   return (
     <nav ref={root} className={cn(styles.sidebar, rail && styles.rail)} aria-label={t('sidebar')} data-sidebar={rail ? 'rail' : 'open'}>
@@ -334,7 +363,7 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
                   <TabList
                     id={`${ids}-organization-tabs`}
                     model={models.organization}
-                    without={[...raised.map((ext) => ext.id), orgWorkspaces?.id]}
+                    without={[...raised.map((ext) => ext.id), orgWorkspaces?.id, ...orgAdministrationIds]}
                     label={org.name}
                   />
                 </div>
@@ -441,7 +470,7 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
               )}
             </Row>
           )}
-          {raised.map((ext) => (
+          {raisedHere.map((ext) => (
             <Row
               key={ext.id}
               icon={<BundledIcon declared={ext.presentation?.icon} />}
@@ -452,12 +481,45 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
               data={{ 'data-sidebar-item': sidebarItemOf(ext) }}
             />
           ))}
-          {showPlatform && models.platform.ordered.length > 0 && (
+          {(orgSettings.length > 0 || showPlatform) && !rail && (
+            <li className={styles.item} aria-hidden="true">
+              <div className={cn(styles.caption, styles.groupCaption)} data-sidebar-caption="administration">
+                {t('sidebar_administration')}
+              </div>
+            </li>
+          )}
+          {orgSettings.length > 0 && org && (
             <Row
-              icon={<Server aria-hidden="true" />}
-              label={t('sidebar_platform')}
-              onClick={() => eventBus.emit('app/context/level/requested', { level: 'platform' })}
-              holdsActive={level === 'platform'}
+              icon={<Settings2 aria-hidden="true" />}
+              label={t('sidebar_org_settings')}
+              onClick={() => chooseTab(orgSettings[0]!)}
+              holdsActive={orgSettingsActive}
+              rail={rail}
+              expanded={isOpen('orgSettings')}
+              onToggle={() => toggle('orgSettings')}
+              controls={`${ids}-org-settings`}
+              badge={!rail ? <span className={styles.scope} data-sidebar-scope="organization">{org.name}</span> : undefined}
+              data={{ 'data-sidebar-item': 'organization-settings' }}
+            >
+              {isOpen('orgSettings') && (
+                <TabList
+                  id={`${ids}-org-settings`}
+                  model={models.organization}
+                  items={orgSettings}
+                  label={`${t('sidebar_org_settings')} · ${org.name}`}
+                  data={{ 'data-admin-group': 'organization' }}
+                />
+              )}
+            </Row>
+          )}
+          {showPlatform && (
+            <Row
+              icon={<Shield aria-hidden="true" />}
+              label={t('sidebar_platform_admin')}
+              onClick={() =>
+                eventBus.emit('app/context/level/requested', { level: models.admin.ordered.length > 0 ? 'admin' : 'platform' })
+              }
+              holdsActive={platformOnScreen}
               rail={rail}
               expanded={isOpen('platform')}
               onToggle={() => toggle('platform')}
@@ -465,23 +527,18 @@ export const ShellSidebar: React.FC<ShellSidebarProps> = ({ models, level, rail 
               data={{ 'data-sidebar-item': 'platform' }}
             >
               {isOpen('platform') && (
-                <TabList id={`${ids}-platform`} model={models.platform} label={t('sidebar_platform')} />
+                <div id={`${ids}-platform`} data-admin-group="platform">
+                  <TabList id={`${ids}-admin`} model={models.admin} label={t('sidebar_platform_admin')} />
+                  {models.platform.ordered.length > 0 && (
+                    <>
+                      <div className={styles.caption} id={`${ids}-catalogue`}>
+                        {t('sidebar_platform_catalogue')}
+                      </div>
+                      <TabList id={`${ids}-platform-tabs`} model={models.platform} label={t('sidebar_platform_catalogue')} />
+                    </>
+                  )}
+                </div>
               )}
-            </Row>
-          )}
-          {showAdmin && (
-            <Row
-              icon={<Shield aria-hidden="true" />}
-              label={t('user_menu_admin')}
-              onClick={() => eventBus.emit('app/context/level/requested', { level: 'admin' })}
-              holdsActive
-              rail={rail}
-              expanded={isOpen('admin')}
-              onToggle={() => toggle('admin')}
-              controls={`${ids}-admin`}
-              data={{ 'data-sidebar-item': 'admin' }}
-            >
-              {isOpen('admin') && <TabList id={`${ids}-admin`} model={models.admin} label={t('user_menu_admin')} />}
             </Row>
           )}
         </ul>

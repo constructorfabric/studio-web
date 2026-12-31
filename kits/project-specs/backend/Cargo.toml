@@ -29,9 +29,9 @@ name = "project_specs_kit"
 doctest = false
 
 [features]
-# The documents' store tests' throwaway PostgreSQL (`src/test_pg.rs`), turned
+# The documents' store tests' throwaway PostgreSQL (`crate::test_pg`), turned
 # on for the crate's own tests by its dev-dependencies.
-test-support = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc"]
+test-support = []
 
 [dependencies]
 studio-kit-ports = { path = "../../../studio-backend/crates/studio-kit-ports" }
@@ -79,16 +79,13 @@ toolkit-macros = { package = "cf-gears-toolkit-macros", version = "=0.8.0" }
 toolkit-odata = { package = "cf-gears-toolkit-odata", version = "=0.10.6" }
 toolkit-security = { package = "cf-gears-toolkit-security", version = "=0.16.0" }
 
-# `test-support` only: one PostgreSQL per test process (`src/test_pg.rs`).
-testcontainers = { version = "0.23", optional = true }
-testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
-libc = { version = "0.2", optional = true }
-
 [dev-dependencies]
 # The crate's own tests take its `test-support`: a member of the workspace
 # tests itself (`cargo test -p project-specs-kit`, or with the rest,
 # `--workspace`).
 project-specs-kit = { path = ".", features = ["test-support"] }
+# The throwaway PostgreSQL (`crate::test_pg`): the workspace's test harness.
+studio-test-support = { path = "../../../studio-backend/crates/studio-test-support" }
 # The ports' test constructors its tests use: the MCP tools' requests
 # (`mcp::request_of`), so `cargo test -p project-specs-kit` builds alone, not
 # only beside crates that turn them on.

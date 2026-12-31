@@ -51,10 +51,12 @@ services:
       # The IDE's boundary policy (#1146): the Glasshouse edition's lists, the same
       # as docker-compose.glasshouse.yml and deploy/helm/editions/glasshouse.yaml.
       STUDIO_IDE_BOUNDARY: >-
-        {"enabled": true, "locked": true, "terminal": false, "textFiles": ["txt", "md", "csv"],
+        {"enabled": true, "locked": true, "terminal": false, "textFiles": ["txt", "md", "csv"], "commandMode": "restore",
         "tools": ["read", "glob", "grep", "edit", "write", "patch", "shell", "todowrite", "mcp:@read"],
         "shellAllow": ["git status*", "git diff*", "git log*", "git blame*", "git show*",
-        "cd *", "npm test*", "npm run *", "npm --prefix * run *", "pnpm run *", "pnpm test*", "yarn run *", "yarn test*",
+        "cd *", "npm test*", "npm run *", "npm --prefix {arg} run {arg}{args}", "pnpm run *", "pnpm test*",
+        "pnpm --filter {arg} test{word}{args}", "pnpm --filter {arg} run test{word}{args}", "yarn run *", "yarn test*",
+        "pnpm install --frozen-lockfile*", "pnpm install --offline*",
         "npx tsc*", "npx jest*", "npx eslint*", "npx prettier*",
         "cargo check*", "cargo test*", "cargo fmt*", "cargo clippy*", "make test*", "make lint*", "make fmt*"],
         "protectedPaths": ["opencode.json", "opencode.jsonc", "*/opencode.json", "*/opencode.jsonc",
@@ -62,6 +64,7 @@ services:
         "Makefile", "*/Makefile", "build.rs", "*/build.rs", "jest.config.*", "*/jest.config.*",
         "vitest.config.*", "*/vitest.config.*", "eslint.config.*", "*/eslint.config.*",
         ".eslintrc*", "*/.eslintrc*", ".prettierrc*", "*/.prettierrc*",
+        ".npmrc", "*/.npmrc", ".yarnrc*", "*/.yarnrc*", ".pnpmfile.*", "*/.pnpmfile.*",
         ".theia/*", "*/.theia/*", ".vscode/*", "*/.vscode/*",
         "AGENTS.md", "*/AGENTS.md", "CLAUDE.md", "*/CLAUDE.md", ".cf-studio/*", "*/.cf-studio/*",
         "AGENTS.override.md", "*/AGENTS.override.md", "CLAUDE.local.md", "*/CLAUDE.local.md", ".prompts/*", "*/.prompts/*",

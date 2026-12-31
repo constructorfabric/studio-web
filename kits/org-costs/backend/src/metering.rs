@@ -44,6 +44,26 @@ impl MeterSource for UsageMeter {
             .map_err(|_| anyhow::anyhow!("studio-usage is not in this deployment"))?;
         Ok(metered(&usage.usage(ctx, org, from, to).await?))
     }
+
+    /// All of them in one read: the gate, the price list, the walk of the
+    /// tree and each tenant's reach once for every period, not once each.
+    async fn spent_periods(
+        &self,
+        hub: &ClientHub,
+        ctx: &SecurityContext,
+        org: Uuid,
+        periods: &[(OffsetDateTime, OffsetDateTime)],
+    ) -> anyhow::Result<Vec<Metered>> {
+        let usage = hub
+            .get::<dyn OrganizationUsage>()
+            .map_err(|_| anyhow::anyhow!("studio-usage is not in this deployment"))?;
+        Ok(usage
+            .usages(ctx, org, periods)
+            .await?
+            .iter()
+            .map(metered)
+            .collect())
+    }
 }
 
 /// The organization's own money in `usage`: every fact but those paid with

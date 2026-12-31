@@ -21,7 +21,7 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
   apiRegistry: { getService: () => service },
 }));
 
-import { IntegrationsSection } from './IntegrationsSection';
+import { IntegrationsSection, PlatformIntegrationsSection } from './IntegrationsSection';
 
 /** A read: callable with its params or not, `fetch` answers `value` (rejects when it is an Error). */
 const read = (what: string, value: unknown) => {
@@ -318,6 +318,26 @@ describe('Integrations: the list', () => {
     } finally {
       window.removeEventListener(KIT_CONTENT_CHANGED_EVENT, listen);
     }
+  });
+});
+
+describe('Integrations: the platform’s', () => {
+  it('lists the platform root’s connections, with no organization’s repositories and no kit’s section', async () => {
+    serve({
+      storedConnections: read('storedConnections', {
+        items: [connection({ id: 'p1', owner_tenant_id: '00000000-0000-0000-0000-000000000001', label: 'Platform GitHub' })],
+      }),
+    });
+    render(<PlatformIntegrationsSection />);
+    const platform = await row('Platform GitHub');
+    expect(calls.find((c) => c.what === 'storedConnections')?.arg).toEqual({
+      tenant: '00000000-0000-0000-0000-000000000001',
+      withAncestors: true,
+    });
+    expect(screen.getByText('int_platform_title')).toBeTruthy();
+    // A repository is attached to an organization's sources: there is none here.
+    expect(platform.querySelector('[data-connection-browse]')).toBeNull();
+    expect(document.querySelector('[data-connections-content]')).toBeNull();
   });
 });
 

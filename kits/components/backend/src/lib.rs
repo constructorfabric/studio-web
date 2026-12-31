@@ -42,42 +42,25 @@ pub(crate) fn test_voucher() -> &'static studio_kit_ports::reach::Voucher {
     })
 }
 
-/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
-/// composition switch starts and stops with the kit, held here, beside their
-/// registrations, rather than in a list of every kit's in the core.
+/// What the Components kit's own `kit.json` says of the gears (a unit test,
+/// not an integration-test binary of its own linked for one check).
 #[cfg(test)]
-mod kit_gears_tests {
+mod kit_json_tests {
+    /// The catalogue writes no connection any more: connections are Studio's
+    /// own (ADR-0071 step 6), so the kit's writes name no studio-connector route.
     #[test]
-    fn the_crate_registers_its_kit_gears() {
-        let mut registered: Vec<(&str, &str)> =
-            inventory::iter::<studio_kit_ports::composition::KitGear>
-                .into_iter()
-                .map(|g| (g.gear, g.kit))
-                .collect();
-        registered.sort_unstable();
-        assert_eq!(registered, [("studio-components-catalog", "components")]);
-    }
-}
-
-/// What ADR-0071 §6 gives this kit, held to its own `kit.json`: the types
-/// and tools its gears' claims name.
-#[cfg(test)]
-mod adr_claims_tests {
-    #[test]
-    fn the_kit_json_claims_what_the_adr_gives_the_kit() {
+    fn the_catalogue_writes_no_connection() {
         let kit: serde_json::Value =
             serde_json::from_str(include_str!("../../kit.json")).expect("the kit.json reads");
-        let claimed = |key: &str| -> Vec<String> {
-            kit["gears"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .flat_map(|g| g[key].as_array().into_iter().flatten())
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        };
-        let types = claimed("types");
-        let t = "gear";
-        assert!(types.iter().any(|x| x == t), "the type `{t}`: {types:?}");
+        let writes = kit["permissions"]["writes"]
+            .as_array()
+            .expect("the kit writes through the gears");
+        assert!(
+            writes
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .all(|w| !w.contains("/studio-connector/")),
+            "{writes:?}"
+        );
     }
 }

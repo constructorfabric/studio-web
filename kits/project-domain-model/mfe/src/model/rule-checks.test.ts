@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/rule-checks.test.ts at 00828880); only the import paths changed.
 // Checks over confirmed rules: these pin the readings, the four outcomes and
 // that a conflict comes with the two passages that witness it.

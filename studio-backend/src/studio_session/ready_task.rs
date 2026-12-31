@@ -34,8 +34,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::driver::LaunchStage;
+use super::driver::{LaunchStage, StartWait};
 use super::service::SessionService;
+use crate::tasks::DEFAULT_MAX_ATTEMPTS;
 use crate::tasks::sdk::{TaskContext, TaskHandler, TaskOutcome};
 
 /// Task type. A wire contract: stored on every queued run.
@@ -53,11 +54,52 @@ const ATTEMPT_DEADLINE: Duration = Duration::from_secs(3 * 60);
 /// a TCP connect against a port that is about to open.
 const PROBE_EVERY: Duration = Duration::from_secs(1);
 
+/// Attempts this run may take. A container session keeps the queue's default
+/// ([`DEFAULT_MAX_ATTEMPTS`] of [`ATTEMPT_DEADLINE`], ~15 minutes: see
+/// [`attempts_spent`]); a session whose runtime asks for longer
+/// ([`StartWait`]: a VM booting from a volume made from a large image, up to
+/// 30 minutes) gets enough attempts to outlast it, and its own wait, counted
+/// from the launch, ends the run ([`out_of_time`]).
+const LONG_WAIT_ATTEMPTS: i16 = 12;
+
 /// The run's phase while its session starts: the driver's stage
-/// (`scheduling`, `attaching_volume`, `starting_editor`), or `starting` when
-/// the driver cannot say. A wire contract: the portal words each one.
+/// (`scheduling`, `attaching_volume`, `creating_disk`, `booting`,
+/// `starting_editor`), or `starting` when the driver cannot say. A wire
+/// contract: the portal words each one.
 fn starting_phase(stage: Option<LaunchStage>) -> &'static str {
     stage.map_or("starting", LaunchStage::as_str)
+}
+
+/// Why a session whose runtime asked for a longer wait has run out of it,
+/// `age_secs` after its launch; `None` while it still has time.
+fn out_of_time(session: Uuid, age_secs: u64, wait: &StartWait) -> Option<String> {
+    (age_secs > wait.within.as_secs()).then(|| {
+        format!(
+            "session {session} did not start within {} minutes ({})",
+            wait.within.as_secs().div_ceil(60),
+            wait.why
+        )
+    })
+}
+
+/// Whether an attempt that ran out of time is the run's last: a session with
+/// no wait of its own stops where the queue's default would have stopped it.
+/// A longer wait normally ends on its own deadline first; its last attempt
+/// still says so here rather than retrying into the queue's cap, where the run
+/// would fail without this task ending the launch.
+fn attempts_spent(attempt: i16, long_wait: bool) -> bool {
+    attempt
+        >= if long_wait {
+            LONG_WAIT_ATTEMPTS
+        } else {
+            DEFAULT_MAX_ATTEMPTS
+        }
+}
+
+fn epoch_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Which session this run is waiting for.
@@ -75,12 +117,38 @@ impl SessionReadyTask {
     pub fn new(service: Arc<SessionService>) -> Self {
         Self { service }
     }
+
+    /// The run's last word on a launch that will not come up: the launch is
+    /// ended first ([`SessionService::abandon_launch`]), so a VM that missed
+    /// its wait does not keep its server and boot volume after the run says
+    /// it failed. A runtime that refuses is logged and the run still fails
+    /// with its own reason: the person needs that one.
+    async fn give_up(&self, session: Uuid, handle: &str, reason: String) -> TaskOutcome {
+        match self.service.abandon_launch(session, handle).await {
+            Ok(true) => tracing::info!(
+                %session,
+                %handle,
+                "studio-session: ended a launch that did not come up: {reason}"
+            ),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(
+                %session,
+                %handle,
+                "studio-session: could not end a launch that did not come up: {e:#}"
+            ),
+        }
+        TaskOutcome::Failed(reason)
+    }
 }
 
 #[async_trait]
 impl TaskHandler for SessionReadyTask {
     fn task_type(&self) -> &'static str {
         TASK_TYPE
+    }
+
+    fn max_attempts(&self) -> i16 {
+        LONG_WAIT_ATTEMPTS
     }
 
     async fn run(&self, ctx: &TaskContext) -> TaskOutcome {
@@ -91,6 +159,9 @@ impl TaskHandler for SessionReadyTask {
 
         let started = Instant::now();
         let mut announced: Option<&'static str> = None;
+        // A runtime that needs longer than the default (a VM booting from a
+        // volume made from its image) says so; asked once per attempt.
+        let wait = self.service.start_wait(payload.session_id).await;
 
         loop {
             if ctx.cancelled() {
@@ -130,12 +201,25 @@ impl TaskHandler for SessionReadyTask {
                     // come, where the driver can tell, else plain `starting`.
                     // Written only when it changes — one UPDATE and one event each.
                     if let Some(reason) = self.service.launch_fault(payload.session_id).await {
-                        return TaskOutcome::Failed(reason);
+                        return self
+                            .give_up(payload.session_id, &session.handle, reason)
+                            .await;
                     }
                     let phase = starting_phase(self.service.launch_stage(payload.session_id).await);
                     if announced != Some(phase) {
                         announced = Some(phase);
                         ctx.progress(phase).await;
+                    }
+                    if let Some((wait, launched)) = &wait
+                        && let Some(reason) = out_of_time(
+                            payload.session_id,
+                            epoch_now().saturating_sub(*launched),
+                            wait,
+                        )
+                    {
+                        return self
+                            .give_up(payload.session_id, &session.handle, reason)
+                            .await;
                     }
                 }
                 // Stopped, or a state a newer driver reports: either way the
@@ -150,11 +234,17 @@ impl TaskHandler for SessionReadyTask {
             }
 
             if started.elapsed() > ATTEMPT_DEADLINE {
-                return TaskOutcome::Retry(format!(
+                let reason = format!(
                     "session {} still starting after {} minutes",
                     payload.session_id,
                     ATTEMPT_DEADLINE.as_secs() / 60
-                ));
+                );
+                if attempts_spent(ctx.attempt, wait.is_some()) {
+                    return self
+                        .give_up(payload.session_id, &session.handle, reason)
+                        .await;
+                }
+                return TaskOutcome::Retry(reason);
             }
 
             tokio::select! {
@@ -168,12 +258,61 @@ impl TaskHandler for SessionReadyTask {
 
 #[cfg(test)]
 mod tests {
-    use super::{LaunchStage, starting_phase};
+    use std::time::Duration;
 
-    /// The portal words these five; renaming one silently drops its step.
+    use uuid::Uuid;
+
+    use super::{
+        ATTEMPT_DEADLINE, DEFAULT_MAX_ATTEMPTS, LONG_WAIT_ATTEMPTS, LaunchStage, StartWait,
+        attempts_spent, out_of_time, starting_phase,
+    };
+
+    /// A VM booting from a volume made from a 16 GiB image: 13 minutes.
+    fn vm_wait(minutes: u64) -> StartWait {
+        StartWait {
+            within: Duration::from_secs(minutes * 60),
+            why: "boot volume from a 16 GiB image".into(),
+        }
+    }
+
+    #[test]
+    fn a_session_with_a_longer_wait_fails_only_past_it() {
+        let id = Uuid::nil();
+        let wait = vm_wait(13);
+        assert_eq!(out_of_time(id, 12 * 60, &wait), None);
+        assert_eq!(out_of_time(id, 13 * 60, &wait), None);
+        let reason = out_of_time(id, 13 * 60 + 1, &wait).unwrap();
+        assert!(
+            reason.ends_with("did not start within 13 minutes (boot volume from a 16 GiB image)"),
+            "{reason}"
+        );
+        // The cap a VM may ask for (30 minutes) fits in the attempts.
+        let attempts = u64::try_from(LONG_WAIT_ATTEMPTS).unwrap();
+        assert!(attempts * ATTEMPT_DEADLINE.as_secs() > 30 * 60);
+        assert_eq!(out_of_time(id, 29 * 60, &vm_wait(30)), None);
+    }
+
+    #[test]
+    fn a_container_session_stops_where_it_always_did() {
+        // No wait of its own: the queue's default number of attempts.
+        assert!(!attempts_spent(DEFAULT_MAX_ATTEMPTS - 1, false));
+        assert!(attempts_spent(DEFAULT_MAX_ATTEMPTS, false));
+        // A longer wait keeps retrying; its own deadline ends it.
+        assert!(!attempts_spent(DEFAULT_MAX_ATTEMPTS, true));
+        assert!(!attempts_spent(LONG_WAIT_ATTEMPTS - 1, true));
+        // ...up to its last attempt, which fails here (and ends the launch)
+        // instead of being dropped by the queue.
+        assert!(attempts_spent(LONG_WAIT_ATTEMPTS, true));
+    }
+
+    /// The portal words these six; renaming one silently drops its step.
     #[test]
     fn the_phase_is_the_drivers_stage_or_plain_starting() {
         assert_eq!(starting_phase(Some(LaunchStage::Booting)), "booting");
+        assert_eq!(
+            starting_phase(Some(LaunchStage::CreatingDisk)),
+            "creating_disk"
+        );
         assert_eq!(starting_phase(None), "starting");
         assert_eq!(starting_phase(Some(LaunchStage::Scheduling)), "scheduling");
         assert_eq!(

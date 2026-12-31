@@ -41,8 +41,11 @@ fn key_of(byte: u8) -> String {
 /// A store on a database of this test's own, plus the DSN so a second store
 /// can be attached to the SAME database under a different key.
 async fn setup_with_key(key_byte: u8) -> (PgValueStore, String) {
-    let dsn = crate::test_pg::fresh_database("credstore_pg").await;
-    let store = attach(&dsn, key_byte, true).await;
+    let dsn = crate::test_pg::migrated_database("credstore_pg", |dsn| async move {
+        attach(&dsn, key_byte, true).await;
+    })
+    .await;
+    let store = attach(&dsn, key_byte, false).await;
     (store, dsn)
 }
 

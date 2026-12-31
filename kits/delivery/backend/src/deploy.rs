@@ -31,6 +31,7 @@ use super::database;
 use super::model::{ChartRef, DatabaseMode, DeployImage, DeploymentAction};
 use super::preflight;
 use crate::cluster_driver::ClusterAccess;
+use crate::service::protection_service::{CrashOf, logs_masked};
 use studio_kit_ports::registry::{RegistryAccess, same_registry};
 use studio_kit_ports::tasks::{TaskContext, TaskHandler, TaskOutcome};
 
@@ -731,9 +732,14 @@ impl DeployTask {
             payload.release, payload.namespace
         ))
         .await;
+        let crash_of = CrashOf {
+            organization: payload.organization_id,
+            project: payload.project_id,
+            deployment: payload.deployment_id,
+        };
         let stuck = tokio::select! {
             out = helm(&scratch, helm_args(payload, &prepared), &ctx.cancel) => Ok(out),
-            why = watch_start(client.clone(), &payload.namespace) => Err(why),
+            why = watch_start(client.clone(), &payload.namespace, &self.hub, &ctx.security, &crash_of) => Err(why),
         };
         let out = match stuck {
             Ok(Ok(out)) => out,
@@ -1524,7 +1530,16 @@ const WATCH_EVERY: Duration = Duration::from_secs(10);
 
 /// Look at the namespace's pods while helm waits, and answer why once a
 /// container cannot start (see [`preflight::StartWatch`]); never otherwise.
-async fn watch_start(client: kube::Client, namespace: &str) -> String {
+/// What a crashing container said is quoted as the project's logs are shown
+/// (masked under build protection, as `of`'s project with `hub` as `ctx`
+/// reads, and the masking noted in its organization's audit).
+async fn watch_start(
+    client: kube::Client,
+    namespace: &str,
+    hub: &Arc<ClientHub>,
+    ctx: &toolkit_security::SecurityContext,
+    of: &CrashOf,
+) -> String {
     let pods: kube::Api<Pod> = kube::Api::namespaced(client, namespace);
     let mut watch = preflight::StartWatch::default();
     loop {
@@ -1550,7 +1565,7 @@ async fn watch_start(client: kube::Client, namespace: &str) -> String {
                 };
                 if let Ok(Ok(text)) =
                     tokio::time::timeout(Duration::from_secs(10), pods.logs(&w.pod, &params)).await
-                    && let Some(last) = last_words(&text)
+                    && let Some(last) = last_words(&logs_masked(hub, ctx, of, &text).await)
                 {
                     said.push(format!("{} stopped: {last}", w.container));
                 }

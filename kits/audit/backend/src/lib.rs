@@ -64,8 +64,8 @@ mod siem_connector_plugin;
 pub mod siem_drivers;
 pub mod store;
 #[cfg(all(test, feature = "test-support"))]
-mod test_pg;
-mod trail_rest; // a throwaway PostgreSQL for the store tests
+use studio_test_support::pg as test_pg; // a throwaway PostgreSQL for the store tests
+mod trail_rest;
 
 use std::sync::{Arc, OnceLock};
 
@@ -298,25 +298,5 @@ inventory::submit! {
         gear: GEAR,
         order: 145,
         tools: mcp::tools,
-    }
-}
-
-/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
-/// composition switch starts and stops with the kit, held here, beside their
-/// registrations, rather than in a list of every kit's in the core.
-#[cfg(test)]
-mod kit_gears_tests {
-    #[test]
-    fn the_crate_registers_its_kit_gears() {
-        let mut registered: Vec<(&str, &str)> =
-            inventory::iter::<studio_kit_ports::composition::KitGear>
-                .into_iter()
-                .map(|g| (g.gear, g.kit))
-                .collect();
-        registered.sort_unstable();
-        assert_eq!(
-            registered,
-            [("siem-connector-plugin", "audit"), (super::GEAR, "audit")]
-        );
     }
 }

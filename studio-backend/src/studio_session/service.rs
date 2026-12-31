@@ -1092,21 +1092,25 @@ impl SessionService {
     }
 
     /// What the session must be told of the code it opens that only a kit
-    /// knows, for the repository its workspace root names: the vendor's
-    /// import revision, which the Glasshouse answers filter reads (#1320), as
-    /// the kit that knows answers it ([`super::sdk::SessionCodeOrigin`]).
-    /// Nothing when no kit answers.
+    /// knows, for every repository it opens (the workspace root's and each
+    /// git source's, #1333): the vendor's import revisions, which the
+    /// Glasshouse answers filter reads (#1320), as the kit that knows answers
+    /// it ([`super::sdk::SessionCodeOrigin`]). Nothing when no kit answers or
+    /// the session opens no repository.
     async fn code_origin_env(
         &self,
         ctx: &SecurityContext,
         workspace_id: Uuid,
-        repository_url: &str,
+        repository_urls: &[String],
     ) -> Vec<String> {
+        if repository_urls.is_empty() {
+            return Vec::new();
+        }
         let Some(hub) = self.hub.read().await.clone() else {
             return Vec::new();
         };
         match hub.get::<dyn super::sdk::SessionCodeOrigin>() {
-            Ok(origin) => origin.origin_env(ctx, workspace_id, repository_url).await,
+            Ok(origin) => origin.origin_env(ctx, workspace_id, repository_urls).await,
             Err(_) => Vec::new(),
         }
     }
@@ -1754,9 +1758,6 @@ impl SessionService {
             if let Some(t) = &root.token {
                 env.push(format!("STUDIO_ROOT_TOKEN={t}"));
             }
-            if let Some(url) = root.url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
-                env.extend(self.code_origin_env(ctx, workspace_id, url).await);
-            }
         }
         // Git sources for the entrypoint to clone (JSON; tokens included —
         // env-only, never persisted in the registry or the toml).
@@ -1780,6 +1781,26 @@ impl SessionService {
                 serde_json::Value::Array(git_sources)
             ));
         }
+        // The repositories the session opens, as configured (before any URL
+        // rewrite), so the kit that copied a vendor's code into one of them
+        // can name its import revisions (#1320, #1333).
+        let repository_urls: Vec<String> = root_repo
+            .iter()
+            .filter_map(|root| root.url.as_deref())
+            .chain(
+                repos
+                    .iter()
+                    .filter(|r| r.kind == RepoKind::Git)
+                    .filter_map(|r| r.url.as_deref()),
+            )
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(str::to_owned)
+            .collect();
+        env.extend(
+            self.code_origin_env(ctx, workspace_id, &repository_urls)
+                .await,
+        );
 
         // Per launch, and on the runtime so every replica and every listing agree.
         let launch_id = Uuid::new_v4();
@@ -2316,6 +2337,18 @@ impl SessionService {
         self.driver.launch_stage(&handle).await
     }
 
+    /// How long a starting session may take where its runtime says it needs
+    /// longer than the readiness run's default, with when it was launched
+    /// (seconds since the epoch); `None` keeps the default.
+    pub async fn start_wait(&self, id: Uuid) -> Option<(super::driver::StartWait, u64)> {
+        let (handle, created) = {
+            let sessions = self.snapshot().await;
+            let session = sessions.get(&id)?;
+            (session.handle.clone(), session.created_at_epoch_secs)
+        };
+        Some((self.driver.start_wait(&handle).await?, created))
+    }
+
     /// Proxy lookup by session id ALONE. The browser opens the IDE in an
     /// iframe and cannot carry the caller's platform token, so the tenant
     /// check the REST API does is impossible here — the per-session gate token
@@ -2419,6 +2452,33 @@ impl SessionService {
         };
         if !session.is_for(ctx) || !self.may_reach(ctx, session.workspace_id).await {
             return Ok(false); // not yours == not there, as in `get`
+        }
+        self.driver.destroy(&session.handle).await?;
+        self.give_back(&session).await;
+        self.cache_forget(id).await;
+        Ok(true)
+    }
+
+    /// End a launch its readiness run gave up on (`session.await_ready`): the
+    /// runtime is destroyed while the session is still the launch the run
+    /// watched (`handle`) and still not answering.
+    ///
+    /// Without this nothing ended it. The reaper stops a session past its
+    /// maximum age (hours) or one a browser left, and a launch that never came
+    /// up has had no browser to leave — so a VM that missed its wait kept its
+    /// server and its boot volume until somebody launched again. The driver's
+    /// `destroy` is what `stop` uses: on OpenStack the boot volume goes with
+    /// the server and the workspace volume stays, so the work survives.
+    ///
+    /// A different handle is a newer launch of the same session id, and a
+    /// running one came up after all: neither is touched. Answers whether a
+    /// runtime was destroyed.
+    pub async fn abandon_launch(&self, id: Uuid, handle: &str) -> anyhow::Result<bool> {
+        let Some(session) = self.snapshot().await.remove(&id) else {
+            return Ok(false);
+        };
+        if session.handle != handle || session.state == SessionState::Running {
+            return Ok(false);
         }
         self.driver.destroy(&session.handle).await?;
         self.give_back(&session).await;
@@ -3302,6 +3362,56 @@ mod tests {
         assert_eq!(left[0].workspace_id, kept);
         // Nothing of it is left to end a second time.
         assert_eq!(service.end_all_of(gone).await.unwrap(), 0);
+    }
+
+    /// A launch the readiness run gave up on is ended, not left holding its
+    /// runtime (a VM's server and boot volume) until somebody launches again;
+    /// a newer launch of the same session and one that came up stay.
+    #[tokio::test]
+    async fn a_launch_the_readiness_run_gave_up_on_is_ended() {
+        let (starting, up) = (Uuid::from_u128(0xE1), Uuid::from_u128(0xE2));
+        let runtime = FakeRuntime::with(vec![
+            running_session(starting, 41000),
+            running_session(up, 41001),
+        ]);
+        let service = service(runtime.clone()).await;
+        let (starting_id, up_id) = (super::session_id_for(starting), super::session_id_for(up));
+
+        // One came up after all: the run's verdict came too late to stop it.
+        assert_eq!(
+            service.probe(up_id).await.unwrap().state,
+            SessionState::Running
+        );
+        assert!(
+            !service
+                .abandon_launch(up_id, &format!("pod-{up}"))
+                .await
+                .unwrap()
+        );
+
+        // The other is still starting.
+        *runtime.reachable.lock().unwrap() = false;
+        assert_eq!(
+            service.probe(starting_id).await.unwrap().state,
+            SessionState::Starting
+        );
+        // A newer launch of it answers to another handle: not the one the run
+        // watched, so it stays.
+        assert!(
+            !service
+                .abandon_launch(starting_id, "pod-older")
+                .await
+                .unwrap()
+        );
+        assert_eq!(runtime.listed.lock().unwrap().len(), 2);
+
+        // The launch the run watched: its runtime is destroyed, the session gone.
+        let handle = format!("pod-{starting}");
+        assert!(service.abandon_launch(starting_id, &handle).await.unwrap());
+        let left = runtime.listed.lock().unwrap().clone();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].workspace_id, up);
+        assert!(service.probe(starting_id).await.is_none());
     }
 
     /// THE REGRESSION THIS GUARD EXISTS FOR: two people, one project.

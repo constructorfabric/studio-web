@@ -1,5 +1,6 @@
 /**
- * Admin › Integrations and Organization › Connections — the prototype's
+ * Organization settings › Connections, and platform administration's
+ * Connections (the platform root's, shared with every organization) — the prototype's
  * `ConnectorsView` (`App.tsx` at 00828880) with the organization as its tenant,
  * which is how the prototype rendered both. What the organization connects to
  * and shares with its projects: the connections as a table with their health
@@ -23,6 +24,7 @@ import { KitContentSlot, responseStatus, useOrganization, type OrganizationRef }
 import { AdminApiService } from '../../../api/AdminApiService';
 import type { ConnectorProvider, StoredConnection } from '../../../api/types';
 import { personalConnections, personalProviders, sharedConnections } from '../../../model/connections';
+import { PLATFORM_ROOT_TENANT_ID } from '../../../model/members';
 import { ErrorLine, Header, errText, useAdmin } from '../common';
 import { AddConnection } from './AddConnection';
 import { ConnectionTable } from './ConnectionTable';
@@ -46,10 +48,30 @@ export function IntegrationsSection() {
 }
 
 /**
+ * Platform administration › Connections: the platform root's own, which every
+ * organization reads with its ancestors. Only a platform administrator reaches
+ * the root (the gears' tenant clamp), so no organization is in scope here.
+ */
+export function PlatformIntegrationsSection() {
+  const { t } = useAdmin();
+  const root = useMemo(() => ({ id: PLATFORM_ROOT_TENANT_ID, name: t('int_platform_name') }), [t]);
+  return <Integrations org={root} platform />;
+}
+
+/**
  * One organization's connections: the shared ones (Admin › Integrations), or with
  * `personal` the caller's own there (Profile), which are added only as the caller's.
  */
-export function Integrations({ org, personal = false }: { org: OrganizationRef; personal?: boolean }) {
+export function Integrations({
+  org,
+  personal = false,
+  platform = false,
+}: {
+  org: OrganizationRef;
+  personal?: boolean;
+  /** The platform root's connections (platform administration), not an organization's. */
+  platform?: boolean;
+}) {
   const { t } = useAdmin();
   const api = apiRegistry.getService(AdminApiService);
   const [providers, setProviders] = useState<ConnectorProvider[] | null>(null);
@@ -116,10 +138,10 @@ export function Integrations({ org, personal = false }: { org: OrganizationRef; 
         </h3>
       ) : (
         <Header
-          title={personal ? t('int_personal_title') : t('int_organization_title')}
+          title={platform ? t('int_platform_title') : t('int_organization_title')}
           info={
             <>
-              <p>{t('int_about', { name: org.name })}</p>
+              <p>{platform ? t('int_platform_about') : t('int_about', { name: org.name })}</p>
               <p>{t('int_about_tokens')}</p>
             </>
           }
@@ -164,6 +186,7 @@ export function Integrations({ org, personal = false }: { org: OrganizationRef; 
         <ConnectionTable
           org={org}
           personal={personal}
+          platform={platform}
           providers={offered}
           connections={listed ?? NONE}
           // A failed read stays "reading" under its error, never "nothing connected".
@@ -177,7 +200,7 @@ export function Integrations({ org, personal = false }: { org: OrganizationRef; 
         />
       )}
       {/* What a kit says of the organization's connections (`admin.connections.content`); never on the profile. */}
-      {!disabled && !personal && (
+      {!disabled && !personal && !platform && (
         <div data-connections-content>
           <KitContentSlot name="admin.connections.content" revision={changes} />
         </div>

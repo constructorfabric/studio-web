@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { PageCursors, domainObjectsKey, domainTypesPath, invalidateDomainObjects, invalidateDomainTypes } from './domain';
 import { gatewayKey, withQuery } from './gateway';

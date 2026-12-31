@@ -533,6 +533,34 @@ backend:
   # DEPRECATED: `tokenFactory: {baseUrl, model, stagingTls}` is still
   # rendered (STUDIO_TOKEN_FACTORY_*), and read as one llmGateways entry of
   # id token-factory. Use llmGateways.
+  # VM sessions (the vm-sessions kit, docs/design/vm-sessions.md §9.3). The
+  # backend publishes the guest image of its own release into the cloud's
+  # Glance. Which containerDisk, first match wins:
+  #   guestImage            the reference, whole
+  #                         (`<registry>/<path>/cf-studio-session-vm[-<edition>]:<tag>`
+  #                         or `…@sha256:<digest>`): pinned, it does not move
+  #                         with an upgrade;
+  #   guestImageRepository  RECOMMENDED. A repository, `<registry>/<path>`:
+  #                         the backend adds `/cf-studio-session-vm[-<edition>]`
+  #                         and its own release tag (`sha-<commit>` of the
+  #                         commit it was built from, else backend.image.tag),
+  #                         so each promotion moves the guest image with it.
+  #                         `ghcr.io/constructorfabric/studio-web` (public,
+  #                         anonymous pulls), or a pull-through proxy of it;
+  #   (both empty)          the session image's registry, path and tag with
+  #                         the edition's name: right only where the session
+  #                         image's registry also holds the guest images.
+  # guestImageRepository stays empty by default so an installation keeps the
+  # reference it has today (an air-gapped one may hold the guest images
+  # beside its session image). A registry that refuses anonymous pulls takes
+  # `<user>:<token>` in the appSecrets key vm_guest_registry_auth [optional].
+  # guestImageImport: how the image gets into Glance: auto (default; tests an
+  # upload and, where Glance refuses uploads, goes through a Cinder volume
+  # and a one-shot helper VM), direct, or volume [optional].
+  vmSessions:
+    guestImage: ""
+    guestImageRepository: ""
+    guestImageImport: ""
   sessions:
     enabled: false
     # Open an IDE only from Construct Browser, which adds `Construct/<version>`
@@ -694,6 +722,10 @@ backend:
     #   protectedPaths  workspace files the agent cannot change, `*` globs
     #   textFiles       extensions "text files only" shows, e.g. [md, txt]
     #   terminal        the terminal stays while it is on (default false)
+    #   commandMode     what guards protectedPaths around an allowed command:
+    #                   restore (put back what it changed; default), lock
+    #                   (read-only while it runs; Landlock, Linux 6.2+; also
+    #                   stops builds adding files beside a protected one), off
     #   tools           the agent's tools it may call, `*` globs, and
     #                   Studio's MCP tools as `mcp:<glob>` or `mcp:@read`
     #                   (left out: no list limits them; #1303)
@@ -711,6 +743,32 @@ backend:
       dailyBytes: 52428800       # bytes one person may ask for in 24 hours
       approvalHours: 24          # how long an approval may be fetched
       keepDays: 30               # how long a request is kept
+
+  # The session API for VM sessions (vm-sessions kit, #1341): a second Service
+  # of type LoadBalancer exposing the session API listener's port alone
+  # (backend.sessions.apiPort, 8091) to the network the VMs run on. A VM on an
+  # OpenStack network cannot resolve the in-cluster Service name; this gives
+  # it a stable address, and the backend takes that address as the default
+  # of the kit's gateway_url (http://<address>:8091/cf) when the Virtual
+  # machines settings leave it unset. Turning it on also starts the listener
+  # where the session NetworkPolicy is open; Pod sessions keep their gateway.
+  # Only the session API port, never the API port: the listener lets a call on
+  # only on the session allow-list (docs/glasshouse/session-egress.md).
+  sessionApi:
+    vmService:
+      enabled: false
+      # The cloud's internal load balancer annotations, so the address stays
+      # on the private network. OpenStack (cloud-provider-openstack):
+      #   service.beta.kubernetes.io/openstack-internal-load-balancer: "true"
+      annotations: {}
+      # A reserved address for the load balancer, where the cloud takes one.
+      loadBalancerIP: ""
+      # Who may connect: the VM network's CIDR (e.g. 192.0.2.0/24). Empty
+      # leaves it to the cloud's default and the session security group.
+      loadBalancerSourceRanges: []
+      # The gateway URL the backend offers, fixed (http://192.0.2.10:8091/cf).
+      # Empty: the backend reads the Service's load balancer address.
+      gatewayUrl: ""
 
 # The one frontend (studio-frontend/: the FrontX shell and its kits, ADR-0069),
 # served at the root of `global.hostname` and of every `global.customDomains`

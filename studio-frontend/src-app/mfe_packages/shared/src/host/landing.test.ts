@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { AvailableScreens, ShellTab } from './screens';
 import { landingRoute } from './landing';

@@ -105,7 +105,7 @@ graph = [
 # snapshots of what the binary declares), which the core's own tests, linking
 # no kit, cannot see. Tests only: the assembly's dev-dependencies turn it on,
 # never a build of the binary.
-assembly-tests = ["dep:testcontainers", "dep:testcontainers-modules", "dep:libc", "toolkit-db/test-support"]
+assembly-tests = ["dep:studio-test-support", "toolkit-db/test-support"]
 
 [dependencies]
 # gears-rust crates come from crates.io at the versions release-plz published
@@ -258,11 +258,10 @@ postgres_usage_collector_plugin = { package = "studio-postgres-usage-collector-p
 # themselves are the assembly's dependencies (assembly/Cargo.toml), never the
 # core's.
 studio-kit-ports = { path = "crates/studio-kit-ports" }
-# `assembly-tests` only: the throwaway PostgreSQL of `src/test_pg.rs`, which
-# the core's own tests take as dev-dependencies (below).
-testcontainers = { version = "0.23", optional = true }
-testcontainers-modules = { version = "0.11", features = ["postgres"], optional = true }
-libc = { version = "0.2", optional = true }
+# `assembly-tests` only: the throwaway PostgreSQL (`crate::test_pg`, the
+# workspace's test harness), which the core's own tests take as a
+# dev-dependency (below).
+studio-test-support = { path = "crates/studio-test-support", optional = true }
 rust_decimal = "1.39"
 # Dates in connector payloads and the domain model's queries; the domain
 # model's decimal sums.
@@ -333,13 +332,12 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 # itself in the workspace, and a test of the core over the kits the binary
 # links is the assembly's (assembly/src/core_over_kits/, assembly/tests/).
 studio-kit-ports = { path = "crates/studio-kit-ports", features = ["test-support", "remote"] }
-testcontainers = "0.23"
-testcontainers-modules = { version = "0.11", features = ["postgres"] }
-# For `atexit`, and for nothing else. The test PostgreSQL lives in a `static`,
-# which Rust never drops, so testcontainers' own removal-on-drop never runs --
-# see `src/test_pg.rs`. An exit hook is the one place left to stop it, and the
-# C runtime's is the only exit hook there is.
-libc = "0.2"
+# The throwaway PostgreSQL (`crate::test_pg`): one server per test process,
+# or STUDIO_TEST_PG_DSN's, and migrated template databases on it.
+studio-test-support = { path = "crates/studio-test-support" }
+# `test-util`: tests that wait on a timer run on tokio's paused clock
+# (`#[tokio::test(start_paused = true)]`) instead of sleeping in real time.
+tokio = { version = "1", features = ["full", "test-util"] }
 # The gear's in-memory store (`infra::fake_store`, behind `test-support`), so a
 # test can drive the real graph-storage service in process: type updates, the
 # `index` trait and the projection's payload `$filter` are the gear's rules,

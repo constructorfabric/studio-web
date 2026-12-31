@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/priority-store.test.ts at 00828880); only the import paths changed.
 // The Priorities working set and its confirmed orders kept with the project:
 // these pin how they are written as review records and read back, that a long

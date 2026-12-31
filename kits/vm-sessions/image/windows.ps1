@@ -3,7 +3,12 @@
 $ErrorActionPreference = 'Stop'
 $config = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__CONFIG__')) | ConvertFrom-Json
 $port = [uint16]$config.port
-$source = [ipaddress]$config.backend
+$source = [string][ipaddress]$config.backend
+if ($config.backend_source) {
+    # backend_cidr where the backend's address moves: a private IPv4 network.
+    if ($config.backend_source -notmatch '^\d{1,3}(\.\d{1,3}){3}/(1[6-9]|2\d|3[0-2])$') { throw 'Invalid backend network' }
+    $source = [string]$config.backend_source
+}
 Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True -DefaultInboundAction Block
 New-NetFirewallRule -DisplayName 'Studio metadata isolation' -Direction Outbound -Action Block -RemoteAddress 169.254.169.254 | Out-Null
 New-NetFirewallRule -DisplayName 'Studio session gate' -Direction Inbound -Protocol TCP -LocalPort $port -RemoteAddress $source -Action Allow | Out-Null

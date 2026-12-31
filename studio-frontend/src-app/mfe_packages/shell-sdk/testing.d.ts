@@ -54,3 +54,53 @@ export type StubFrame = {
  * `answersInit` makes the IDE inside reply to `studio.init`, as the real one does.
  */
 export declare function stubFrame(src: string, answersInit?: () => boolean): StubFrame;
+
+type PluginFactory = Mock<() => string>;
+
+/** `@gears-frontx/react` as an MFE's `init.ts` sees it in its test; see `frontxInitDouble`. */
+export type FrontXInitDouble = {
+  app: { id: string };
+  build: Mock<() => { id: string }>;
+  use: Mock<(plugin: unknown) => unknown>;
+  createFrontX: Mock<() => unknown>;
+  register: Mock<(service: unknown) => void>;
+  initialize: Mock<() => void>;
+  registerSlice: Mock<(slice: unknown, effects?: (dispatch: unknown) => void) => void>;
+  /** Stands in for `@constructor-studio/mfe-shared`'s `authShared`. */
+  authShared: PluginFactory;
+  /** The mocked module: return it from `vi.mock('@gears-frontx/react', …)`. */
+  module: {
+    createFrontX: Mock<() => unknown>;
+    apiRegistry: { register: Mock<(service: unknown) => void>; initialize: Mock<() => void> };
+    registerSlice: Mock<(slice: unknown, effects?: (dispatch: unknown) => void) => void>;
+    effects: PluginFactory;
+    i18n: PluginFactory;
+    queryCacheShared: PluginFactory;
+  };
+};
+
+/** A `@gears-frontx/react` double whose `build()` answers `{ id: appId }`. */
+export declare function frontxInitDouble(appId: string): FrontXInitDouble;
+
+/**
+ * Imports `init.ts` and checks the contract every MFE's init keeps: exactly
+ * `services` registered and the registry initialized once, before `build()`;
+ * exactly `plugins` used, `auth-shared` last; the built app exported as `mfeApp`.
+ */
+export declare function expectMfeInit<T extends { mfeApp: unknown }>(
+  double: FrontXInitDouble,
+  importInit: () => Promise<T>,
+  expected: { services: readonly unknown[]; plugins: readonly string[] }
+): Promise<T>;
+
+/** `@constructor-studio/mfe-shared` with a `StudioMfeLifecycle` that only keeps its `app` and `theme`. */
+export declare function withFakeStudioMfeLifecycle<T extends object>(actual: T): T;
+
+/** Each lifecycle is bound to `{ id: appId }`, and each is its own instance. */
+export declare function expectLifecycleApp(lifecycles: unknown, appId: string): void;
+
+/** The element types a lifecycle draws, outermost first, and the innermost's props. */
+export declare function lifecycleContent(
+  lifecycle: unknown,
+  ...args: unknown[]
+): { types: unknown[]; props: Record<string, unknown> };

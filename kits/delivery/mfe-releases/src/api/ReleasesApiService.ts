@@ -46,7 +46,9 @@ import type {
   ProjectPath,
   ResearchBuildImage,
   ResearchHardware,
+  StudioBuildRequest,
   StudioBuildStarted,
+  BuildPlanView,
 } from './types';
 
 const ENV = '/studio-environments/v1';
@@ -133,10 +135,12 @@ export class ReleasesApiService extends BaseApiService {
 
   /** Build the product in an environment: its cluster, or Constructor Research; `ref` a branch, tag or commit. */
   startBuild(projectId: string) {
-    return this.rest.mutation<StudioBuildStarted, { environment_id: string; then_deploy?: boolean; ref?: string; refs?: Record<string, string> }>(
-      'POST',
-      `${ENV}/builds?${project(projectId)}`
-    );
+    return this.rest.mutation<StudioBuildStarted, StudioBuildRequest>('POST', `${ENV}/builds?${project(projectId)}`);
+  }
+
+  /** What the same build would do, without starting it: images, build secrets set or not (never their values), inputs, refusal. */
+  buildPlan(projectId: string) {
+    return this.rest.mutation<BuildPlanView, StudioBuildRequest>('POST', `${ENV}/builds/plan?${project(projectId)}`);
   }
 
   /** The caller's own Research projects (#1053); refused without the kit or a sign-in. */

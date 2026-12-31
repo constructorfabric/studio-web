@@ -339,6 +339,7 @@ const ConnectionsEmpty: React.FC = () => {
 export function ConnectionTable({
   org,
   personal = false,
+  platform = false,
   providers,
   connections,
   loading,
@@ -351,6 +352,8 @@ export function ConnectionTable({
 }: {
   org: OrganizationRef;
   personal?: boolean;
+  /** The platform root's connections: no organization's sources to attach a repository to. */
+  platform?: boolean;
   providers: ConnectorProvider[];
   connections: StoredConnection[];
   loading: boolean;
@@ -387,7 +390,10 @@ export function ConnectionTable({
   // A row stored on an ancestor is shared with sibling tenants: removing it affects them too.
   // The gear says so on the list read with ancestors (#1043); else the holder tells.
   const inheritedOf = useCallback((c: StoredConnection) => c.inherited ?? c.owner_tenant_id !== org.id, [org.id]);
-  const browsable = useCallback((c: StoredConnection) => categoryOf(c.provider) === 'source_code', [categoryOf]);
+  const browsable = useCallback(
+    (c: StoredConnection) => !platform && categoryOf(c.provider) === 'source_code',
+    [categoryOf, platform]
+  );
 
   const probe = useCallback(
     (c: StoredConnection) =>

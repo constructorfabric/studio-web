@@ -1,0 +1,33 @@
+# What the workspace's tests share, and nothing a build of Studio needs.
+#
+# The core and the kits each kept a copy of the same test harness: the
+# throwaway PostgreSQL (`pg`, once `src/test_pg.rs` in the core and in five
+# kits), and the checks of the small helpers a kit copies from the core
+# (`plural`, `Idempotency-Key`). One crate holds them now, and every crate
+# takes it as a dev-dependency only -- the core also behind its tests-only
+# `assembly-tests` feature, which the assembly's dev-dependencies turn on.
+# No production build links it.
+[package]
+name = "studio-test-support"
+description = "Test harness shared by Constructor Studio's backend crates: a throwaway PostgreSQL with migrated template databases"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "studio_test_support"
+doctest = false
+
+[dependencies]
+# The `Idempotency-Key` rule's checks take the header map a kit reads.
+http = "1"
+# For `atexit`, and for nothing else: the server lives in a `static`, which
+# Rust never drops, so testcontainers' own removal-on-drop never runs (`pg`).
+libc = "0.2"
+testcontainers = "0.23"
+testcontainers-modules = { version = "0.11", features = ["postgres"] }
+tokio = { version = "1", features = ["sync", "rt"] }
+tokio-postgres = "0.7"
+uuid = { version = "1", features = ["v4"] }

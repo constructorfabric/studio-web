@@ -28,7 +28,11 @@ export interface BoundaryPolicy {
     enabled: boolean;
     /** The member cannot turn it off: the switch in Settings has no effect. */
     locked: boolean;
-    /** Shell commands the agent keeps, as `*` globs over the whole command line. Everything else is refused. */
+    /**
+     * Shell commands the agent keeps, as `*` globs over the whole command line. Everything else is refused. The
+     * guard also reads `{arg}` (one word, not an option or an npm/pnpm subcommand), `{word}` (more of that word)
+     * and `{args}` (further words, none a subcommand); OpenCode's own rules get them as `*` ({@link shellGlob}).
+     */
     shellAllow: string[];
     /** Workspace paths the agent cannot change (`*` globs): the files that decide what the allowed commands run. */
     protectedPaths: string[];
@@ -36,6 +40,13 @@ export interface BoundaryPolicy {
     textFiles: string[];
     /** Whether the terminal stays available while the boundary is on. */
     terminal: boolean;
+    /**
+     * What guards the protected paths around an allowed command, which runs code the guard does not see:
+     * `restore` puts back what the command changed (the default); `lock` makes them read-only while it runs
+     * (Landlock, Linux 6.2+), which also stops builds adding files beside a
+     * protected one; `off` does neither. Without Landlock, no agent command runs unless it is `off`.
+     */
+    commandMode: BoundaryCommandMode;
     /**
      * The agent's tools it may call, as `*` globs over the tool's name (OpenCode's `read`, `edit`, `shell`),
      * and Studio's own MCP tools as `mcp:<glob>`, `mcp:@read` (every tool that only reads) or
@@ -49,6 +60,10 @@ export interface BoundaryPolicy {
      */
     deployTargets?: string[];
 }
+
+/** See {@link BoundaryPolicy.commandMode}. */
+export type BoundaryCommandMode = 'lock' | 'restore' | 'off';
+const COMMAND_MODES: readonly BoundaryCommandMode[] = ['lock', 'restore', 'off'];
 
 /** What {@link BOUNDARY_POLICY_ENV} said. */
 export type BoundaryPolicyReading =
@@ -75,7 +90,11 @@ export type BoundaryPolicyReading =
 export const BOUNDARY_SHELL_ALLOWLIST = [
     'git status*', 'git diff*', 'git log*', 'git blame*', 'git show*',
     // Scripts the project defines. The agent cannot change the `scripts` section, so these stay the developer's.
-    'cd *', 'npm test*', 'npm run *', 'npm --prefix * run *', 'pnpm run *', 'pnpm test*', 'yarn run *', 'yarn test*',
+    'cd *', 'npm test*', 'npm run *', 'npm --prefix {arg} run {arg}{args}', 'pnpm run *', 'pnpm test*',
+    // A workspace package's tests.
+    'pnpm --filter {arg} test{word}{args}', 'pnpm --filter {arg} run test{word}{args}', 'yarn run *', 'yarn test*',
+    // Installs from the lockfile or the store only: no `pnpm add`, `dlx`, `exec` or bare `pnpm install`.
+    'pnpm install --frozen-lockfile*', 'pnpm install --offline*',
     'npx tsc*', 'npx jest*', 'npx eslint*', 'npx prettier*',
     'cargo check*', 'cargo test*', 'cargo fmt*', 'cargo clippy*',
     'make test*', 'make lint*', 'make fmt*',
@@ -89,6 +108,8 @@ export const BOUNDARY_PROTECTED_PATHS = [
     'Makefile', '*/Makefile', 'build.rs', '*/build.rs',
     'jest.config.*', '*/jest.config.*', 'vitest.config.*', '*/vitest.config.*',
     'eslint.config.*', '*/eslint.config.*', '.eslintrc*', '*/.eslintrc*', '.prettierrc*', '*/.prettierrc*',
+    // What npm, pnpm and yarn read before they run a script: a shell or node options to use, a hook file, a yarn to run.
+    '.npmrc', '*/.npmrc', '.yarnrc*', '*/.yarnrc*', '.pnpmfile.*', '*/.pnpmfile.*',
     '.theia/*', '*/.theia/*', '.vscode/*', '*/.vscode/*',
     'AGENTS.md', '*/AGENTS.md', 'CLAUDE.md', '*/CLAUDE.md', '.cf-studio/*', '*/.cf-studio/*',
     'AGENTS.override.md', '*/AGENTS.override.md', 'CLAUDE.local.md', '*/CLAUDE.local.md', '.prompts/*', '*/.prompts/*',
@@ -103,6 +124,7 @@ export const GLASSHOUSE_FALLBACK_POLICY: BoundaryPolicy = Object.freeze({
     protectedPaths: BOUNDARY_PROTECTED_PATHS,
     textFiles: ['txt', 'md', 'csv'],
     terminal: false,
+    commandMode: 'restore',
 });
 
 // ── end of the fallback ─────────────────────────────────────────────────────
@@ -113,7 +135,8 @@ const strings = (value: unknown): string[] =>
 /**
  * Reads {@link BOUNDARY_POLICY_ENV}. A field the policy leaves out is the
  * strict choice: no commands, no protected paths beyond the guard's own, no
- * visible file kinds, no terminal; `enabled` defaults to on.
+ * visible file kinds, no terminal; `enabled` defaults to on, and `commandMode`
+ * (also when it names no mode) to `restore`.
  */
 export function parseBoundaryPolicy(raw: string | undefined): BoundaryPolicyReading {
     const text = raw?.trim();
@@ -142,6 +165,7 @@ export function parseBoundaryPolicy(raw: string | undefined): BoundaryPolicyRead
             protectedPaths: strings(given.protectedPaths),
             textFiles: strings(given.textFiles).map(kind => kind.replace(/^\./, '')).filter(kind => /^[A-Za-z0-9_+-]+$/.test(kind)),
             terminal: given.terminal === true,
+            commandMode: COMMAND_MODES.find(mode => mode === given.commandMode) ?? 'restore',
             ...(Array.isArray(given.tools) ? { tools: strings(given.tools) } : {}),
             ...(Array.isArray(given.deployTargets) ? { deployTargets: strings(given.deployTargets) } : {}),
         },
@@ -206,6 +230,12 @@ export interface BoundaryAgentOptions {
  * backend also sets OPENCODE_DISABLE_PROJECT_CONFIG, without which a
  * repository's own file can lift an inline policy or switch the plugin off.
  */
+/**
+ * A shellAllow entry as OpenCode's own `*` glob, which knows no `{arg}`, `{word}` or `{args}`: never narrower than
+ * the guard's check (glasshouse-guard/lists.js `shellPattern`), which is the one that refuses.
+ */
+export const shellGlob = (pattern: string): string => pattern.replace(/\{(?:arg|word|args)\}/g, '*');
+
 export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: BoundaryAgentOptions): Record<string, unknown> {
     const deny = (action: string, resource = '*'): Rule => ({ action, resource, effect: 'deny' });
     const rule = (action: string, resource: string, effect: 'allow' | 'deny' = 'deny'): Rule => ({ action, resource, effect });
@@ -235,6 +265,7 @@ export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: Boundar
                     ...(options.relay ? { relay: options.relay } : {}),
                     shellAllow: policy.shellAllow,
                     protectedPaths: policy.protectedPaths,
+                    commandMode: policy.commandMode,
                     ...(policy.tools ? { tools: policy.tools } : {}),
                     ...(policy.deployTargets ? { deployTargets: policy.deployTargets } : {}),
                 },
@@ -242,7 +273,7 @@ export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: Boundar
         } : {}),
         policies: [
             rule('tool.use', 'shell:*'),
-            ...policy.shellAllow.map(resource => rule('tool.use', `shell:${resource}`, 'allow')),
+            ...policy.shellAllow.map(resource => rule('tool.use', `shell:${shellGlob(resource)}`, 'allow')),
             rule('tool.use', 'webfetch:*'),
             rule('tool.use', 'websearch:*'),
             rule('tool.use', 'browser:*'),
@@ -257,7 +288,7 @@ export function boundaryOpenCodeConfig(policy: BoundaryPolicy, options?: Boundar
         ],
         permissions: [
             deny('shell'),
-            ...policy.shellAllow.map(resource => ({ action: 'shell', resource, effect: 'allow' as const })),
+            ...policy.shellAllow.map(resource => ({ action: 'shell', resource: shellGlob(resource), effect: 'allow' as const })),
             deny('webfetch'),
             deny('websearch'),
             deny('browser'),

@@ -51,17 +51,47 @@ repositories it cloned.
 
 | Where | What | Kind |
 |---|---|---|
-| `GET /studio-environments/v1/builds/{build_id}/log` (and the `build_log` MCP tool) | Every line that is a protected line is replaced with `[protected code withheld]`, one placeholder per run of lines. Known secret shapes are removed. The CI steps (Gitea Actions logs) are masked too. When no checkout can be read, the whole log is withheld. Noted in the audit as `build_log.masked`. | Masking is best-effort. Withholding the whole log is a hard rule. |
+| `GET /studio-environments/v1/builds/{build_id}/log` (and the `build_log` and `build_status` MCP tools, the portal's build page) | Every line that is a protected line is replaced with `[protected code withheld]`, one placeholder per run of lines. Known secret shapes are removed. In the Glasshouse edition, a run of 20 or more code-shaped lines (see [long code blocks](#long-code-blocks)) is replaced with `[long code block withheld]` whether or not the index knows its file. The CI steps (Gitea Actions logs) are masked too. When no checkout can be read, the whole log is withheld. Noted in the audit as `build_log.masked`, with how many lines, secrets and blocks, never what they said. | Masking is best-effort. Withholding the whole log is a hard rule. |
+| `GET /studio-environments/v1/deployments/{deployment_id}/logs` (and the `deployment_logs` MCP tool) | A deployed release's container logs, masked as a build's log is: a running server can print its own sources too. Noted as `deployment_log.masked`. | Best-effort, as for a build's log. |
+| A deploy's failure reason | The end of a crashing container's log it quotes is masked as a build's log is, by the deploy run, before the reason is recorded. Noted as `deployment.crash_log_masked`, with the counts only. | Best-effort, as for a build's log. |
 | The `build` step's recorded failure | The step writes a fixed sentence as its termination message (`terminationMessagePolicy: File`). The build's record never quotes what BuildKit printed. | Hard |
 | The `prepare` and `publish` steps' recorded failure | Masked in the Job against the cloned sources before it is written. | Best-effort |
-| The built image | BuildKit pushes nothing. It exports each image as an OCI layout in the work folder (`type=oci,tar=false`). `publish` reads every layer of every image (gzip or plain tar). It refuses the build with `BUILD_IMAGE_CARRIES_SOURCE` when an image has any of these: a file byte for byte one of the vendor's indexed files (64 bytes or more); three or more of them at their repository paths (the vendor's tree copied); a source map (`*.js.map`, `*.css.map`, …) outside `node_modules`; a script or style sheet outside `node_modules` with an inline source map. Only when every image passes does `publish` push them, from the checked layout, through the registry API with the build's push token. A refused image never reaches the registry. A layout or layer it cannot read refuses the build with `BUILD_IMAGE_UNCHECKED`. Noted as `build.protection_refused`. | Hard for exact copies, map files and inline maps in any layer. Best-effort for altered copies (the path rule). |
+| The built image | BuildKit pushes nothing. It exports each image as an OCI layout in the work folder (`type=oci,tar=false`). `publish` reads every layer of every image (gzip or plain tar). It refuses the build with `BUILD_IMAGE_CARRIES_SOURCE` when an image has any of these: a file byte for byte one of the vendor's indexed files (64 bytes or more); three or more of them at their repository paths (the vendor's tree copied); a source map (`*.js.map`, `*.css.map`, …) outside `node_modules`; a script or style sheet outside `node_modules` with an inline source map; where the project has a vendor's import, a repository folder (`.git`) outside `node_modules`, whose packed objects carry every file of the history compressed, where no byte comparison sees them. Only when every image passes does `publish` push them, from the checked layout, through the registry API with the build's push token. A refused image never reaches the registry. A layout or layer it cannot read refuses the build with `BUILD_IMAGE_UNCHECKED`. Noted as `build.protection_refused`. | Hard for exact copies, map files and inline maps in any layer. Best-effort for altered copies (the path rule). |
 | Images a CI runner pushed (ADR-0097 D, rootless runners) | Refused with `BUILD_RUNNER_IMAGES_UNCHECKED`: Studio did not see them built and cannot check them. | Hard |
+| A build for a Constructor Research environment | Refused with `BUILD_RESEARCH_IMAGES_UNCHECKED` before anything is sent (a plan, `dry_run`, names the refusal): Research builds the images and keeps them in its own registry, so Studio can neither check them nor keep them in the organization's registry. Noted as `build.protection_refused`. | Hard |
 | The Dockerfile | Gets the build argument `GENERATE_SOURCEMAP=false`. Only a Dockerfile that declares it reads it. | Best-effort |
 | A deploy | Refused with `DEPLOY_RUNTIME_UNPROTECTED` before anything is installed when the rendered chart starts Node's inspector (`--inspect…` in a command, arguments or `NODE_OPTIONS`), opens port 9229, sets `NODE_ENV=development` or `GENERATE_SOURCEMAP=true`, or turns on nginx's `autoindex`. Noted as `deployment.protection_refused`. | Hard for what the chart says. A server that does any of it of its own accord is not seen. |
 | A build output (CI artifact, release file) | `/studio-artifact-ingest/v1/outputs/{output_id}/download` and `/content` answer 400 `DOWNLOAD_NEEDS_APPROVAL`, noted as `build_output_download.refused`, unless the caller has an approved, unserved transfer request for that file ([file transfers](file-transfers.md#a-build-output)); that approval is taken, so the file goes once. Listing outputs stays open. | Hard |
 
 A refused image is never pushed. A build script that build protection does
 not recognise fails the build instead of running unprotected.
+
+## Long code blocks
+
+The index knows only the files it read: not a file over 512 KiB, past the
+first 8000, renamed, generated or fetched at build time. In the Glasshouse
+edition a log is also masked by shape. A line is code-shaped when, with
+BuildKit's prefix and a code frame's number taken off, it ends with one of
+`; { } ( ) [ ] ,` or `=>`, or starts with a keyword most languages open a
+statement with (`import`, `const`, `function`, `class`, `def`, `fn`, …), a
+markup tag or a comment. A stack trace's frame (`at f (file.js:1:2)`) is not.
+Blank lines and lines already withheld neither start nor break a run. A run
+of 20 or more code-shaped lines is one `[long code block withheld]`. A
+compiler's code frame or a test's short diff stays for the index to judge.
+
+## Artifacts stay in the organization
+
+Checked for this change:
+
+- an own build's images go to the project's path on the environment's
+  registry (`EnvironmentService::request_build_unaudited`: `place.prefix`, ADR-0062 §2),
+  pushed from the checked OCI layout with a push token Studio mints for
+  exactly those repositories. BuildKit exports no cache to a registry: the
+  build cache is the project's claim in its own build namespace;
+- a build output (CI artifact, release file) is downloaded only through the
+  approval path above;
+- a CI runner's images and a Research build's images, which Studio does not
+  build, are refused under protection (the two rows above).
 
 ## Limits
 
@@ -79,7 +109,22 @@ not recognise fails the build instead of running unprotected.
 - The Job-side checks run in the builder image. A builder image older than
   this change publishes without them, so roll the builder out before turning
   on `build-protection`.
-- A runtime container's own log (`deployment_logs`) is not masked yet.
+- The long-code-block rule is by shape. A long list a tool prints in a
+  code-like form (each line ending with `,` or `)`) is withheld with it;
+  code reformatted onto fewer, longer lines, or under 20 lines, passes it.
+
+## Decided (2026-12-29)
+
+- Image check: the final image is exported as an OCI layout and every layer
+  read before anything is pushed, rather than requiring a Dockerfile shape
+  (multi-stage, no `COPY .` in the last stage). A Dockerfile can be written
+  to pass a shape check and still copy the source; the layers cannot. A
+  build stage is never exported, so it may hold the source.
+- A `.git` folder in an image is refused only where the project has a
+  vendor's import, as the vendor's files are: the company's own repository
+  passes, as its code does.
+- Long code blocks are withheld only in the Glasshouse edition; a project
+  with a vendor's import in the Studio edition keeps index masking only.
 
 ## Decided (2026-12-25)
 

@@ -22,8 +22,10 @@
 //! The policy's fields are those the IDE reads
 //! (`kits/ide/theia/studio/src/common/glasshouse-boundary.ts`):
 //! `enabled`, `locked`, `shellAllow`, `protectedPaths`, `textFiles`,
-//! `terminal`, and two allow-lists that are absent when they limit nothing
-//! (#1303):
+//! `terminal`, `commandMode` (what guards the protected paths around an
+//! agent's command: `restore`, `lock` or `off`), which only the ceiling sets
+//! and every policy derived from it carries, and two allow-lists that are
+//! absent when they limit nothing (#1303):
 //!
 //! - `tools`: the agent's tools it may call, as `*` globs over the tool's
 //!   name (`read`, `edit`, `shell`), and Studio's own MCP tools as
@@ -107,6 +109,23 @@ fn flag(policy: &Value, key: &str) -> Option<bool> {
     policy.get(key).and_then(Value::as_bool)
 }
 
+/// The values of `commandMode` the IDE's guard knows.
+pub const COMMAND_MODES: &[&str] = &["restore", "lock", "off"];
+
+/// `policy` with the ceiling's `commandMode`, when the ceiling names one the
+/// guard knows; the guard's default (`restore`) otherwise. An organization
+/// does not choose it.
+fn with_command_mode(mut policy: Value, ceiling: Option<&Value>) -> Value {
+    let mode = ceiling
+        .and_then(|c| c.get("commandMode"))
+        .and_then(Value::as_str)
+        .filter(|m| COMMAND_MODES.contains(m));
+    if let (Some(mode), Some(out)) = (mode, policy.as_object_mut()) {
+        out.insert("commandMode".to_owned(), Value::String(mode.to_owned()));
+    }
+    policy
+}
+
 /// Whether `pattern` (a `*` glob) matches `text` whole. A `*` in `text` is
 /// only a character, so `npm run *` matches the narrower `npm run test*`.
 pub fn glob_matches(pattern: &str, text: &str) -> bool {
@@ -165,17 +184,20 @@ pub fn narrow(ceiling: Option<&Value>, narrowing: Option<&Value>) -> Option<Valu
     let c_locked = flag(ceiling, "locked") == Some(true);
     let c_terminal = flag(ceiling, "terminal") == Some(true);
     let Some(n) = narrowing else {
-        return Some(with_allow_lists(
-            json!({
-                "enabled": c_enabled,
-                "locked": c_locked,
-                "shellAllow": c_shell,
-                "protectedPaths": c_paths,
-                "textFiles": c_text,
-                "terminal": c_terminal,
-            }),
+        return Some(with_command_mode(
+            with_allow_lists(
+                json!({
+                    "enabled": c_enabled,
+                    "locked": c_locked,
+                    "shellAllow": c_shell,
+                    "protectedPaths": c_paths,
+                    "textFiles": c_text,
+                    "terminal": c_terminal,
+                }),
+                Some(ceiling),
+                None,
+            ),
             Some(ceiling),
-            None,
         ));
     };
     let shell = match strings(n.get("shellAllow")) {
@@ -198,17 +220,20 @@ pub fn narrow(ceiling: Option<&Value>, narrowing: Option<&Value>) -> Option<Valu
             .collect(),
         None => c_text,
     };
-    Some(with_allow_lists(
-        json!({
-            "enabled": c_enabled || flag(n, "enabled") == Some(true),
-            "locked": c_locked || flag(n, "locked") == Some(true),
-            "shellAllow": shell,
-            "protectedPaths": paths,
-            "textFiles": text,
-            "terminal": c_terminal && flag(n, "terminal") != Some(false),
-        }),
+    Some(with_command_mode(
+        with_allow_lists(
+            json!({
+                "enabled": c_enabled || flag(n, "enabled") == Some(true),
+                "locked": c_locked || flag(n, "locked") == Some(true),
+                "shellAllow": shell,
+                "protectedPaths": paths,
+                "textFiles": text,
+                "terminal": c_terminal && flag(n, "terminal") != Some(false),
+            }),
+            Some(ceiling),
+            Some(n),
+        ),
         Some(ceiling),
-        Some(n),
     ))
 }
 
@@ -375,16 +400,19 @@ pub fn strictest(ceiling: Option<&Value>) -> Value {
     let paths = ceiling
         .and_then(|c| strings(c.get("protectedPaths")))
         .unwrap_or_default();
-    json!({
-        "enabled": true,
-        "locked": true,
-        "shellAllow": [],
-        "protectedPaths": paths,
-        "textFiles": [],
-        "terminal": false,
-        "tools": [],
-        "deployTargets": [],
-    })
+    with_command_mode(
+        json!({
+            "enabled": true,
+            "locked": true,
+            "shellAllow": [],
+            "protectedPaths": paths,
+            "textFiles": [],
+            "terminal": false,
+            "tools": [],
+            "deployTargets": [],
+        }),
+        ceiling,
+    )
 }
 
 /// An organization's narrowing as an administrator wrote it, checked: only

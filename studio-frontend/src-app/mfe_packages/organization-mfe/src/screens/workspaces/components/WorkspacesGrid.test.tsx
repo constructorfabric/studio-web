@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { stubResizeObserver } from '@frontx-test-utils/stubResizeObserver';
 import type { Tenant } from '@constructor-studio/mfe-shared';
 import en from '../i18n/en.json';
@@ -190,9 +190,15 @@ describe('the workspaces grid', () => {
         <WorkspacesGrid workspaces={[...WORKSPACES]} {...props} />
       </div>
     );
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await waitFor(() => expect(count()).toBe(3));
-    await waitFor(() => expect(projects()).toBe(1));
+    // Let the grid's reload for the new rows run out: every promise and React
+    // update it set off, a few rounds deep. Not a pause on the runner's clock.
+    for (let round = 0; round < 3; round += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    expect(count()).toBe(3);
+    expect(projects()).toBe(1);
   });
 });
 

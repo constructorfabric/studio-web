@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { EditorSourceClone } from '@/app/slices/editorSessionSlice';
 import { elapsedText, launchProgress, launchStageOf } from './editorLaunchSteps';
@@ -24,6 +25,12 @@ describe('launchStageOf', () => {
     expect(states('booting')).toContain('booting:active');
     expect(states('volume')).not.toContain('booting:pending');
     expect(launchStageOf('starting_editor')).toBe('editor');
+  });
+
+  it("shows a virtual machine's disk being made from its guest image as its own step", () => {
+    expect(launchStageOf('creating_disk')).toBe('disk');
+    expect(states('disk')).toEqual(['workspace:done', 'volume:done', 'disk:active', 'editor:pending', 'opening:pending']);
+    expect(states('volume')).not.toContain('disk:pending');
   });
 
   it('has no step for a phase it does not know, or none', () => {

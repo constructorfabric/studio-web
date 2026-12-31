@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { RECENT_PROJECTS_MAX, parseRecent, withRecent, type RecentProject } from './recentProjects';
 

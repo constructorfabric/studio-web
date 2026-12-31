@@ -174,14 +174,15 @@ interface RunRecord {
 
 export class AgentRuns {
     private readonly runs = new Map<string, RunRecord>();
-    private vendorIndex: VendorAnswerIndex | undefined;
+    private vendorIndex: { fingerprint: string; index: VendorAnswerIndex } | undefined;
 
     constructor(
         private readonly codex: CodexFactory = loadCodex,
         private readonly env: NodeJS.ProcessEnv = process.env,
         private readonly now: () => Date = () => new Date(),
         private readonly openCode?: OpenCodeAsk,
-        private readonly answers: (root: string, env: NodeJS.ProcessEnv) => VendorAnswerIndex = VendorAnswerIndex.forSession
+        private readonly answers: (root: string, env: NodeJS.ProcessEnv) => VendorAnswerIndex = VendorAnswerIndex.forSession,
+        private readonly sourcesNow: (root: string, env: NodeJS.ProcessEnv) => string = VendorAnswerIndex.fingerprint
     ) { }
 
     /** Start a turn and answer at once with its first snapshot. */
@@ -296,6 +297,13 @@ export class AgentRuns {
     private async openCodeTurn(record: RunRecord, prompt: string, request: AgentAskRequest): Promise<void> {
         const steps: AgentStep[] = [];
         try {
+            if (record.filter) {
+                // Before the turn too: what the agent may read is known before it reads it. A source that changes
+                // during the turn is read again after it, and that index keeps what this one knew, so a vendor line
+                // the agent read before the change is still withheld. A session whose code cannot all be read is
+                // refused here, before the model is asked.
+                this.vendorAnswers(record.snapshot.runId);
+            }
             const result = await this.openCode!.turn(
                 { prompt, token: request.token, threadId: request.threadId, deadline: Date.now() + MAX_TURN_MS },
                 step => {
@@ -308,7 +316,7 @@ export class AgentRuns {
             let answer = raw;
             let filtered: AgentAnswerFiltered | undefined;
             if (record.filter) {
-                const out = this.vendorAnswers().filter(raw);
+                const out = this.vendorAnswers(record.snapshot.runId).filter(raw);
                 answer = out.text;
                 filtered = { withheld: out.withheld, secrets: out.secrets, files: out.files.length };
                 // The session's own record: counts and the run, never the answer.
@@ -333,16 +341,34 @@ export class AgentRuns {
     }
 
     /**
-     * The vendor's code, to recognise in an answer: read once per session from
-     * the import revisions the launch names (#1320), else every tracked file.
+     * The vendor's code, to recognise in an answer: every source of the
+     * session, at the import revisions the launch names (#1320), else every
+     * tracked file (#1333). Read before each turn and after it, and again
+     * whenever the sources changed (one cloned behind the running IDE, a
+     * pull); kept only when it is whole. When it is
+     * not, there is no answer: an unchecked one would be worse. A rebuild
+     * keeps the lines earlier ones knew: the conversation may repeat them.
      */
-    private vendorAnswers(): VendorAnswerIndex {
+    private vendorAnswers(run: string): VendorAnswerIndex {
         const root = this.openCode?.workspace();
         if (!root) {
             throw new Error('no workspace to check the answer against, so it is not given');
         }
-        this.vendorIndex ??= this.answers(root, this.env);
-        return this.vendorIndex;
+        const fingerprint = this.sourcesNow(root, this.env);
+        if (this.vendorIndex?.fingerprint !== fingerprint) {
+            const index = this.answers(root, this.env);
+            if (index.problems.length) {
+                // The earlier index stays, unused (its fingerprint no longer
+                // matches), so the next whole rebuild can keep what it knew.
+                audit({ kind: 'agent-answer-refused', agent: 'opencode', run, problems: index.problems }, this.env);
+                throw new Error(`the answer is not given: the session's code could not all be checked (${index.problems.join('; ')}); ask again shortly`);
+            }
+            if (this.vendorIndex) {
+                index.keep(this.vendorIndex.index);
+            }
+            this.vendorIndex = { fingerprint, index };
+        }
+        return this.vendorIndex.index;
     }
 
     private update(record: RunRecord, change: Partial<AgentRunSnapshot>): void {

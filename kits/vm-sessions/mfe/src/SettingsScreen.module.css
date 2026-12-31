@@ -1,29 +1,360 @@
-.form {
-  max-width: 48rem;
-  margin: auto;
-  padding: 1.5rem;
+/*
+ * Virtual machines over ui-kit semantic tokens (theme.css in @gears-frontx/ui-kit),
+ * as Admin's screens are: the steps as cards, as wide as the other platform screens.
+ */
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 72rem;
+  padding: var(--space-6);
   color: var(--foreground);
 }
-.form fieldset, .form label {
-  display: grid;
-  gap: 0.5rem;
-  border: 0;
+
+.fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
   padding: 0;
+  border: 0;
 }
-.form fieldset { gap: 1rem; }
-.form :is(input, select, textarea, button) {
-  font: inherit;
-  color: inherit;
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 0.375rem;
-  padding: 0.625rem;
+
+.steps {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
   min-width: 0;
 }
-.form textarea { font-family: monospace; resize: vertical; }
-.form button {
-  background: var(--primary);
-  color: var(--primary-foreground);
-  justify-self: start;
+
+.stepTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.stepNumber {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--radius-full);
+  background-color: var(--muted);
+  color: var(--muted-foreground);
+  font-size: var(--text-label-size);
+  font-weight: 600;
+}
+
+.stepBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.summaryRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wide,
+.fields .actions {
+  grid-column: 1 / -1;
+}
+
+.label {
+  font-size: var(--text-label-size);
+  font-weight: 500;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.muted {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-label-size);
+}
+
+.reason {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background-color: var(--warning-soft);
+  color: var(--warning-foreground);
+  font-size: var(--text-label-size);
+}
+
+.invalid {
+  margin: 0;
+  color: var(--destructive);
+  font-size: var(--text-label-size);
+}
+
+.mono {
+  font-family: var(--font-mono, monospace);
+}
+
+/* Readiness as a checklist: a mark, the check, one line; the rest under Details. */
+.checks {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  list-style: none;
+}
+
+.check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+
+.check + .check {
+  border-top: 1px solid var(--border);
+}
+
+.checkDot {
+  margin-top: 0.375rem;
+}
+
+.checkText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.checkTitle {
+  font-weight: 500;
+}
+
+.checkLine {
+  overflow-wrap: anywhere;
+  color: var(--muted-foreground);
+  font-size: var(--text-label-size);
+}
+
+.checkMore {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-label-size);
+}
+
+.checkMore p {
+  margin: 0;
+}
+
+.preLine {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.fix {
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background-color: var(--muted);
+}
+
+.ref {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+.ref code {
+  font-family: var(--font-mono, monospace);
+}
+
+.copy {
+  padding: 0 var(--space-1);
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
   cursor: pointer;
+}
+
+.copy:hover {
+  text-decoration: underline;
+}
+
+.copy:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.sync {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.syncValue {
+  margin-inline-start: auto;
+  color: var(--muted-foreground);
+  font-size: var(--text-label-size);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sizes: numbers end-aligned with their units. */
+.tableWrap {
+  overflow-x: auto;
+}
+
+.sizes {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.sizes th {
+  padding: var(--space-1) var(--space-2);
+  color: var(--muted-foreground);
+  font-size: var(--text-label-size);
+  font-weight: 500;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.sizes td {
+  padding: var(--space-1) var(--space-2);
+  vertical-align: middle;
+}
+
+.sizes .number {
+  width: 9rem;
+  text-align: end;
+}
+
+.sizes .narrow {
+  width: 1%;
+  text-align: center;
+}
+
+.unitInput {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.unitInput input {
+  width: 5.5rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  min-width: 2.25rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-label-size);
+  text-align: start;
+}
+
+.segmented {
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
+.disclosure {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.disclosure:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.chevron {
+  display: inline-block;
+  transition: transform 150ms ease;
+}
+
+.chevron[data-open] {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.dialog {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  gap: var(--space-3);
+  max-width: 32rem;
+  height: fit-content;
+  margin: auto;
+  padding: var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--foreground) 40%, transparent);
+}
+
+.dialog h2 {
+  margin: 0;
+  font-size: var(--text-body-size);
+  font-weight: 600;
 }

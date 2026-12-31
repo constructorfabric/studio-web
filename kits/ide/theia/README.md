@@ -93,6 +93,7 @@ file kind, no terminal.
 | `protectedPaths` | none | Workspace files the agent cannot change, `*` globs. |
 | `textFiles` | none | Extensions "text files only" shows, such as `["txt", "md", "csv"]`. |
 | `terminal` | `false` | The terminal stays available while the boundary is on. |
+| `commandMode` | `restore` | What guards `protectedPaths` around an allowed command, which runs the project's own code: `restore` puts back what it changed, and where Landlock is usable runs the command with only the workspace and its temp folder writable; `lock` makes them read-only while it runs (Landlock, Linux 6.2+), which also stops the command adding or removing files in a folder that holds a protected one, where builds write; `off` does neither. Where the system has no Landlock, no agent command runs unless it is `off`. |
 | `tools` | no limit | The agent's tools it may call: OpenCode's own as `*` globs over the name, Studio's MCP tools as `mcp:<glob>`, `mcp:@read` or `mcp:@read:<glob>`; the guard refuses any other (#1303, docs/glasshouse/ide-boundary-policy.md). |
 | `deployTargets` | no limit | Environments deploys may go to, `*` globs over the name; the delivery kit enforces it, the IDE only carries it (#1303). |
 
@@ -123,6 +124,8 @@ plugin in `studio/opencode/glasshouse-guard`, which checks each tool call:
   commands, `cd`, and the scripts the project defines, such as
   `npm run <script>` and `npm test`). Chained, piped or redirected commands
   are refused.
+- What an allowed command changes in `protectedPaths` is put back after it, or
+  locked while it runs, as the policy's `commandMode` says.
 - It has no web access, no MCP servers and no session sharing.
 
 Only for a session launched without a policy (a backend from before #1146),

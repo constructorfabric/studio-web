@@ -87,10 +87,13 @@ environment, and the listener's address in it is the in-cluster Service name
 network can neither resolve nor reach. The operator:
 
 1. exposes the session API port (8091) to the VM network on a stable
-   address, through an internal load balancer Service or a NodePort behind a
-   fixed address; only that port, never the API port;
-2. sets the kit's **`gateway_url`** to it (`http://192.0.2.10:8091/cf`) on
-   the Virtual machines screen or through `ide_session_settings_set`. The
+   address: the chart's `backend.sessionApi.vmService` (a LoadBalancer
+   Service with the internal load balancer's annotations, off by default),
+   or a NodePort behind a fixed address; only that port, never the API port;
+2. leaves the kit's **`gateway_url`** unset to take that Service's address
+   (`http://<load balancer address>:8091/cf`, or the chart's fixed
+   `gatewayUrl`), or sets it (`http://192.0.2.10:8091/cf`) on the Virtual
+   machines screen or through `ide_session_settings_set`. The
    driver moves every Studio URL of the session's environment onto it
    (`STUDIO_GATEWAY_URL`, the model proxy's `ANTHROPIC_BASE_URL` and
    `OPENAI_BASE_URL`, any other value under the gateway) before it reaches
@@ -101,6 +104,16 @@ network can neither resolve nor reach. The operator:
 4. gives the backend's traffic towards the VM network one fixed source
    address, `backend_ip`: the guest and the session group accept the session
    port from that address alone.
+
+Where the settings name no security group (or Studio's own), Studio manages
+the session group itself and keeps it to exactly these paths: ingress on
+3003 from `backend_ip`, egress to the gateway and the allow-list, nothing
+else. The readiness check (`vm_check`, on the Virtual machines screen as
+Check) boots a probe VM that reports the backend's address as the VM sees
+it (recorded as `backend_ip`) and whether the gateway (`gateway_path`) and
+each entry (`egress_<n>`) are reachable, with a request text for the
+infrastructure team
+([vm-sessions §13.2](../design/vm-sessions.md#132-openstack)).
 
 Where the edition guarantees `session-egress-closed`, a VM launch without
 `gateway_url`, with a host name instead of an IPv4 address, or with an
@@ -234,6 +247,52 @@ chart renders no CiliumNetworkPolicy: some Argo CD projects refuse the kind).
 The Studio edition keeps mode `open` (DNS, the backend, and `egressCidrs` on
 443 and 22).
 
+### An npm mirror for the agent's installs
+
+The edition lets the agent run `pnpm install --frozen-lockfile…` and
+`pnpm install --offline…` (`shellAllow` in `editions/glasshouse.yaml`; never a
+bare `pnpm install`, `pnpm add`, `dlx` or `exec`), and a workspace package's
+tests with `pnpm --filter <package> test…` or `pnpm --filter <package> run
+test…`. With egress closed, the
+packages come only from a mirror the operator lists in `closed.allow`:
+
+```yaml
+backend:
+  sessions:
+    networkPolicy:
+      mode: closed
+      closed:
+        allow:
+          - name: npm mirror
+            cidrs: ["192.0.2.20/32"]      # the mirror's address
+            ports: [{ port: 443 }]
+    extraEnv:
+      GLASSHOUSE_NPM_REGISTRY: https://npm-mirror.example.com/repository/npm/
+      # GLASSHOUSE_NPM_TOKEN: only if the mirror refuses anonymous reads
+```
+
+- **corepack.** A project's `packageManager` pin (another pnpm than the
+  image's) is fetched by corepack, from `COREPACK_NPM_REGISTRY`, which
+  `session-entrypoint` sets from `GLASSHOUSE_COREPACK_REGISTRY`, else
+  `GLASSHOUSE_NPM_REGISTRY`. A mirror that proxies npmjs serves corepack too,
+  so one `closed.allow` entry covers both; a mirror of private packages only
+  needs `GLASSHOUSE_COREPACK_REGISTRY` pointing at one that does. corepack
+  reads no `~/.npmrc` and the guard takes `*TOKEN*` variables out of the
+  agent's commands, so the mirror must answer corepack anonymously. The
+  agent's commands keep corepack's cache in their scratch folder, seeded from
+  the image's (`/opt/corepack`, pnpm 10.34.10), so the image's version works
+  with no network at all; nothing they fetch there runs outside the lock.
+- **The token.** If set, `session-entrypoint` writes its value into
+  `~/.npmrc` (mode 0600; the guard strips the variable from the agent's
+  commands, so a `${GLASSHOUSE_NPM_TOKEN}` reference would expand empty).
+  The agent's file tools and a reviewed download cannot name `~/.npmrc`
+  (outside the workspace), but a test the agent writes can read it: the
+  IDE's filters take the token's value out of what goes to the model and to
+  an outside client. Use a short-lived, read-only token of the mirror.
+- **The store.** pnpm's store and cache are on the workspace
+  (`/workspace/.pnpm-store`, `/workspace/.pnpm-cache`), so `pnpm install
+  --offline` works from what an earlier install, or the developer, fetched.
+
 ## Checklist for the security test
 
 Closed by this change:
@@ -268,7 +327,8 @@ Known open (tracked separately):
 
 - **Package registries.** Without a mirror in `closed.allow`, `pnpm install`
   and `cargo fetch` from the public registries fail in a session. Builds use
-  what the image and the workspace already hold (`CARGO_NET_OFFLINE`).
+  what the image and the workspace already hold (`CARGO_NET_OFFLINE`). For
+  npm, see [An npm mirror for the agent's installs](#an-npm-mirror-for-the-agents-installs).
 - **VM sessions** (`vm-sessions` kit): the OpenStack driver answers from the
   session security group, the KubeVirt driver from the namespace policy; the
   guest's nftables are a second layer only

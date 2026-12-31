@@ -10,6 +10,9 @@ import { CONNECT_SOURCE_NAMESPACE } from '../../i18n';
 import { submitFailed } from '../../slices/connectSlice';
 import en from './i18n/en.json';
 import { ConnectSourceDialog } from './ConnectSourceDialog';
+import { STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION } from '@constructor-studio/mfe-shared';
+// The real app: the form's slice and effects are registered by `init.ts`.
+import { mfeApp } from '../../init';
 
 /**
  * What this asserts is the shape of the form, not the write: the four fields
@@ -59,10 +62,6 @@ vi.mock('@gears-frontx/react', (importOriginal) =>
 );
 
 async function renderDialog(organization: unknown = { id: 'org-1', name: 'Acme' }) {
-  const { mfeApp } = await import('../../init');
-  const { STUDIO_SHARED_PROPERTY_CONTEXT_ORGANIZATION } = await import(
-    '@constructor-studio/mfe-shared'
-  );
   const { bridge } = createMfeBridgeFixture({
     domainId: 'overlay',
     instanceId: 'inst',

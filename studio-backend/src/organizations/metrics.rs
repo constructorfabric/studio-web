@@ -22,15 +22,27 @@
 //! **Unknown is never zero.** Insight unconfigured, unreachable or failing is
 //! a state with a reason and the Studio half still answers; spend the caller
 //! may not see is `hidden`.
+//!
+//! **The board answers in time.** Each half has [`HALF_DEADLINE`]: one that
+//! has not answered by then is `unreachable` (repositories) or `unreadable`
+//! (spend) rather than holding the board, and such a board is kept only for
+//! [`PARTIAL_TTL`]. Callers asking for the same board at once wait for one
+//! read of it rather than each starting their own ([`Kept`]); the meters are
+//! asked once for every window of the board (`metering_port::spent_periods`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::future::Future;
+use std::hash::Hash;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use futures_util::{FutureExt, StreamExt};
 
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 use toolkit_security::SecurityContext;
 use uuid::Uuid;
 
-use super::metering_port::{self, Metered};
+use super::metering_port::{self, CostMeter, Metered};
 use super::overview::Overview;
 use super::repository_metrics_port;
 use super::rollups::{OrgProject, projects_of};
@@ -417,13 +429,91 @@ pub struct OrgMetricsWorkspaceSpendDto {
 
 /// How long one caller's board for one scope and range is reused.
 const ANSWER_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long a board with a half that did not answer in time is reused: long
+/// enough that callers do not pile reads onto a slow source, short enough
+/// that the whole board is back soon after the source is.
+pub const PARTIAL_TTL: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long each half of the board may take; the browser gives up at 30 s.
+pub const HALF_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
+/// How many projects' sources are read at once.
+const PARALLEL_READS: usize = 16;
 const CAPACITY: usize = 256;
 
 type Key = (Uuid, Uuid, Scope, Range);
 
+/// Answers kept for a while, each computed once however many callers ask
+/// for it at the same time: the first computes, the others wait for it and
+/// take its answer. No lock is held while anything is awaited but the
+/// key's own turn.
+pub struct Kept<K, V> {
+    capacity: usize,
+    entries: Mutex<HashMap<K, (Instant, std::time::Duration, V)>>,
+    turns: Mutex<HashMap<K, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+impl<K: Eq + Hash + Clone, V: Clone> Kept<K, V> {
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            capacity,
+            entries: Mutex::new(HashMap::new()),
+            turns: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn fresh(&self, key: &K) -> Option<V> {
+        let entries = self.entries.lock().ok()?;
+        let (at, ttl, v) = entries.get(key)?;
+        (at.elapsed() < *ttl).then(|| v.clone())
+    }
+
+    /// The kept answer for `key`, or `compute`'s, kept for as long as it
+    /// says. An error is not kept: the next caller computes again.
+    pub async fn get_or_compute<E, F, Fut>(&self, key: K, compute: F) -> Result<V, E>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<(V, std::time::Duration), E>>,
+    {
+        if let Some(v) = self.fresh(&key) {
+            return Ok(v);
+        }
+        let turn = match self.turns.lock() {
+            Ok(mut turns) => Some(Arc::clone(turns.entry(key.clone()).or_default())),
+            Err(_) => None,
+        };
+        let held = match &turn {
+            Some(t) => Some(t.lock().await),
+            None => None,
+        };
+        // Whoever held the turn before may have just kept the answer.
+        let out = match self.fresh(&key) {
+            Some(v) => Ok(v),
+            None => match compute().await {
+                Ok((v, ttl)) => {
+                    if let Ok(mut entries) = self.entries.lock() {
+                        if entries.len() >= self.capacity && !entries.contains_key(&key) {
+                            entries.clear();
+                        }
+                        entries.insert(key.clone(), (Instant::now(), ttl, v.clone()));
+                    }
+                    Ok(v)
+                }
+                Err(e) => Err(e),
+            },
+        };
+        drop(held);
+        if let (Some(turn), Ok(mut turns)) = (turn, self.turns.lock()) {
+            // Ours and the map's: nobody else is waiting, the turn can go.
+            if Arc::strong_count(&turn) <= 2 {
+                turns.remove(&key);
+            }
+        }
+        out
+    }
+}
+
 pub struct Metrics {
     pub overview: Arc<Overview>,
-    kept: Mutex<HashMap<Key, (std::time::Instant, OrgMetricsDto)>>,
+    kept: Kept<Key, OrgMetricsDto>,
 }
 
 #[derive(Debug)]
@@ -433,11 +523,64 @@ pub enum MetricsRefusal {
     NotFound,
 }
 
+/// Why the spend could not be said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unread {
+    /// A meter said it cannot.
+    Failed,
+    /// The meters did not answer within the deadline.
+    TimedOut,
+}
+
+/// The spend half of a board: `None` when no meter shows the caller the
+/// costs, else the previous window's and each bucket's, or why not. The
+/// meters are asked once for every window, and not waited for past
+/// `deadline`.
+pub async fn read_spend(
+    viewable: impl Future<Output = Vec<&'static CostMeter>>,
+    hub: &toolkit::client_hub::ClientHub,
+    ctx: &SecurityContext,
+    org: Uuid,
+    span: &Span,
+    deadline: std::time::Duration,
+) -> Option<Result<(Metered, Vec<Metered>), Unread>> {
+    let read = async {
+        let meters = viewable.await;
+        if meters.is_empty() {
+            return None;
+        }
+        let mut periods = Vec::with_capacity(span.buckets.len() + 1);
+        periods.push(span.previous_window());
+        periods.extend(span.buckets.iter().map(|b| span.bucket_window(*b)));
+        Some(
+            match metering_port::spent_periods(&meters, hub, ctx, org, &periods).await {
+                Ok(mut all) if all.len() == periods.len() => {
+                    let buckets = all.split_off(1);
+                    let previous = all.pop().unwrap_or_default();
+                    Ok((previous, buckets))
+                }
+                Ok(_) => Err(Unread::Failed),
+                Err(e) => {
+                    tracing::warn!(%org, error = %e, "org metrics: the spend cannot be read");
+                    Err(Unread::Failed)
+                }
+            },
+        )
+    };
+    match tokio::time::timeout(deadline, read).await {
+        Ok(v) => v,
+        Err(_) => {
+            tracing::warn!(%org, ?deadline, "org metrics: the meters did not answer in time");
+            Some(Err(Unread::TimedOut))
+        }
+    }
+}
+
 impl Metrics {
     pub fn new(overview: Arc<Overview>) -> Self {
         Self {
             overview,
-            kept: Mutex::new(HashMap::new()),
+            kept: Kept::new(CAPACITY),
         }
     }
 
@@ -455,21 +598,15 @@ impl Metrics {
             .await
             .map_err(|_| MetricsRefusal::NotFound)?;
         let key = (org, ctx.subject_id(), scope, range);
-        if let Some((at, v)) = self.kept.lock().ok().and_then(|k| k.get(&key).cloned())
-            && at.elapsed() < ANSWER_TTL
-        {
-            return Ok(v);
-        }
-        let answer = self.read(ctx, org, tenant.name, scope, range, now).await?;
-        if let Ok(mut kept) = self.kept.lock() {
-            if kept.len() >= CAPACITY && !kept.contains_key(&key) {
-                kept.clear();
-            }
-            kept.insert(key, (std::time::Instant::now(), answer.clone()));
-        }
-        Ok(answer)
+        self.kept
+            .get_or_compute(key, || async {
+                let (answer, partial) = self.read(ctx, org, tenant.name, scope, range, now).await?;
+                Ok((answer, if partial { PARTIAL_TTL } else { ANSWER_TTL }))
+            })
+            .await
     }
 
+    /// The board, and whether a half of it did not answer in time.
     async fn read(
         &self,
         ctx: &SecurityContext,
@@ -478,7 +615,7 @@ impl Metrics {
         scope: Scope,
         range: Range,
         now: OffsetDateTime,
-    ) -> Result<OrgMetricsDto, MetricsRefusal> {
+    ) -> Result<(OrgMetricsDto, bool), MetricsRefusal> {
         let am = &self.overview.sources.am;
         let hub = &self.overview.hub;
         let span = span(range, now);
@@ -512,114 +649,127 @@ impl Metrics {
             Scope::Project(p) => p,
         };
 
-        // The repositories the scope's projects are made of: their sources,
-        // and the upstream a fork was seeded from, which is where Insight
-        // keeps the work.
-        let reads = futures_util::future::join_all(
-            in_scope
-                .iter()
-                .map(|p| crate::project_sources::read_repositories(am.as_ref(), ctx, p.id)),
-        )
-        .await;
         // The kit that analyses repositories (the repository metrics port)
-        // says which of them it is asked about, and by what key.
+        // says which repositories it is asked about, and by what key.
         let source = repository_metrics_port::registered();
-        let repositories: Vec<String> = reads
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|r| source.and_then(|s| s.source.repository_key(&r)))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-
-        let repository_metrics = async {
-            match source {
-                Some(s) => repository_metrics_port::dto(
-                    s.source
-                        .board(hub, &repositories, &repository_metrics_port::window(&span))
-                        .await,
-                ),
-                None => repository_metrics_port::absent(),
-            }
+        let repository_half = async {
+            let Some(s) = source else {
+                return (Vec::new(), repository_metrics_port::absent());
+            };
+            // The repositories the scope's projects are made of: their
+            // sources, and the upstream a fork was seeded from, which is
+            // where Insight keeps the work. A few projects at a time.
+            // Boxed, so the handler's future stays `Send` for any lifetime.
+            let reads: Vec<futures_util::future::BoxFuture<'_, Option<Vec<String>>>> = in_scope
+                .iter()
+                .map(|p| crate::project_sources::read_repositories(am.as_ref(), ctx, p.id).boxed())
+                .collect();
+            let reads: Vec<_> = futures_util::stream::iter(reads)
+                .buffer_unordered(PARALLEL_READS)
+                .collect()
+                .await;
+            let repositories: Vec<String> = reads
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|r| s.source.repository_key(&r))
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let board = s
+                .source
+                .board(hub, &repositories, &repository_metrics_port::window(&span))
+                .await;
+            (repositories, repository_metrics_port::dto(board))
         };
-
-        let tenants = scope.tenants(&in_scope);
-        let money = async {
-            // The kits' meters (the cost metering port) the caller may see
-            // the organization's costs through; none is hidden.
-            let meters = metering_port::viewable(hub, ctx, org).await;
-            if meters.is_empty() {
-                return None;
-            }
-            let meters = meters.as_slice();
-            let (pf, pt) = span.previous_window();
-            let buckets = futures_util::future::join_all(span.buckets.iter().map(|b| {
-                let (f, t) = span.bucket_window(*b);
-                metering_port::spent(meters, hub, ctx, org, f, t)
-            }));
-            let (previous, buckets) =
-                tokio::join!(metering_port::spent(meters, hub, ctx, org, pf, pt), buckets);
-            Some((previous, buckets))
-        };
-        let (repository_metrics, money) = tokio::join!(repository_metrics, money);
-
-        let (costs, spend) = match money {
-            None => ("hidden", None),
-            Some((previous, buckets)) => {
-                match (previous, buckets.into_iter().collect::<Result<Vec<_>, _>>()) {
-                    (Ok(previous), Ok(buckets)) => {
-                        let prev = spent(&previous, tenants.as_ref());
-                        let mut series = Vec::with_capacity(buckets.len());
-                        let mut current = Spent::default();
-                        for (b, u) in span.buckets.iter().zip(&buckets) {
-                            let s = spent(u, tenants.as_ref());
-                            series.push(OrgMetricsSpendPointDto {
-                                bucket: b.to_string(),
-                                cost: s.total,
-                            });
-                            current.total += s.total;
-                            for (t, c) in s.by_tenant {
-                                *current.by_tenant.entry(t).or_default() += c;
-                            }
-                            current.unpriced.extend(s.unpriced);
-                        }
-                        let currency = buckets
-                            .first()
-                            .map(|u| u.currency.clone())
-                            .unwrap_or_else(|| previous.currency.clone());
+        let repository_half = async {
+            match tokio::time::timeout(HALF_DEADLINE, repository_half).await {
+                Ok(v) => (v, false),
+                Err(_) => {
+                    tracing::warn!(%org, "org metrics: the repository metrics did not answer in time");
+                    (
                         (
-                            "shown",
-                            Some(OrgMetricsSpendDto {
-                                currency,
-                                current: current.total,
-                                previous: prev.total,
-                                series,
-                                by_workspace: by_workspace(
-                                    org,
-                                    &org_name,
-                                    &all,
-                                    &current.by_tenant,
-                                    &prev.by_tenant,
-                                )
-                                .into_iter()
-                                .map(|(id, name, cost, previous)| OrgMetricsWorkspaceSpendDto {
-                                    id: id.to_string(),
-                                    name,
-                                    cost,
-                                    previous,
-                                })
-                                .collect(),
-                                unpriced: current.unpriced.into_iter().collect(),
-                            }),
-                        )
-                    }
-                    _ => ("unreadable", None),
+                            Vec::new(),
+                            repository_metrics_port::dto(
+                                studio_kit_ports::metrics::RepositoryBoard::unanswered(
+                                    "unreachable",
+                                    Some(format!("no answer within {} s", HALF_DEADLINE.as_secs())),
+                                ),
+                            ),
+                        ),
+                        true,
+                    )
                 }
             }
         };
 
-        Ok(OrgMetricsDto {
+        let tenants = scope.tenants(&in_scope);
+        // The kits' meters (the cost metering port) the caller may see the
+        // organization's costs through; none is hidden.
+        let money = read_spend(
+            metering_port::viewable(hub, ctx, org),
+            hub,
+            ctx,
+            org,
+            &span,
+            HALF_DEADLINE,
+        );
+        let (((repositories, repository_metrics), repositories_late), money) =
+            tokio::join!(repository_half, money);
+        let partial = repositories_late || matches!(money, Some(Err(Unread::TimedOut)));
+
+        let (costs, spend) = match money {
+            None => ("hidden", None),
+            Some(Ok((previous, buckets))) => {
+                let prev = spent(&previous, tenants.as_ref());
+                let mut series = Vec::with_capacity(buckets.len());
+                let mut current = Spent::default();
+                for (b, u) in span.buckets.iter().zip(&buckets) {
+                    let s = spent(u, tenants.as_ref());
+                    series.push(OrgMetricsSpendPointDto {
+                        bucket: b.to_string(),
+                        cost: s.total,
+                    });
+                    current.total += s.total;
+                    for (t, c) in s.by_tenant {
+                        *current.by_tenant.entry(t).or_default() += c;
+                    }
+                    current.unpriced.extend(s.unpriced);
+                }
+                let currency = buckets
+                    .first()
+                    .map(|u| u.currency.clone())
+                    .unwrap_or_else(|| previous.currency.clone());
+                (
+                    "shown",
+                    Some(OrgMetricsSpendDto {
+                        currency,
+                        current: current.total,
+                        previous: prev.total,
+                        series,
+                        by_workspace: by_workspace(
+                            org,
+                            &org_name,
+                            &all,
+                            &current.by_tenant,
+                            &prev.by_tenant,
+                        )
+                        .into_iter()
+                        .map(|(id, name, cost, previous)| OrgMetricsWorkspaceSpendDto {
+                            id: id.to_string(),
+                            name,
+                            cost,
+                            previous,
+                        })
+                        .collect(),
+                        unpriced: current.unpriced.into_iter().collect(),
+                    }),
+                )
+            }
+            Some(Err(_)) => ("unreadable", None),
+        };
+
+        let dto = OrgMetricsDto {
             organization_id: org.to_string(),
             scope: scope.kind().into(),
             scope_id: scope_id.to_string(),
@@ -641,7 +791,8 @@ impl Metrics {
             repositories,
             costs: costs.into(),
             spend,
-        })
+        };
+        Ok((dto, partial))
     }
 }
 

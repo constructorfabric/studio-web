@@ -302,6 +302,14 @@ pub trait SessionDriver: Send + Sync {
         None
     }
 
+    /// How long the session behind `handle` may take to answer, where its
+    /// runtime knows it needs longer than the default wait (a VM booting
+    /// from a volume made from a large image). `None` (the default) keeps the
+    /// `session.await_ready` run's usual attempts.
+    async fn start_wait(&self, _handle: &str) -> Option<StartWait> {
+        None
+    }
+
     /// Re-read whatever decides where the next launch runs (the platform's
     /// runtime choice and the VM settings), so a change applies without a
     /// restart. Called before sizes are listed and before a launch.
@@ -346,6 +354,15 @@ pub trait SessionDriver: Send + Sync {
     }
 }
 
+/// How long a starting session may take, from its launch, before the wait for
+/// it fails ([`SessionDriver::start_wait`]), and why, for the failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartWait {
+    pub within: std::time::Duration,
+    /// What makes it slow, for a person: `boot volume from a 16 GiB image`.
+    pub why: String,
+}
+
 /// How far a starting session's runtime has come. A wire contract: each one's
 /// [`LaunchStage::as_str`] is the readiness run's `progress`, which the portal
 /// words as the step it shows.
@@ -356,6 +373,9 @@ pub enum LaunchStage {
     /// Placed; the kubelet attaches and mounts the workspace volume and
     /// creates the container (`ContainerCreating`).
     AttachingVolume,
+    /// A virtual machine's disk is being made from its guest image (Cinder
+    /// copying the image onto the boot volume): minutes for a large image.
+    CreatingDisk,
     Booting,
     /// The container runs: the workspace is prepared and the IDE boots
     /// behind the gate until the readiness probe passes.
@@ -367,6 +387,7 @@ impl LaunchStage {
         match self {
             Self::Scheduling => "scheduling",
             Self::AttachingVolume => "attaching_volume",
+            Self::CreatingDisk => "creating_disk",
             Self::Booting => "booting",
             Self::StartingEditor => "starting_editor",
         }
@@ -404,7 +425,8 @@ pub enum CredentialChange {
     Retain(serde_json::Value),
 }
 
-/// Bound to one registered kit by the host. No secret read or arbitrary key.
+/// Bound to one registered kit by the host. No arbitrary key; the secret is
+/// lent only to the kit's own server side ([`SettingsStore::credential`]).
 #[async_trait]
 pub trait SettingsStore: Send + Sync {
     async fn current(
@@ -417,6 +439,18 @@ pub trait SettingsStore: Send + Sync {
         settings: serde_json::Value,
         change: CredentialChange,
     ) -> anyhow::Result<PlatformSettings>;
+    /// The stored credential, for the kit's own calls to its provider on a
+    /// platform administrator's behalf (discovering the cloud, checking
+    /// readiness: ADR-0096 amendment 2026-12-29). Platform administrators
+    /// only, like the rest of this store; the kit never puts it in a
+    /// response. A host that does not lend it answers an error.
+    async fn credential(
+        &self,
+        caller: &toolkit_security::SecurityContext,
+    ) -> anyhow::Result<Option<(String, String)>> {
+        let _ = caller;
+        anyhow::bail!("this host does not lend the stored credential")
+    }
 }
 
 /// Only the session driver gets the credential at initialization. Launch records
@@ -427,20 +461,25 @@ pub trait DriverStorage: Send + Sync {
     async fn launch(&self, id: Uuid) -> anyhow::Result<Option<Vec<u8>>>;
     async fn create(&self, id: Uuid, record: Vec<u8>) -> anyhow::Result<()>;
     async fn remove(&self, id: Uuid) -> anyhow::Result<()>;
+    /// Replace the stored settings with `settings`, keeping the credential,
+    /// only while they are still exactly `expected`: for a value the kit
+    /// derives on its own, with no administrator's request to carry it (the
+    /// guest image a background sync published). `Ok(false)`: they changed
+    /// meanwhile, and nothing is written. A host that does not let the kit
+    /// write answers an error.
+    async fn record(
+        &self,
+        expected: &serde_json::Value,
+        settings: serde_json::Value,
+    ) -> anyhow::Result<bool> {
+        let _ = (expected, settings);
+        anyhow::bail!("this host does not let the kit record derived settings")
+    }
 }
 
 /// Configuration and optional application credential supplied once at startup.
 pub type DriverConfig = (serde_json::Value, Option<(String, String)>);
 
-/// What a session must be told of the code it opens that only a kit knows,
-/// as entries of the session's container environment: the vendor-code kit's
-/// revision of a vendor's code imported into the repository
-/// (`STUDIO_VENDOR_REVISION`, which the Glasshouse answers filter reads:
-/// ADR-0094 D11, #1320). Contributed on the ClientHub by that kit; absent, a
-/// session is told nothing and the filter counts every tracked code file as
-/// the vendor's. Asked as the person launching, for the session's
-/// `workspace_id` and the repository it opens (`repository_url`, as the
-/// workspace's root names it). Only revisions, never content.
 /// The entry of [`SessionCodeOrigin::origin_env`] that names the revisions of
 /// a vendor's code imported into the repository, comma-separated.
 pub const VENDOR_REVISION_ENV: &str = "STUDIO_VENDOR_REVISION";
@@ -461,13 +500,23 @@ pub fn vendor_revisions(entries: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// What a session must be told of the code it opens that only a kit knows,
+/// as entries of the session's container environment: the vendor-code kit's
+/// revision of a vendor's code imported into the repository
+/// (`STUDIO_VENDOR_REVISION`, which the Glasshouse answers filter reads:
+/// ADR-0094 D11, #1320). Contributed on the ClientHub by that kit; absent, a
+/// session is told nothing and the filter counts every tracked code file as
+/// the vendor's. Asked as the person launching, for the session's
+/// `workspace_id` and every repository it opens (`repository_urls`: the
+/// workspace's root, when it names one, and each git source, as configured;
+/// #1333). Only revisions, never content.
 #[async_trait]
 pub trait SessionCodeOrigin: Send + Sync {
     async fn origin_env(
         &self,
         caller: &toolkit_security::SecurityContext,
         workspace_id: Uuid,
-        repository_url: &str,
+        repository_urls: &[String],
     ) -> Vec<String>;
 }
 

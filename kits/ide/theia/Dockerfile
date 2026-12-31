@@ -252,6 +252,10 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
 # runtime together with its isolated venv and expose only `cfs` on PATH.
 COPY --from=cfs /usr/local/ /usr/local/
 COPY --from=cfs /opt/cfs/ /opt/cfs/
+# The same Python runs the agent guard's locked shell (opencode/glasshouse-guard/shell/bash, which looks for
+# /usr/local/bin/python3). Without it the guard finds no Landlock and runs no agent command under a boundary
+# policy, so the build fails instead.
+RUN /usr/local/bin/python3 -I -c "import ctypes; ctypes.CDLL(None, use_errno=True).syscall"
 # The proxy updates cache provenance before it runs a command. The cache must
 # therefore be writable by the non-root `node` session user; otherwise even
 # `cfs init` fails before it reaches the project checkout.
@@ -669,9 +673,12 @@ ENTRYPOINT ["/bin/bash", "/usr/local/bin/glasshouse-session-entrypoint"]
 # without root. The seed is not Learn's 10.30.2 on purpose: that release
 # bundles tar 7.5.9 and cross-spawn 7.0.6 in dist/node_modules, both CRITICAL
 # in the image scan; 10.34.10 bundles tar 7.5.24 and cross-spawn 7.1.2. Learn
-# still gets its own pin, fetched into the cache on its first `pnpm`.
+# still gets its own pin, fetched into the cache on its first `pnpm`. The
+# agent's commands cannot write /opt (the guard's Landlock lock): the guard
+# gives them COREPACK_HOME in their scratch folder, seeded from this cache,
+# so the seeded pnpm works offline and another pin is fetched there.
 # A mirror token, if one is ever needed, is GLASSHOUSE_NPM_TOKEN in the
-# session's environment, referenced from ~/.npmrc at session start
+# session's environment, written into ~/.npmrc (0600) at session start
 # (session-entrypoint); nothing of it is in the image.
 FROM rust AS glasshouse
 USER root
@@ -730,9 +737,13 @@ RUN rm -rf /app/node_modules/@openai/codex-sdk \
 # The Glasshouse guard the agent runs under, where the session cannot change
 # it (#1303): /app belongs to the session's user, so the guard the IDE loads
 # is a root-owned, read-only copy, named by STUDIO_GLASSHOUSE_GUARD (the
-# IDE's environment, which nothing in the session sets).
-COPY --chown=root:root studio/opencode/glasshouse-guard/index.js studio/opencode/glasshouse-guard/lists.js /opt/glasshouse-guard/
-RUN chmod 0555 /opt/glasshouse-guard && chmod 0444 /opt/glasshouse-guard/index.js /opt/glasshouse-guard/lists.js
+# IDE's environment, which nothing in the session sets). Its Landlock launcher
+# and locked shell go beside it, where the guard looks for them: without them
+# it finds no Landlock and runs no agent command.
+COPY --chown=root:root studio/opencode/glasshouse-guard/index.js studio/opencode/glasshouse-guard/lists.js studio/opencode/glasshouse-guard/landlock.py /opt/glasshouse-guard/
+COPY --chown=root:root studio/opencode/glasshouse-guard/shell/bash /opt/glasshouse-guard/shell/bash
+RUN chmod 0555 /opt/glasshouse-guard /opt/glasshouse-guard/shell /opt/glasshouse-guard/shell/bash \
+    && chmod 0444 /opt/glasshouse-guard/index.js /opt/glasshouse-guard/lists.js /opt/glasshouse-guard/landlock.py
 # OpenCode through a root-owned wrapper (docker/glasshouse-opencode.sh): under
 # the boundary it reads its global configuration from an empty directory the
 # session's user cannot write, not from ~/.config/opencode (#1303).

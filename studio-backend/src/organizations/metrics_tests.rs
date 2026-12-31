@@ -165,3 +165,201 @@ fn the_board_says_the_repository_metrics_under_both_names() {
     assert_eq!(json["repository_metrics"]["state"], "absent");
     assert_eq!(json["insight"], json["repository_metrics"]);
 }
+
+// ── In time, and once ────────────────────────────────────────────────────────
+
+mod in_time {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration as StdDuration;
+
+    use async_trait::async_trait;
+    use studio_kit_ports::metering::{MeterSource, MeteredItem};
+    use toolkit::client_hub::ClientHub;
+
+    use super::*;
+
+    fn ctx() -> SecurityContext {
+        SecurityContext::builder()
+            .subject_id(Uuid::from_u128(0xADA))
+            .subject_tenant_id(ORG)
+            .build()
+            .unwrap()
+    }
+
+    /// A meter that says one priced item per window and counts how it was
+    /// asked.
+    struct Counting {
+        windows: AtomicUsize,
+        reads: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl MeterSource for Counting {
+        async fn may_view(&self, _: &ClientHub, _: &SecurityContext, _: Uuid) -> bool {
+            true
+        }
+        async fn spent(
+            &self,
+            _: &ClientHub,
+            _: &SecurityContext,
+            _: Uuid,
+            _: OffsetDateTime,
+            _: OffsetDateTime,
+        ) -> anyhow::Result<Metered> {
+            self.windows.fetch_add(1, Ordering::SeqCst);
+            Ok(Metered {
+                currency: "USD".into(),
+                items: vec![MeteredItem {
+                    tenant: P1,
+                    cost: Some(1.0),
+                    item: "anthropic/model".into(),
+                }],
+            })
+        }
+        async fn spent_periods(
+            &self,
+            hub: &ClientHub,
+            ctx: &SecurityContext,
+            org: Uuid,
+            periods: &[(OffsetDateTime, OffsetDateTime)],
+        ) -> anyhow::Result<Vec<Metered>> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            let mut out = Vec::new();
+            for &(f, t) in periods {
+                out.push(self.spent(hub, ctx, org, f, t).await?);
+            }
+            Ok(out)
+        }
+    }
+
+    static COUNTING: Counting = Counting {
+        windows: AtomicUsize::new(0),
+        reads: AtomicUsize::new(0),
+    };
+    static COUNTING_METER: CostMeter = CostMeter {
+        gear: "test-counting",
+        order: 0,
+        source: &COUNTING,
+    };
+
+    /// A meter that never answers.
+    struct Hanging;
+
+    #[async_trait]
+    impl MeterSource for Hanging {
+        async fn may_view(&self, _: &ClientHub, _: &SecurityContext, _: Uuid) -> bool {
+            true
+        }
+        async fn spent(
+            &self,
+            _: &ClientHub,
+            _: &SecurityContext,
+            _: Uuid,
+            _: OffsetDateTime,
+            _: OffsetDateTime,
+        ) -> anyhow::Result<Metered> {
+            std::future::pending().await
+        }
+    }
+
+    static HANGING: Hanging = Hanging;
+    static HANGING_METER: CostMeter = CostMeter {
+        gear: "test-hanging",
+        order: 0,
+        source: &HANGING,
+    };
+
+    #[tokio::test]
+    async fn the_meters_are_asked_once_for_every_window_of_the_board() {
+        let span = span(Range::Week, datetime!(2026-10-08 12:00 UTC));
+        let read = read_spend(
+            async { vec![&COUNTING_METER] },
+            &ClientHub::new(),
+            &ctx(),
+            ORG,
+            &span,
+            StdDuration::from_secs(5),
+        )
+        .await;
+        let (previous, buckets) = read.expect("shown").expect("read");
+        assert_eq!(COUNTING.reads.load(Ordering::SeqCst), 1);
+        assert_eq!(COUNTING.windows.load(Ordering::SeqCst), 8);
+        assert_eq!(buckets.len(), 7);
+        assert_eq!(previous.items.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn no_meter_the_caller_may_see_through_is_hidden() {
+        let span = span(Range::Week, datetime!(2026-10-08 12:00 UTC));
+        let read = read_spend(
+            async { Vec::new() },
+            &ClientHub::new(),
+            &ctx(),
+            ORG,
+            &span,
+            StdDuration::from_secs(5),
+        )
+        .await;
+        assert!(read.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_meter_that_does_not_answer_in_time_is_unread_not_waited_for() {
+        let span = span(Range::Quarter, datetime!(2026-10-08 12:00 UTC));
+        let started = std::time::Instant::now();
+        let read = read_spend(
+            async { vec![&HANGING_METER] },
+            &ClientHub::new(),
+            &ctx(),
+            ORG,
+            &span,
+            StdDuration::from_millis(50),
+        )
+        .await;
+        assert_eq!(read.map(|r| r.err()), Some(Some(Unread::TimedOut)));
+        assert!(started.elapsed() < StdDuration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn callers_asking_at_once_wait_for_one_read() {
+        let kept: Arc<Kept<u8, u32>> = Arc::new(Kept::new(8));
+        let reads = Arc::new(AtomicUsize::new(0));
+        let callers = (0..20).map(|_| {
+            let kept = Arc::clone(&kept);
+            let reads = Arc::clone(&reads);
+            tokio::spawn(async move {
+                kept.get_or_compute(1, || async {
+                    reads.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(StdDuration::from_millis(50)).await;
+                    Ok::<_, ()>((7, StdDuration::from_secs(60)))
+                })
+                .await
+            })
+        });
+        for answer in futures_util::future::join_all(callers).await {
+            assert_eq!(answer.unwrap(), Ok(7));
+        }
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert!(kept.turns.lock().unwrap().is_empty(), "the turn is let go");
+    }
+
+    #[tokio::test]
+    async fn a_refusal_is_not_kept_and_an_answer_lasts_as_long_as_it_says() {
+        let kept: Kept<u8, u32> = Kept::new(8);
+        let refused: Result<u32, &str> = kept.get_or_compute(1, || async { Err("no") }).await;
+        assert_eq!(refused, Err("no"));
+        let first = kept
+            .get_or_compute(1, || async { Ok::<_, ()>((1, StdDuration::ZERO)) })
+            .await;
+        assert_eq!(first, Ok(1));
+        // Kept for no time at all: the next caller reads again.
+        let second = kept
+            .get_or_compute(1, || async { Ok::<_, ()>((2, StdDuration::from_secs(60))) })
+            .await;
+        assert_eq!(second, Ok(2));
+        let third = kept
+            .get_or_compute(1, || async { Ok::<_, ()>((3, StdDuration::from_secs(60))) })
+            .await;
+        assert_eq!(third, Ok(2));
+    }
+}

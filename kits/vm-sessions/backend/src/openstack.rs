@@ -19,10 +19,56 @@ pub struct CloudApi {
     local: Option<String>,
 }
 
-struct Catalog<'a> {
+/// A signed-in session on the cloud: the token's service catalogue and the
+/// project the application credential is bound to. Shared with the
+/// Studio-managed security group and the readiness checks.
+pub(crate) struct Catalog<'a> {
+    pub(crate) http: &'a Client,
+    pub(crate) services: Value,
+    pub(crate) token: reqwest::header::HeaderValue,
+    /// The credential's project: its id and name.
+    pub project: (Uuid, String),
+}
+
+/// Sign in with an application credential at an identity endpoint
+/// (`https://<host>/v3`, with or without the version).
+pub(crate) async fn sign_in<'a>(
     http: &'a Client,
-    services: Value,
-    token: reqwest::header::HeaderValue,
+    auth_url: &str,
+    credential: &(String, String),
+) -> Result<Catalog<'a>> {
+    let root = auth_url.trim_end_matches('/').trim_end_matches("/v3");
+    let result = http
+        .post(format!("{root}/v3/auth/tokens"))
+        .json(&json!({
+            "auth":{"identity":{"methods":["application_credential"],"application_credential":{
+                "id":credential.0,"secret":credential.1
+            }}}
+        }))
+        .send()
+        .await
+        .map_err(|_| anyhow!("identity service unavailable"))?;
+    ensure!(
+        result.status().is_success(),
+        "application credential rejected"
+    );
+    let mut token = result
+        .headers()
+        .get("x-subject-token")
+        .ok_or_else(|| anyhow!("missing identity response"))?
+        .clone();
+    token.set_sensitive(true);
+    let body: Value = result.json().await?;
+    let project = &body["token"]["project"];
+    Ok(Catalog {
+        http,
+        services: body["token"]["catalog"].clone(),
+        token,
+        project: (
+            uuid(&project["id"])?,
+            project["name"].as_str().unwrap_or_default().to_owned(),
+        ),
+    })
 }
 
 impl CloudApi {
@@ -35,7 +81,7 @@ impl CloudApi {
             local: None,
         })
     }
-    async fn auth(&self) -> Result<Catalog<'_>> {
+    pub(crate) async fn auth(&self) -> Result<Catalog<'_>> {
         #[cfg(test)]
         if let Some(url) = &self.local {
             return Ok(Catalog {
@@ -43,6 +89,7 @@ impl CloudApi {
                 services: Value::Array(["volumev3","image","compute","network"].map(|kind|
                     json!({"type":kind,"endpoints":[{"interface":"public","url":url}]})).into()),
                 token: reqwest::header::HeaderValue::from_static(""),
+                project: (Uuid::nil(), String::new()),
             });
         }
         let Provider::OpenStack {
@@ -51,49 +98,266 @@ impl CloudApi {
         else {
             anyhow::bail!("expected cloud settings")
         };
-        let root = auth_url.trim_end_matches('/').trim_end_matches("/v3");
-        let result = self
-            .http
-            .post(format!("{root}/v3/auth/tokens"))
-            .json(&json!({
-                "auth":{"identity":{"methods":["application_credential"],"application_credential":{
-                    "id":self.credential.0,"secret":self.credential.1
-                }}}
-            }))
-            .send()
-            .await
-            .map_err(|_| anyhow!("identity service unavailable"))?;
+        let catalog = sign_in(&self.http, auth_url, &self.credential).await?;
         ensure!(
-            result.status().is_success(),
-            "application credential rejected"
-        );
-        let mut token = result
-            .headers()
-            .get("x-subject-token")
-            .ok_or_else(|| anyhow!("missing identity response"))?
-            .clone();
-        token.set_sensitive(true);
-        let body: Value = result.json().await?;
-        ensure!(
-            uuid(&body["token"]["project"]["id"])? == *project,
+            project.is_none_or(|id| catalog.project.0 == id),
             "unexpected project"
         );
-        Ok(Catalog {
-            http: &self.http,
-            services: body["token"]["catalog"].clone(),
-            token,
-        })
+        Ok(catalog)
     }
 }
 
-fn uuid(v: &Value) -> Result<Uuid> {
+impl CloudApi {
+    /// The guest image a launch boots and its SHA-512
+    /// ([`crate::image_sync::effective_image`]): the administrator's own, or
+    /// this release's as Studio synced it.
+    fn guest_image(&self) -> Result<(Uuid, String)> {
+        self.settings.provider.cloud()?;
+        crate::image_sync::effective_image(&self.settings).ok_or_else(|| {
+            anyhow!(
+                "VM sessions are not ready: the guest image of this Studio release is not synced \
+                 yet; it syncs in the background (vm_image_sync shows its progress)"
+            )
+        })
+    }
+
+    /// Whether `image` is active in Glance with `sha512` as its own hash.
+    async fn verified(&self, image: Uuid, sha512: &str) -> Result<bool> {
+        let info = self
+            .auth()
+            .await?
+            .get("image", &format!("images/{image}"))
+            .await?;
+        Ok(info["status"] == "active"
+            && info["os_hash_algo"] == "sha512"
+            && info["os_hash_value"] == sha512)
+    }
+
+    /// The session server behind a handle (`<server>:<port>`), as Nova shows
+    /// it; `None` once it is gone.
+    async fn server(&self, handle: &str) -> Result<Option<Value>> {
+        let (id, _) = handle
+            .split_once(':')
+            .ok_or_else(|| anyhow!("invalid handle"))?;
+        Ok(self
+            .auth()
+            .await?
+            .call("compute", Method::GET, &format!("servers/{id}"), None)
+            .await?
+            .map(|body| body["server"].clone()))
+    }
+
+    /// The settings the client was built with.
+    pub(crate) fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// The security group the settings name for sessions, `None` where Studio
+    /// manages it ([`crate::security_group`]): unset, or the id of Studio's
+    /// own group (the readiness check records it there), which carries
+    /// Studio's name and tags. Any other group, or one Studio cannot tell
+    /// is its own, is the administrator's: only checked, never changed.
+    pub(crate) async fn named_group(&self, api: &Catalog<'_>) -> Option<Uuid> {
+        let Provider::OpenStack {
+            security_group: Some(id),
+            ..
+        } = &self.settings.provider
+        else {
+            return None;
+        };
+        match self.managed_group(api).await {
+            Ok(Some(group)) if uuid(&group["id"]).is_ok_and(|m| m == *id) => None,
+            _ => Some(*id),
+        }
+    }
+
+    /// Studio's own session group, if it exists (`security_group` of
+    /// Neutron's answer).
+    async fn managed_group(&self, api: &Catalog<'_>) -> Result<Option<Value>> {
+        let installation = crate::security_group::installation();
+        crate::security_group::find(
+            api,
+            &crate::security_group::session_group_name(&installation),
+            &crate::security_group::session_tags(&installation),
+        )
+        .await
+    }
+
+    /// The session group's rules as Studio wants them where it manages the
+    /// group: the backend's ingress on `port` (once its address is known),
+    /// the gateway, the egress list.
+    pub(crate) fn managed_rules(&self, port: u16) -> Result<Vec<crate::security_group::Rule>> {
+        let gateway = self
+            .settings
+            .gateway_url
+            .as_deref()
+            .filter(|_| self.settings.egress_allow.is_some())
+            .map(crate::security_group::gateway_target)
+            .transpose()?;
+        let allow = self.settings.egress_allow.as_deref();
+        match self.settings.backend_source() {
+            Ok(source) => crate::security_group::session_rules(&source, port, gateway, allow),
+            // The readiness probe detects the address after this group is
+            // set up; until then the group admits nobody.
+            Err(_) => crate::security_group::egress_rules(gateway, allow),
+        }
+    }
+
+    /// Create or reconcile the Studio-managed session group; `None` where the
+    /// settings name another one, which Studio never changes.
+    pub(crate) async fn reconcile_group(
+        &self,
+        api: &Catalog<'_>,
+        port: u16,
+    ) -> Result<Option<crate::security_group::Outcome>> {
+        if self.named_group(api).await.is_some() {
+            return Ok(None);
+        }
+        let installation = crate::security_group::installation();
+        crate::security_group::ensure(
+            api,
+            &crate::security_group::session_group_name(&installation),
+            &crate::security_group::session_tags(&installation),
+            &self.managed_rules(port)?,
+        )
+        .await
+        .map(Some)
+    }
+
+    /// The session group as it stands (`security_group` of Neutron's answer),
+    /// without changing it: the named one, or the managed one if it exists.
+    pub(crate) async fn read_session_group(&self, api: &Catalog<'_>) -> Result<Option<Value>> {
+        if let Some(id) = self.named_group(api).await {
+            return Ok(Some(
+                api.get("network", &format!("security-groups/{id}")).await?["security_group"]
+                    .clone(),
+            ));
+        }
+        self.managed_group(api).await
+    }
+
+    /// The group a session port joins, checked for this launch: a named group
+    /// must already admit the backend alone (and close egress where the list
+    /// is set); a managed one is reconciled first, then checked the same way.
+    async fn session_group(&self, api: &Catalog<'_>, port: u16) -> Result<Uuid> {
+        let named = self.named_group(api).await;
+        if named.is_none() {
+            self.reconcile_group(api, port).await?;
+        }
+        let group = match named {
+            Some(id) => {
+                api.get("network", &format!("security-groups/{id}")).await?["security_group"]
+                    .clone()
+            }
+            None => self
+                .managed_group(api)
+                .await?
+                .ok_or_else(|| anyhow!("the session security group is missing"))?,
+        };
+        self.check_session_rules(&group["security_group_rules"], port)?;
+        match named {
+            Some(id) => Ok(id),
+            None => uuid(&group["id"]),
+        }
+    }
+
+    /// A session group's rules as a launch needs them: the backend's ingress
+    /// alone, and where the installation closes egress, egress inside the
+    /// list (a group changed since the last answer stops the launch here too).
+    pub(crate) fn check_session_rules(&self, rules: &Value, port: u16) -> Result<()> {
+        let backend = self.settings.backend()?;
+        check_group(rules, &self.settings.backend_source()?, port)?;
+        if let Some(allow) = &self.settings.egress_allow {
+            ensure!(
+                crate::egress::group_closes(rules, backend, allow),
+                "the session security group does not close egress"
+            );
+        }
+        Ok(())
+    }
+
+    /// What a session group (`security_group` of Neutron's answer, `None`
+    /// when there is none) says of closed egress: ingress the backend's
+    /// alone, and every egress rule inside the installation's allow-list.
+    /// The one evaluation behind [`Cloud::egress_closed`] and the readiness
+    /// check `closed_egress`. An error when the backend address is unknown.
+    pub(crate) fn group_egress(&self, group: Option<&Value>) -> Result<GroupEgress> {
+        let Some(allow) = &self.settings.egress_allow else {
+            return Ok(GroupEgress::NoList);
+        };
+        let backend_ip = self.settings.backend()?;
+        let Some(group) = group else {
+            return Ok(GroupEgress::NoGroup);
+        };
+        let rules = &group["security_group_rules"];
+        let backend = self.settings.backend_source()?;
+        let wider = rules
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["direction"] == "ingress")
+            .find(|r| {
+                !(r["protocol"] == "tcp"
+                    && r["remote_ip_prefix"] == backend.as_str()
+                    && r["remote_group_id"].is_null()
+                    && r["port_range_min"] == r["port_range_max"])
+            });
+        if let Some(rule) = wider {
+            return Ok(GroupEgress::IngressBeyondBackend(rule.clone()));
+        }
+        Ok(match crate::egress::open_rules(rules, backend_ip, allow) {
+            None => GroupEgress::Unreadable,
+            Some(open) if open.is_empty() => GroupEgress::Closed,
+            Some(open) => GroupEgress::Opens(open.into_iter().cloned().collect()),
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn local(settings: Settings, url: String) -> Self {
+        Self {
+            settings,
+            http: client().build().unwrap(),
+            credential: Default::default(),
+            local: Some(url),
+        }
+    }
+}
+
+/// What a session group says of closed egress ([`CloudApi::group_egress`]).
+#[derive(Debug, PartialEq)]
+pub(crate) enum GroupEgress {
+    /// The settings name no allow-list: egress is not closed.
+    NoList,
+    /// There is no session group yet.
+    NoGroup,
+    /// An ingress rule admits more than the backend (the rule).
+    IngressBeyondBackend(Value),
+    /// The group's rules are not a list.
+    Unreadable,
+    /// These egress rules let out more than the list.
+    Opens(Vec<Value>),
+    /// Ingress the backend's alone, egress inside the list.
+    Closed,
+}
+
+pub(crate) fn uuid(v: &Value) -> Result<Uuid> {
     Ok(v.as_str()
         .ok_or_else(|| anyhow!("missing provider identifier"))?
         .parse()?)
 }
 
 impl Catalog<'_> {
-    async fn call(
+    /// Whether the catalogue lists a public endpoint of this service type.
+    pub(crate) fn has(&self, kind: &str) -> bool {
+        self.services
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s["type"] == kind || (kind == "volumev3" && s["type"] == "block-storage"))
+            .flat_map(|s| s["endpoints"].as_array().into_iter().flatten())
+            .any(|e| e["interface"] == "public" && e["url"].is_string())
+    }
+    pub(crate) async fn call(
         &self,
         kind: &str,
         method: Method,
@@ -128,12 +392,12 @@ impl Catalog<'_> {
         }
         response(req).await
     }
-    async fn get(&self, kind: &str, path: &str) -> Result<Value> {
+    pub(crate) async fn get(&self, kind: &str, path: &str) -> Result<Value> {
         self.call(kind, Method::GET, path, None)
             .await?
             .ok_or_else(|| anyhow!("missing {kind} resource"))
     }
-    async fn post(&self, kind: &str, path: &str, body: Value) -> Result<Value> {
+    pub(crate) async fn post(&self, kind: &str, path: &str, body: Value) -> Result<Value> {
         self.call(kind, Method::POST, path, Some(body))
             .await?
             .ok_or_else(|| anyhow!("missing {kind} resource"))
@@ -210,13 +474,43 @@ fn compute_microversion(body: Option<&Value>) -> &'static str {
     }
 }
 
-fn root_volume(image: Uuid, gib: u32, volume_type: Option<&str>) -> Value {
+pub(crate) fn root_volume(image: Uuid, gib: u32, volume_type: Option<&str>) -> Value {
     let mut root = json!({"uuid":image,"source_type":"image","destination_type":"volume",
         "boot_index":0,"volume_size":gib,"delete_on_termination":true});
     if let Some(kind) = volume_type {
         root["volume_type"] = json!(kind);
     }
     root
+}
+
+/// Where a session server is on its way up, from Nova's view of it. `BUILD`
+/// in `block_device_mapping` is Cinder making the boot volume from the guest
+/// image (and the workspace volume attaching): with a large image, minutes.
+fn stage_of(server: &Value) -> Result<Option<LaunchStage>> {
+    Ok(match server["status"].as_str() {
+        Some("BUILD") if server["OS-EXT-STS:task_state"] == "block_device_mapping" => {
+            Some(LaunchStage::CreatingDisk)
+        }
+        Some("BUILD") => Some(LaunchStage::Scheduling),
+        Some("ACTIVE") => Some(LaunchStage::Booting),
+        Some("ERROR") => {
+            return Err(NoCapacity {
+                detail: "server placement failed".into(),
+            }
+            .into());
+        }
+        _ => None,
+    })
+}
+
+/// Whether something accepts TCP on `ip:port` within a second.
+async fn listening(ip: std::net::Ipv4Addr, port: u16) -> bool {
+    tokio::time::timeout(
+        Duration::from_secs(1),
+        tokio::net::TcpStream::connect((ip, port)),
+    )
+    .await
+    .is_ok_and(|connected| connected.is_ok())
 }
 
 fn volume_type(provider: &Provider) -> Option<&str> {
@@ -226,7 +520,7 @@ fn volume_type(provider: &Provider) -> Option<&str> {
     }
 }
 
-fn check_group(rules: &Value, source: &str, port: u16) -> Result<()> {
+pub(crate) fn check_group(rules: &Value, source: &str, port: u16) -> Result<()> {
     let mut allowed = false;
     for rule in rules
         .as_array()
@@ -268,50 +562,29 @@ impl Cloud for CloudApi {
     /// every egress rule inside the installation's allow-list. Without a list
     /// the installation has not closed egress, so the answer is `false`.
     async fn egress_closed(&self) -> Result<bool> {
-        let (Some(allow), Provider::OpenStack { security_group, .. }) =
-            (&self.settings.egress_allow, &self.settings.provider)
-        else {
+        if self.settings.egress_allow.is_none() {
             return Ok(false);
-        };
-        let group = self
-            .auth()
-            .await?
-            .get("network", &format!("security-groups/{security_group}"))
-            .await?;
-        let rules = &group["security_group"]["security_group_rules"];
-        let backend = format!("{}/32", self.settings.backend_ip);
-        let ingress_backend_only = rules
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|r| r["direction"] == "ingress")
-            .all(|r| {
-                r["protocol"] == "tcp"
-                    && r["remote_ip_prefix"] == backend.as_str()
-                    && r["remote_group_id"].is_null()
-                    && r["port_range_min"] == r["port_range_max"]
-            });
-        Ok(ingress_backend_only
-            && crate::egress::group_closes(rules, self.settings.backend_ip, allow))
+        }
+        self.settings.backend()?;
+        let api = self.auth().await?;
+        let group = self.read_session_group(&api).await?;
+        Ok(self.group_egress(group.as_ref())? == GroupEgress::Closed)
+    }
+    /// On a settings change: the managed session group follows them now
+    /// rather than at the next launch.
+    async fn prepare(&self, port: u16) -> Result<()> {
+        let api = self.auth().await?;
+        self.reconcile_group(&api, port).await.map(|_| ())
     }
     async fn available(&self) -> Result<bool> {
-        let Provider::OpenStack { image, sha512, .. } = &self.settings.provider else {
+        let Provider::OpenStack { .. } = &self.settings.provider else {
             return Ok(false);
         };
-        let info = self
-            .auth()
-            .await?
-            .get("image", &format!("images/{image}"))
-            .await?;
-        Ok(info["status"] == "active"
-            && info["os_hash_algo"] == "sha512"
-            && info["os_hash_value"] == *sha512)
+        let (image, sha512) = self.guest_image()?;
+        self.verified(image, &sha512).await
     }
     async fn create(&self, spec: &LaunchSpec, size: &Size, launch: Uuid) -> Result<Machine> {
         let Provider::OpenStack {
-            network,
-            security_group,
-            image,
             boot_gib,
             volume_type,
             ..
@@ -319,8 +592,11 @@ impl Cloud for CloudApi {
         else {
             anyhow::bail!("expected cloud settings")
         };
+        let network = self.settings.provider.cloud()?.network;
+        // Picked once: the image checked is the image booted.
+        let (image, sha512) = self.guest_image()?;
         ensure!(
-            self.available().await?,
+            self.verified(image, &sha512).await?,
             "image unavailable or checksum mismatch"
         );
         let api = self.auth().await?;
@@ -334,25 +610,11 @@ impl Cloud for CloudApi {
             );
             Uuid::parse_str(id)?
         } else {
-            *image
+            image
         };
-        let group = api
-            .get("network", &format!("security-groups/{security_group}"))
+        let security_group = self
+            .session_group(&api, spec.runtime.container_port)
             .await?;
-        let rules = &group["security_group"]["security_group_rules"];
-        check_group(
-            rules,
-            &format!("{}/32", self.settings.backend_ip),
-            spec.runtime.container_port,
-        )?;
-        // Where the installation closes egress, a group changed since the last
-        // answer stops the launch here too.
-        if let Some(allow) = &self.settings.egress_allow {
-            ensure!(
-                crate::egress::group_closes(rules, self.settings.backend_ip, allow),
-                "the session security group does not close egress"
-            );
-        }
         let pooled = spec.labels.contains_key("cf.studio.pool");
         let mut mapping = vec![root_volume(image, *boot_gib, volume_type.as_deref())];
         let data = if pooled {
@@ -378,7 +640,7 @@ impl Cloud for CloudApi {
             let server=api.post("compute","servers",json!({"server":{
                 "name":name,"flavorRef":size.flavor,"networks":[{"port":port_id}],
                 "config_drive":true,"user_data":STANDARD.encode(data),"tags":["cf-studio-session"],
-                "metadata":{"cf.studio.launch_id":launch,"cf.studio.port_id":port_id,"cf.studio.fixed_ip":fixed,
+                "metadata":{"cf.studio.launch_id":launch,"cf.studio.port_id":port_id,"cf.studio.fixed_ip":fixed,"cf.studio.image":image,
                     "cf.studio.workspace_id":spec.labels["cf.studio.workspace_id"],"cf.studio.owner":spec.labels["cf.studio.owner"]},
                 "block_device_mapping_v2":mapping
             }})).await?;
@@ -431,12 +693,10 @@ impl Cloud for CloudApi {
             ensure!(fixed.is_private(), "invalid session address");
             let binding = api.get("network", &format!("ports/{port}")).await?;
             let binding = &binding["port"];
-            let Provider::OpenStack { network, .. } = &self.settings.provider else {
-                anyhow::bail!("expected cloud settings")
-            };
+            let network = self.settings.provider.cloud()?.network;
             ensure!(
                 binding["device_id"] == server["id"]
-                    && uuid(&binding["network_id"])? == *network
+                    && uuid(&binding["network_id"])? == network
                     && binding["fixed_ips"][0]["ip_address"] == meta["cf.studio.fixed_ip"],
                 "server port binding changed"
             );
@@ -450,32 +710,48 @@ impl Cloud for CloudApi {
         Ok(machines)
     }
     async fn state(&self, handle: &str) -> Result<Option<LaunchStage>> {
-        let (id, _) = handle
-            .split_once(':')
-            .ok_or_else(|| anyhow!("invalid handle"))?;
-        let Some(body) = self
+        match self.server(handle).await? {
+            Some(server) => stage_of(&server),
+            None => Ok(None),
+        }
+    }
+    async fn booted_image(&self, handle: &str) -> Result<Option<String>> {
+        // Recorded at creation; a server from before the record boots what a
+        // launch would pick.
+        let recorded = self
+            .server(handle)
+            .await?
+            .and_then(|s| s["metadata"]["cf.studio.image"].as_str().map(str::to_owned));
+        match recorded {
+            Some(image) => Ok(Some(image)),
+            None => Ok(Some(self.guest_image()?.0.to_string())),
+        }
+    }
+    async fn image_gib(&self, image: &str) -> Result<Option<u64>> {
+        let id: Uuid = image.parse()?;
+        let info = self
             .auth()
             .await?
-            .call("compute", Method::GET, &format!("servers/{id}"), None)
-            .await?
-        else {
+            .get("image", &format!("images/{id}"))
+            .await?;
+        Ok(Some(crate::boot::image_gib(&info)))
+    }
+    /// An ACTIVE server whose guest already listens on the session port is
+    /// starting its IDE (the session's gate answers before the IDE does).
+    async fn launch_stage(&self, handle: &str, port: u16) -> Result<Option<LaunchStage>> {
+        let Some(server) = self.server(handle).await? else {
             return Ok(None);
         };
-        let server = &body["server"];
-        Ok(match server["status"].as_str() {
-            Some("BUILD") if server["OS-EXT-STS:task_state"] == "block_device_mapping" => {
-                Some(LaunchStage::AttachingVolume)
-            }
-            Some("BUILD") => Some(LaunchStage::Scheduling),
-            Some("ACTIVE") => Some(LaunchStage::Booting),
-            Some("ERROR") => {
-                return Err(NoCapacity {
-                    detail: "server placement failed".into(),
-                }
-                .into());
-            }
-            _ => None,
-        })
+        let stage = stage_of(&server)?;
+        if stage == Some(LaunchStage::Booting)
+            && let Some(ip) = server["metadata"]["cf.studio.fixed_ip"]
+                .as_str()
+                .and_then(|s| s.parse::<std::net::Ipv4Addr>().ok())
+            && listening(ip, port).await
+        {
+            return Ok(Some(LaunchStage::StartingEditor));
+        }
+        Ok(stage)
     }
     async fn delete(&self, handle: &str) -> Result<()> {
         let (id, port) = handle
@@ -500,6 +776,31 @@ impl Cloud for CloudApi {
     }
 }
 
+#[tokio::test]
+async fn a_session_server_says_its_disk_boot_and_ide_apart() {
+    let stage = |s: Value| stage_of(&s).unwrap();
+    assert_eq!(
+        stage(json!({"status": "BUILD", "OS-EXT-STS:task_state": "block_device_mapping"})),
+        Some(LaunchStage::CreatingDisk)
+    );
+    assert_eq!(
+        stage(json!({"status": "BUILD", "OS-EXT-STS:task_state": "scheduling"})),
+        Some(LaunchStage::Scheduling)
+    );
+    assert_eq!(
+        stage(json!({"status": "ACTIVE"})),
+        Some(LaunchStage::Booting)
+    );
+    assert_eq!(stage(json!({"status": "SHUTOFF"})), None);
+    assert!(stage_of(&json!({"status": "ERROR"})).is_err());
+    // The guest listening on the session port: the IDE is starting.
+    let open = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = open.local_addr().unwrap().port();
+    assert!(listening(std::net::Ipv4Addr::LOCALHOST, port).await);
+    drop(open);
+    assert!(!listening(std::net::Ipv4Addr::LOCALHOST, port).await);
+}
+
 #[test]
 fn metadata_and_broad_ingress_are_rejected() {
     let mut rules = json!([{"direction":"ingress","protocol":"tcp","port_range_min":3003,"port_range_max":3003,"remote_ip_prefix":"10.0.0.1/32"}]);
@@ -518,11 +819,11 @@ async fn nova_uses_verified_image_and_releases_only_the_private_port() {
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
-        project: Uuid::from_u128(1),
-        network: Uuid::from_u128(2),
-        security_group: Uuid::from_u128(3),
-        image: Uuid::from_u128(4),
-        sha512: "a".repeat(128),
+        project: Some(Uuid::from_u128(1)),
+        network: Some(Uuid::from_u128(2)),
+        security_group: Some(Uuid::from_u128(3)),
+        image: Some(Uuid::from_u128(4)),
+        sha512: Some("a".repeat(128)),
         boot_gib: 40,
         volume_type: Some("standard".into()),
     };
@@ -598,6 +899,7 @@ async fn cinder_creates_a_workspace_disk_and_waits_for_available() {
         http: &http,
         services: json!([{"type":"volumev3","endpoints":[{"interface":"public","url":local}]}]),
         token: reqwest::header::HeaderValue::from_static(""),
+        project: (Uuid::nil(), String::new()),
     };
     let (_, new) = api
         .volume(&crate::fake::launch(), 20, false, None)
@@ -619,11 +921,11 @@ async fn mismatched_linux_or_windows_pin_stops_before_provisioning() {
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
-        project: Uuid::from_u128(1),
-        network: Uuid::from_u128(2),
-        security_group: Uuid::from_u128(3),
-        image: Uuid::from_u128(4),
-        sha512: "b".repeat(128),
+        project: Some(Uuid::from_u128(1)),
+        network: Some(Uuid::from_u128(2)),
+        security_group: Some(Uuid::from_u128(3)),
+        image: Some(Uuid::from_u128(4)),
+        sha512: Some("b".repeat(128)),
         boot_gib: crate::settings::DEFAULT_BOOT_GIB,
         volume_type: None,
     };
@@ -637,7 +939,7 @@ async fn mismatched_linux_or_windows_pin_stops_before_provisioning() {
     let spec = crate::fake::launch();
     assert!(api.create(&spec, &size, Uuid::nil()).await.is_err());
     if let Provider::OpenStack { sha512, .. } = &mut api.settings.provider {
-        *sha512 = "a".repeat(128);
+        *sha512 = Some("a".repeat(128));
     }
     size.windows_image = Some(Uuid::from_u128(9).to_string());
     size.windows_sha512 = Some("b".repeat(128));
@@ -657,11 +959,11 @@ async fn a_pooled_server_boots_from_its_root_volume_alone() {
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
-        project: Uuid::from_u128(1),
-        network: Uuid::from_u128(2),
-        security_group: Uuid::from_u128(3),
-        image: Uuid::from_u128(4),
-        sha512: "a".repeat(128),
+        project: Some(Uuid::from_u128(1)),
+        network: Some(Uuid::from_u128(2)),
+        security_group: Some(Uuid::from_u128(3)),
+        image: Some(Uuid::from_u128(4)),
+        sha512: Some("a".repeat(128)),
         boot_gib: 60,
         volume_type: None,
     };
@@ -705,11 +1007,11 @@ async fn a_typed_pooled_server_asks_for_the_microversion_that_takes_the_type() {
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
-        project: Uuid::from_u128(1),
-        network: Uuid::from_u128(2),
-        security_group: Uuid::from_u128(3),
-        image: Uuid::from_u128(4),
-        sha512: "a".repeat(128),
+        project: Some(Uuid::from_u128(1)),
+        network: Some(Uuid::from_u128(2)),
+        security_group: Some(Uuid::from_u128(3)),
+        image: Some(Uuid::from_u128(4)),
+        sha512: Some("a".repeat(128)),
         boot_gib: 60,
         volume_type: Some("lowlatency".into()),
     };
@@ -740,11 +1042,11 @@ async fn the_session_group_answers_whether_egress_is_closed() {
     let mut settings = crate::fake::settings();
     settings.provider = Provider::OpenStack {
         auth_url: "https://keystone.example.com".into(),
-        project: Uuid::from_u128(1),
-        network: Uuid::from_u128(2),
-        security_group: Uuid::from_u128(3),
-        image: Uuid::from_u128(4),
-        sha512: "a".repeat(128),
+        project: Some(Uuid::from_u128(1)),
+        network: Some(Uuid::from_u128(2)),
+        security_group: Some(Uuid::from_u128(3)),
+        image: Some(Uuid::from_u128(4)),
+        sha512: Some("a".repeat(128)),
         boot_gib: 40,
         volume_type: None,
     };

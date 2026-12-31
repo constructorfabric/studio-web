@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 const { service } = vi.hoisted(() => ({ service: {} as Record<string, unknown> }));
@@ -10,6 +10,8 @@ vi.mock('@gears-frontx/react', async (importOriginal) => ({
 import type { Run } from '../../api/types';
 import { GraphStatus, runLine } from './GraphStatus';
 
+/** How often GraphStatus reads a run that goes on (GraphStatus.tsx). */
+const POLL_MS = 4000;
 const t = ((key: string) => key) as unknown as Parameters<typeof runLine>[1];
 const run = (progress: Run['progress']): Run => ({ id: 'r', job: 'review', state: 'running', error: null, result: null, progress });
 
@@ -169,11 +171,21 @@ describe('GraphStatus', () => {
       }),
       startRun: () => ({ fetch: () => Promise.reject(new Error('busy')) }),
     });
-    render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} t={t} />);
-    expect(await screen.findByText('run_cancel')).toBeTruthy();
-    // a later read fails: the run is still shown as going
-    await waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: 6000 });
-    expect(screen.getByText('run_cancel')).toBeTruthy();
-  }, 10000);
+    // The screen reads a run that goes on every POLL_MS; the fake clock jumps that wait.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<GraphStatus projectId="p1" nodes={10} onChanged={() => undefined} t={t} />);
+      expect(await screen.findByText('run_cancel')).toBeTruthy();
+      expect(reads).toBe(1);
+      // a later read fails: the run is still shown as going
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(POLL_MS);
+      });
+      await waitFor(() => expect(reads).toBeGreaterThan(1));
+      expect(screen.getByText('run_cancel')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { Deployment, ProjectPath } from '../api/types';
 import { environmentDeploys, versionOf } from './overview-deploys';

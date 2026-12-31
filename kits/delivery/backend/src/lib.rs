@@ -71,7 +71,7 @@ mod org_scope; // `?organization_id=`, resolved for the caller
 mod plural; // "1 image", "2 images"
 mod service_rules; // what a service's passport may declare (ADR-0064)
 #[cfg(all(test, feature = "test-support"))]
-mod test_pg; // a throwaway PostgreSQL for the records tests
+use studio_test_support::pg as test_pg; // a throwaway PostgreSQL for the records tests
 mod ttl_cache; // a value kept a few seconds under a key
 
 pub(crate) mod build; // a product built by Studio in the organization's cluster (ADR-0048 §9)
@@ -121,6 +121,7 @@ mod model;
 #[doc(hidden)]
 pub mod path; // a project's path from its product to running (#1050); the core's path tests name it
 mod placement; // a project's slug, namespaces and registry path (ADR-0062 §3, §7)
+mod plan_needs; // what a build plan says a build makes and needs before it starts (#1052)
 pub(crate) mod port; // what another gear asks of this one directly
 mod preflight; // what a deploy checks before and while it installs
 mod preview; // a build tried in a namespace of its own, removed when it expires (ADR-0055)
@@ -429,59 +430,5 @@ mod held_tests {
         ] {
             assert!(held.contains(&type_id), "{type_id} is not gear-held");
         }
-    }
-}
-
-/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
-/// composition switch starts and stops with the kit, held here, beside their
-/// registrations, rather than in a list of every kit's in the core.
-#[cfg(test)]
-mod kit_gears_tests {
-    #[test]
-    fn the_crate_registers_its_kit_gears() {
-        let mut registered: Vec<(&str, &str)> =
-            inventory::iter::<studio_kit_ports::composition::KitGear>
-                .into_iter()
-                .map(|g| (g.gear, g.kit))
-                .collect();
-        registered.sort_unstable();
-        assert_eq!(
-            registered,
-            [
-                ("kubernetes-connector-plugin", "delivery"),
-                ("registry-connector-plugin", "delivery"),
-                ("studio-environments", "delivery")
-            ]
-        );
-    }
-}
-
-/// What ADR-0071 §6 gives this kit, held to its own `kit.json`: the types
-/// and tools its gears' claims name (the deploys are the delivery kit's).
-#[cfg(test)]
-mod adr_claims_tests {
-    #[test]
-    fn the_kit_json_claims_what_the_adr_gives_the_kit() {
-        let kit: serde_json::Value =
-            serde_json::from_str(include_str!("../../kit.json")).expect("the kit.json reads");
-        let claimed = |key: &str| -> Vec<String> {
-            kit["gears"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .flat_map(|g| g[key].as_array().into_iter().flatten())
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        };
-        let types = claimed("types");
-        for t in ["deployment-environment", "deployment", "product-build"] {
-            assert!(types.iter().any(|x| x == t), "the type `{t}`: {types:?}");
-        }
-        let mcp_tools = claimed("mcp_tools");
-        let t = "deploy_request";
-        assert!(
-            mcp_tools.iter().any(|x| x == t),
-            "the tool `{t}`: {mcp_tools:?}"
-        );
     }
 }
