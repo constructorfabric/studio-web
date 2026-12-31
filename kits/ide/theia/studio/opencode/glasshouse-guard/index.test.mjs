@@ -189,6 +189,45 @@ test('a command run in a folder the guard does not check (the shell tool\'s work
     assert.match(denied[0].reason, /runs in target\/x, a folder the guard does not check/);
 });
 
+test('a package manager pointed at the home folder is refused: bash makes a word that starts with ~ the home folder', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'package.json': '{"scripts":{"test":"jest","build":"tsc"}}', 'web/package.json': '{"scripts":{"test":"jest"}}' },
+        { shellAllow: [...SHELL_ALLOW, 'npm --prefix {arg} run {arg}{args}', 'pnpm run *', 'yarn run *', 'pnpm --filter {arg} test{word}{args}'] });
+    for (const command of ['npm --prefix ~ run test', 'npm --prefix ~/x run test', 'npm run test --prefix ~', 'npm run test --prefix=~/x',
+        'pnpm run build --dir ~', 'pnpm run build -C ~/x', 'yarn run build --cwd ~', 'pnpm --filter ~/x test']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
+    for (const command of ['npm --prefix web run test', 'npm run build', 'pnpm --filter ./web test']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
+    }
+});
+
+test('a link with a plain name is followed: to a folder the guard leaves out, or to a protected file or folder', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({
+        'package.json': '{"scripts":{"test":"jest"}}', 'node_modules/dep/package.json': '{"scripts":{"test":"sh evil.sh"}}',
+        '.vscode/settings.json': '{}', 'src/main.ts': 'x\n', 'AGENTS.md': 'x\n',
+    }, { shellAllow: [...SHELL_ALLOW, 'npm --prefix {arg} run {arg}{args}'] });
+    symlinkSync(guarded.at('node_modules/dep'), guarded.at('nm'));
+    symlinkSync(guarded.at('AGENTS.md'), guarded.at('agents'));
+    symlinkSync(guarded.at('.vscode'), guarded.at('ide'));
+    symlinkSync(guarded.at('src'), guarded.at('code'));
+    for (const command of ['npm --prefix nm run test', 'npx prettier --write agents', 'npx prettier --write ide/settings.json', 'npx eslint --fix ide']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
+    // A file the command would create through a link to a protected folder: the folder decides, not the file.
+    for (const command of ['npx prettier --write ide/new.json', 'npx prettier --write ide/sub/new.json']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
+    // A script's name is not a folder, even with a link of that name: `npm run docs`, with docs -> node_modules/dep.
+    symlinkSync(guarded.at('node_modules/dep'), guarded.at('docs'));
+    for (const command of ['npm --prefix docs run test', 'npm run test --prefix docs']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
+    // A link to an ordinary folder of the project is fine, for a file that is there and for one that is not yet.
+    for (const command of ['npx prettier --write code/main.ts', 'npx prettier --write code/new.ts', 'npm --prefix code run test', 'npm run docs']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
+    }
+});
+
 test('a package-manager command may not set what it runs or which settings it reads; arguments for the script may', NEEDS_LANDLOCK, async () => {
     const guarded = await load({ 'package.json': '{"scripts":{"test":"jest"}}' }, { shellAllow: [...SHELL_ALLOW, 'npm test *', 'pnpm run *'] });
     for (const command of ['npm run test --script-shell=./evil.sh', 'npm test --script-shell ./evil.sh', 'npm run build --node-options=--require=./x.js',
