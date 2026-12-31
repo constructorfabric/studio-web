@@ -704,9 +704,10 @@ export default {
         const name = inside.split(sep).join("/");
         if (isProtected(name) || isProtected(`${name}/-`)) return name;
         // With links followed (agents -> AGENTS.md, ide/settings.json with ide -> .vscode): the workspace is its real
-        // path already, so a link to a protected file or folder shows as one.
+        // path already, so a link to a protected file or folder shows as one. A file the command would create
+        // (ide/settings.json before it exists) is followed through the links of its nearest existing folder.
         let real;
-        try { real = relative(workspace, realpathSync(resolve(base, value))); } catch { continue; }
+        try { real = relative(workspace, realTarget(resolve(base, value))); } catch { continue; }
         if (real === "" || real.startsWith("..") || isAbsolute(real)) continue;
         const realName = real.split(sep).join("/");
         if (realName !== name && (isProtected(realName) || isProtected(`${realName}/-`))) return realName;

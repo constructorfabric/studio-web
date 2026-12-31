@@ -213,8 +213,12 @@ test('a link with a plain name is followed: to a folder the guard leaves out, or
     for (const command of ['npm --prefix nm run test', 'npx prettier --write agents', 'npx prettier --write ide/settings.json', 'npx eslint --fix ide']) {
         assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
     }
-    // A link to an ordinary folder of the project is fine.
-    for (const command of ['npx prettier --write code/main.ts', 'npm --prefix code run test']) {
+    // A file the command would create through a link to a protected folder: the folder decides, not the file.
+    for (const command of ['npx prettier --write ide/new.json', 'npx prettier --write ide/sub/new.json']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
+    // A link to an ordinary folder of the project is fine, for a file that is there and for one that is not yet.
+    for (const command of ['npx prettier --write code/main.ts', 'npx prettier --write code/new.ts', 'npm --prefix code run test']) {
         assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
     }
 });
