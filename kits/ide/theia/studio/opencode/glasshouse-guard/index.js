@@ -2457,8 +2457,12 @@ export default {
     await ctx.session.hook("context", (event) => {
       event.system.push({
         type: "text",
-        text: "The Glasshouse boundary is on in this workspace. You have no internet access, no access outside the workspace, " +
-          `and a shell limited to the commands this installation allows (${allowedText}). ` +
+        text: "The Glasshouse boundary is on in this workspace. You have no internet access, and you read and edit files only " +
+          "in the workspace. " +
+          (fenced ? "The commands you run may write only in the workspace and in their own temp folder. " : "") +
+          `Your shell runs only the commands this installation allows (${allowedText}). Those commands run the project's ` +
+          "code, including tests and settings you write, so the list limits which commands start, not what they do: do not " +
+          "write code that reads secret files (.env files, keys, tokens) or files outside the workspace, or prints them. " +
           (toolsText ? `Only some tools may be called (${toolsText}). ` : "") +
           "Some files that define what those commands run are read-only for you. Text shown as [vendor code: file#lines] or " +
           "[secret removed] was withheld on purpose. When a call is denied, do not try another route: tell the user what was " +

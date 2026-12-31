@@ -2359,3 +2359,18 @@ test("the command mode is the launch's: the agent's configuration cannot change 
     assert.equal(effectiveLists({ commandMode: 'off' }, undefined).commandMode, 'off');
     assert.equal(effectiveLists({ commandMode: 'strict' }, undefined).commandMode, 'restore');
 });
+
+// What the agent is told: the allowed commands are a fence, not the boundary, and the notice claims no more than holds.
+
+test("the agent is told the allowed commands limit which commands start, not what they do", async () => {
+    const guarded = await load();
+    const event = { system: [] };
+    await guarded.hooks['session.context'](event);
+    const notice = event.system.map(part => part.text).join(' ');
+    assert.match(notice, /limits which commands start, not what they do/);
+    assert.match(notice, /do not write code that reads secret files/);
+    assert.match(notice, /npm test/);
+    // Commands may read outside the workspace: the notice must not say there is no access there.
+    assert.doesNotMatch(notice, /no access outside the workspace/);
+    assert.equal(/may write only in the workspace and in their own temp folder/.test(notice), LANDLOCK);
+});

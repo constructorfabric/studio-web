@@ -124,6 +124,10 @@ plugin in `studio/opencode/glasshouse-guard`, which checks each tool call:
   commands, `cd`, and the scripts the project defines, such as
   `npm run <script>` and `npm test`). Chained, piped or redirected commands
   are refused.
+  The list limits which commands start, not what they run: an allowed command
+  runs the project's code, tests the agent wrote included (see
+  `docs/glasshouse/ide-boundary-policy.md`, "What the allowed commands are,
+  and are not").
 - What an allowed command changes in `protectedPaths` is put back after it, or
   locked while it runs, as the policy's `commandMode` says.
 - It has no web access, no MCP servers and no session sharing.
