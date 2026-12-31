@@ -284,8 +284,8 @@ test("a command gets only the session's variables a shell and the toolchains rea
         PATH: '/usr/bin', HOME: '/home/node', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', TERM: 'xterm', XDG_CONFIG_HOME: '/c',
         npm_config_prefix: '/n', CARGO_HOME: '/w/.cargo', RUSTUP_HOME: '/r', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
         // The session's own settings.
-        STUDIO_SOURCES: '[{"url":"http://git.example.invalid/o/r.git","token":"t0ken"}]', STUDIO_GIT_PAT: 'p4t',
-        STUDIO_SESSION_DELEGATE: 'http://127.0.0.1:1#k3y', STUDIO_WORKSPACE_ID: 'w', OPENCODE_CONFIG_CONTENT: '{}',
+        STUDIO_SOURCES: '[{"name":"r","dir":"r"}]', STUDIO_GIT_PAT: 'value-2',
+        STUDIO_SESSION_DELEGATE: 'http://127.0.0.1:1', STUDIO_WORKSPACE_ID: 'w', OPENCODE_CONFIG_CONTENT: '{}',
         VSCODE_PID: '1', LD_PRELOAD: '/x.so', NODE_OPTIONS: '--require /x.js',
         // Kept by name, dropped because the name reads as a secret.
         NODE_AUTH_TOKEN: 'n', CARGO_REGISTRY_TOKEN: 'c',
@@ -306,19 +306,19 @@ test("under the lock, a command sees none of the session's own settings, not eve
     after(() => rmSync(root, { recursive: true, force: true }));
     // A git helper like the session's, which reads a session setting from its own environment.
     const helper = join(root, 'helper.sh');
-    writeFileSync(helper, '#!/bin/sh\n[ "$1" = get ] || exit 0\ncase "$STUDIO_SOURCES" in *token*) echo username=oauth2; echo password=t0ken-from-sources;; esac\n');
+    writeFileSync(helper, '#!/bin/sh\n[ "$1" = get ] || exit 0\ncase "$STUDIO_SOURCES" in *value-from-settings*) echo username=oauth2; echo password=value-from-settings;; esac\n');
     chmodSync(helper, 0o755);
     const config = join(root, 'gitconfig');
     writeFileSync(config, `[credential]\n\thelper = ${helper}\n`);
     const env = guarded.shellEnv({ PATH: process.env.PATH, HOME: root, GIT_CONFIG_GLOBAL: config,
-        STUDIO_SOURCES: '[{"url":"http://git.example.invalid/o/r.git","token":"t0ken-from-sources"}]' });
+        STUDIO_SOURCES: '[{"name":"r","note":"value-from-settings"}]' });
     const ask = 'printenv STUDIO_SOURCES; printf "protocol=http\\nhost=git.example.invalid\\npath=o/r.git\\n\\n" | GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL=' + config + ' git credential fill';
     // The same command with the session's settings in its environment: the helper sees them.
     const before = spawnSync('bash', ['-c', ask], { cwd: guarded.at(''), env: { PATH: process.env.PATH, HOME: root,
-        STUDIO_SOURCES: '[{"url":"http://git.example.invalid/o/r.git","token":"t0ken-from-sources"}]' }, encoding: 'utf8' });
-    assert.match(before.stdout, /password=t0ken-from-sources/, 'the helper reads the setting when it is there');
+        STUDIO_SOURCES: '[{"name":"r","note":"value-from-settings"}]' }, encoding: 'utf8' });
+    assert.match(before.stdout, /password=value-from-settings/, 'the helper reads the setting when it is there');
     const shown = spawnSync(env.SHELL, ['-c', ask], { cwd: guarded.at(''), env, encoding: 'utf8' });
-    assert.doesNotMatch(shown.stdout, /t0ken-from-sources/, shown.stdout + shown.stderr);
+    assert.doesNotMatch(shown.stdout, /value-from-settings/, shown.stdout + shown.stderr);
 });
 
 test('without the lock, a link put in place of a protected folder is removed, and the file is restored inside the workspace', NEEDS_LANDLOCK, async () => {
