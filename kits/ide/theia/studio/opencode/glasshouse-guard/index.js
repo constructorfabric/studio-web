@@ -205,6 +205,11 @@ function modeOf(path) {
   try { return lstatSync(path).mode & 0o7777; } catch { return undefined; }
 }
 
+/** Whether a path is a link (not followed). */
+function isLink(path) {
+  try { return lstatSync(path).isSymbolicLink(); } catch { return false; }
+}
+
 /** Whether a folder holds anything but folders, at any depth; links are not followed. */
 function holdsFiles(path) {
   let entries;
@@ -698,6 +703,13 @@ export default {
         if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) continue;
         const name = inside.split(sep).join("/");
         if (isProtected(name) || isProtected(`${name}/-`)) return name;
+        // With links followed (agents -> AGENTS.md, ide/settings.json with ide -> .vscode): the workspace is its real
+        // path already, so a link to a protected file or folder shows as one.
+        let real;
+        try { real = relative(workspace, realpathSync(resolve(base, value))); } catch { continue; }
+        if (real === "" || real.startsWith("..") || isAbsolute(real)) continue;
+        const realName = real.split(sep).join("/");
+        if (realName !== name && (isProtected(realName) || isProtected(`${realName}/-`))) return realName;
       }
       return undefined;
     };
@@ -724,8 +736,13 @@ export default {
       for (const word of words.slice(1)) {
         let value = word.startsWith("-") ? (word.includes("=") ? word.slice(word.indexOf("=") + 1) : "") : word;
         value = /^!?\{(.*)\}/.exec(value)?.[1] ?? value.replace(/^!/, "").replace(/^\.\.\.\^?(?=[^/.])/, "").replace(/\^?\.\.\.$/, "");
-        // A path: a word with a slash, or one that is a folder name the guard leaves out or a dot folder.
-        if (value === "" || !(value.includes("/") || SKIPPED_FOLDERS.has(value) || value === "." || value === "..")) continue;
+        if (value === "") continue;
+        // The home folder: bash makes a word of its own that starts with ~ the home folder (--prefix ~, -C ~/x), and npm
+        // reads ~/ in a folder setting so too. Outside the workspace, as written.
+        if (value.startsWith("~")) return word;
+        // A path: a word with a slash, one that is a folder name the guard leaves out or a dot folder, or a link (a plain
+        // name such as `nm` that leads to node_modules/dep).
+        if (!(value.includes("/") || SKIPPED_FOLDERS.has(value) || value === "." || value === "..") && !isLink(resolve(base, value))) continue;
         // A scoped package's name (@scope/name) is not a path.
         if (/^@[^/]+\/[^/]+$/.test(value) && !existsSync(resolve(base, value))) continue;
         const path = resolve(base, value);
