@@ -71,6 +71,11 @@ describe('the answers filter for outside clients (ADR-0094 D6, amended 2026-12-2
     it("removes the session's own secrets by value, a mirror's npm token included", () => {
         const result = new VendorAnswerIndex(['npm_MirrorReadOnly0123456789']).filter('the test printed npm_MirrorReadOnly0123456789 twice: npm_MirrorReadOnly0123456789');
         expect(result.text).toBe('the test printed [secret removed] twice: [secret removed]');
+        // The gate token, by its digest only (no token in the environment).
+        const token = '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0';
+        const byDigest = new VendorAnswerIndex([], ['331ab04caa328927f706627b812f4139f9ec42a6d61f17e468a70c41a48d8f67']).filter(`the gate's token is ${token}`);
+        expect(byDigest.text).toBe("the gate's token is [secret removed]");
+        expect(byDigest.secrets).toBe(1);
         expect(result.secrets).toBe(2);
     });
 

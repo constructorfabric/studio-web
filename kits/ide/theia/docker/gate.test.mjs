@@ -8,6 +8,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 
 const entrypoint = await readFile(new URL('./entrypoint.sh', import.meta.url), 'utf8');
@@ -253,7 +254,7 @@ try {
 }
 
 // The session token stays with the gate: what the entrypoint starts after the gate (the sources' clone, Orca, the
-// IDE) gets STUDIO_HOSTED_SESSION=1 in its place, and never the token.
+// IDE) gets STUDIO_HOSTED_SESSION=1 in its place, and the token's SHA-256 for the filters, never the token.
 {
   const handOff = entrypoint.match(/\nnode \/tmp\/gate\.js &\n([\s\S]*?)\n# ── Sources/);
   assert.ok(handOff, 'the entrypoint starts the gate, then hands the session over before the sources');
@@ -267,8 +268,10 @@ try {
   const hosted = after({ STUDIO_SESSION_TOKEN: 'session-token-value' });
   assert.equal(hosted.STUDIO_SESSION_TOKEN, undefined);
   assert.equal(hosted.STUDIO_HOSTED_SESSION, '1');
+  assert.equal(hosted.STUDIO_SESSION_GATE_SHA256, createHash('sha256').update('session-token-value').digest('hex'));
   assert.ok(!Object.values(hosted).some((value) => value.includes('session-token-value')));
   const local = after({});
   assert.equal(local.STUDIO_HOSTED_SESSION, undefined);
+  assert.equal(local.STUDIO_SESSION_GATE_SHA256, undefined);
   console.log('session token stays with the gate; what starts after it is told the session is hosted');
 }

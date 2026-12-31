@@ -1,7 +1,7 @@
 import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { sessionSecrets, withoutSessionSecrets } from './session-secrets';
+import { sessionSecretDigests, sessionSecrets, withoutSessionSecrets } from './session-secrets';
 
 /** Source files whose text counts as the vendor's code. Documentation and data stay readable. */
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|rs|py|go|java|kt|cs|c|h|cpp|hpp|rb|php|swift|scala|vue|svelte|css|scss|sql|sh)$/;
@@ -36,8 +36,11 @@ export class VendorCodeIndex {
     protected readonly files: Array<{ name: string; lines: string[] }> = [];
     protected readonly where = new Map<string, Array<[file: number, line: number]>>();
 
-    /** `secrets`: the session's own secrets by value (session-secrets.ts), taken out with the known token formats. */
-    constructor(protected readonly secrets: readonly string[] = sessionSecrets()) {}
+    /**
+     * `secrets`: the session's own secrets by value (session-secrets.ts), taken out with the known token formats;
+     * `digests`: those the session holds by SHA-256 only (the gate token), taken out by digest.
+     */
+    constructor(protected readonly secrets: readonly string[] = sessionSecrets(), protected readonly digests: readonly string[] = sessionSecretDigests()) {}
 
     static fromWorkspace(root: string): VendorCodeIndex {
         const index = new VendorCodeIndex();
@@ -84,7 +87,7 @@ export class VendorCodeIndex {
 
     /** Replaces secrets, and runs of lines that match a code file, with placeholders. */
     filter(input: string): FilterResult {
-        const literal = withoutSessionSecrets(input, this.secrets, '[secret removed]');
+        const literal = withoutSessionSecrets(input, this.secrets, '[secret removed]', this.digests);
         let secrets = literal.count;
         const text = SECRETS.reduce((current, pattern) => current.replace(pattern, () => {
             secrets++;

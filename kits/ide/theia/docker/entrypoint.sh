@@ -624,9 +624,13 @@ node /tmp/gate.js &
 # started with it above. What starts below (the sources' clone, Orca, the IDE, and
 # what the IDE starts: terminals, the plugin host, the agent's server) only
 # needs to know it runs in a hosted session, which STUDIO_HOSTED_SESSION says
-# without the token (hosted-session.ts).
+# without the token (hosted-session.ts). The Glasshouse filters still take the
+# token out of what leaves the session, should it ever show up there: they get
+# its SHA-256 only, and look for text with that digest (session-secrets.ts).
 if [ -n "${STUDIO_SESSION_TOKEN:-}" ]; then
   export STUDIO_HOSTED_SESSION=1
+  STUDIO_SESSION_GATE_SHA256=$(printf '%s' "$STUDIO_SESSION_TOKEN" | sha256sum | cut -d' ' -f1)
+  export STUDIO_SESSION_GATE_SHA256
 fi
 unset STUDIO_SESSION_TOKEN
 
