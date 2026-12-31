@@ -64,10 +64,9 @@ import { effectiveLists, launchPolicy, shellPattern, toolAllowed } from "./lists
 const PREFIX = "Glasshouse boundary: ";
 const SECRET_ENV = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i;
 // The only variables a command the agent starts gets from the session: what a shell, the locale, the terminal and the
-// toolchains in the image read. Everything else stays with the IDE: the session's own settings (STUDIO_*, the agent
-// server's, the editor's) can carry a repository's credentials or an address with a key in it under any name, so a
-// command gets an allow list, not a list of names to remove. A name the list keeps is still dropped when it reads as
-// a secret (SECRET_ENV: NODE_AUTH_TOKEN, CARGO_REGISTRY_TOKEN).
+// toolchains in the image read. The session's own settings (STUDIO_*, the agent server's, the editor's) stay with the
+// IDE: a command needs none of them, and a list of what it needs stays right as settings are added. A name the list
+// keeps is still dropped when it reads as a secret (SECRET_ENV: NODE_AUTH_TOKEN, CARGO_REGISTRY_TOKEN).
 const COMMAND_ENV_NAMES = new Set(["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "COLORTERM", "LANG", "LANGUAGE",
   "TZ", "PWD", "OLDPWD", "SHLVL", "HOSTNAME", "EDITOR", "VISUAL", "PAGER", "COLOR", "NO_COLOR", "FORCE_COLOR", "CI",
   "DEBUG", "NODE_ENV", "NODE_VERSION", "YARN_VERSION", "TMPDIR", "TMP", "TEMP", "GIT_TERMINAL_PROMPT", "JAVA_HOME",
