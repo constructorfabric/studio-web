@@ -2,7 +2,9 @@
 # The image contains only the optimized Keycloak runtime. Environment realms
 # and every credential are supplied at runtime; a public image must never carry
 # a usable bootstrap realm or client secret.
-ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.7.5@sha256:37dbaf6f0722c9ec246335f36e1ef8b2e6cb960f7c27e0d8c615121a3d475a85
+# 26.8.4: 26.7.5 bundled brotli4j 1.23.0 (GHSA-x524-jrqf-vwq6, CRITICAL, an
+# out-of-bounds write in its Brotli decoder); 26.8 no longer ships brotli4j.
+ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
 
 # ---- Constructor Studio authentication provider ----
 FROM maven:3.9.11-eclipse-temurin-21@sha256:6fdc855a6ed81d288ca7ca37ac6ff5e9308b612485c0801d70b25a858c83d237 AS extension-builder
@@ -33,7 +35,7 @@ RUN /opt/keycloak/bin/kc.sh build
 
 # ---- RPM upgrades ----
 # The Keycloak image is ubi9-micro: no package manager, and its RPMs lag the
-# release (26.7.5 still ships ca-certificates and java-21-openjdk-headless with
+# release (26.7.5 shipped ca-certificates and java-21-openjdk-headless with
 # fixed CRITICAL CVEs). Upgrade them into a copy of the base root from a full
 # UBI 9, the way Keycloak's docs add RPMs, so the rpmdb the scanner reads moves
 # along with the files.
