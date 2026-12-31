@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { DeployedVersions } from '@/app/api/AssemblyApiService';
 import { buildReport, commitsDiffer, imageRef, portalBuildOf } from './buildVersions';

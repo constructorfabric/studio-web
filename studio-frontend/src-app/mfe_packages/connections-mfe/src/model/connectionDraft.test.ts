@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { ProviderDto, ProviderFieldDto } from '@constructor-studio/mfe-shared';
 import { EMPTY_DRAFT, isDraftUsable, providerFields, toCreateBody } from './connectionDraft';

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { codeBar, FALLBACK_COLOR, formatPercent, otherKinds, percents, type LanguageShare } from './languages';
 

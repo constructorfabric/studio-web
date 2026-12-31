@@ -102,3 +102,167 @@ fn the_linked_kits_requires_have_no_cycle() {
     let cycles = requires_reads::cycles();
     assert!(cycles.is_empty(), "requires closes a cycle: {cycles:?}");
 }
+
+/// The kit gears each kit crate registers (ADR-0079 §7): the gears the core's
+/// composition switch starts and stops with a kit, crate by crate. Each crate
+/// held its own copy of this check beside its registrations; this binary
+/// links them all, so one table holds every crate's list, and a row a crate
+/// adds, drops or moves to another kit fails here.
+const KIT_GEARS_BY_CRATE: &[(&str, &[(&str, &str)])] = &[
+    (
+        "assistant-kit",
+        &[
+            ("anthropic-connector-plugin", "assistant"),
+            ("llm-gateway-connector-plugin", "assistant"),
+            ("openai-connector-plugin", "assistant"),
+            ("openai-gateway-connector-plugin", "assistant"),
+            ("studio-llm-proxy", "assistant"),
+        ],
+    ),
+    (
+        "audit-kit",
+        &[
+            ("siem-connector-plugin", "audit"),
+            (audit_kit::GEAR, "audit"),
+        ],
+    ),
+    (
+        "components-kit",
+        &[("studio-components-catalog", "components")],
+    ),
+    (
+        "constructor-research-kit",
+        &[("research-connector-plugin", constructor_research_kit::KIT)],
+    ),
+    (
+        "delivery-kit",
+        &[
+            ("kubernetes-connector-plugin", "delivery"),
+            ("registry-connector-plugin", "delivery"),
+            ("studio-environments", "delivery"),
+        ],
+    ),
+    (
+        "dependency-map-kit",
+        &[("studio-dependency-map", "dependency-map")],
+    ),
+    (
+        "gitea-kit",
+        &[
+            ("gitea-connector-plugin", gitea_kit::KIT),
+            ("studio-gitea", gitea_kit::KIT),
+        ],
+    ),
+    ("ide-kit", &[("studio-theia", "ide")]),
+    ("insight-kit", &[("studio-insight", "insight")]),
+    ("org-costs-kit", &[("studio-usage", "org-costs")]),
+    ("org-reports-kit", &[("studio-reports", "org-reports")]),
+    (
+        "project-git-kit",
+        &[
+            ("studio-artifact-ingest", "project-git"),
+            ("studio-git", "project-git"),
+        ],
+    ),
+    (
+        "project-product-kit",
+        &[
+            ("assembly-service-connector-plugin", "project-product"),
+            ("studio-product", "project-product"),
+        ],
+    ),
+    (
+        "project-specs-kit",
+        &[
+            ("studio-documents", "project-specs"),
+            ("studio-spec-quality", "project-specs"),
+        ],
+    ),
+    ("quotas-kit", &[(quotas_kit::GEAR, quotas_kit::QUOTAS_KIT)]),
+    ("spec-graph-kit", &[("studio-spec-graph", "spec-graph")]),
+    (
+        "spec-mapping-kit",
+        &[
+            ("studio-spec-mapping", "project-domain-model"),
+            ("studio-spec-mapping", "spec-mapping"),
+        ],
+    ),
+    ("vendor-code-kit", &[("studio-vendor-code", "vendor-code")]),
+];
+
+#[test]
+fn the_kit_crates_register_exactly_their_kit_gears() {
+    let mut registered: Vec<(&str, &str)> = inventory::iter::<KitGear>
+        .into_iter()
+        .map(|g| (g.gear, g.kit))
+        .collect();
+    registered.sort_unstable();
+    let mut expected: Vec<(&str, &str)> = KIT_GEARS_BY_CRATE
+        .iter()
+        .flat_map(|(_, rows)| rows.iter().copied())
+        .collect();
+    expected.sort_unstable();
+    assert_eq!(
+        registered, expected,
+        "the kit gears this binary's kit crates register are not KIT_GEARS_BY_CRATE's: \
+         a crate that adds, drops or moves a registration updates its line here"
+    );
+}
+
+/// What ADR-0071 §6 gives each kit, held to its own `kit.json`: the types
+/// and MCP tools its gears' claims must name. `(kit directory, types, tools)`.
+const ADR_CLAIMS: &[(&str, &[&str], &[&str])] = &[
+    ("components", &["gear"], &[]),
+    ("constructor-research", &[], &["research_projects"]),
+    (
+        "delivery",
+        &["deployment-environment", "deployment", "product-build"],
+        &["deploy_request"],
+    ),
+    ("org-costs", &["budget", "model-price"], &[]),
+    ("org-reports", &["report-source"], &[]),
+    ("project-git", &["work-item", "comment"], &[]),
+    (
+        "project-lifecycle",
+        &["delivery-scope", "project-type"],
+        &["project_phases"],
+    ),
+    ("project-product", &["project-product"], &[]),
+    ("project-specs", &["studio-document"], &[]),
+    ("spec-mapping", &["mapping-decision"], &[]),
+];
+
+#[test]
+fn each_kit_json_claims_what_the_adr_gives_its_kit() {
+    let kits = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../kits");
+    for (dir, types, tools) in ADR_CLAIMS {
+        let path = kits.join(dir).join("kit.json");
+        let text =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let kit: serde_json::Value =
+            serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let claimed = |key: &str| -> Vec<String> {
+            kit["gears"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|g| g[key].as_array().into_iter().flatten())
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        };
+        let claimed_types = claimed("types");
+        for t in *types {
+            assert!(
+                claimed_types.iter().any(|x| x == t),
+                "{dir}: the type `{t}`: {claimed_types:?}"
+            );
+        }
+        let claimed_tools = claimed("mcp_tools");
+        for t in *tools {
+            assert!(
+                claimed_tools.iter().any(|x| x == t),
+                "{dir}: the tool `{t}`: {claimed_tools:?}"
+            );
+        }
+    }
+}

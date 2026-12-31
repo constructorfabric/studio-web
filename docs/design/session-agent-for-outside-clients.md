@@ -213,7 +213,8 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
 - `lock`: where the kernel has Landlock ABI 3 (Linux 6.2) and the image has
   Python 3 (the image build checks it), the guard sets OpenCode's `SHELL` to
   `glasshouse-guard/shell/bash`, which runs `landlock.py --shell`. The
-  launcher restricts itself, then runs bash:
+  launcher starts bash and restricts it before it runs anything; the
+  launcher itself stays outside the lock:
   - a command may write ordinary files in the workspace, a private scratch
     folder (`TMPDIR`, `XDG_CACHE_HOME` and npm's cache point there) and
     `/dev`; the protected paths, `.git`, the git folders a `.git` file, link
@@ -228,6 +229,17 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
     is ended too, before the guard ends what is left and checks the files.
     While another command runs, the guard ends only orphaned processes, so a
     launcher that still has its parent is left running, as before;
+  - in both modes the agent's commands run one at a time: a command sent while
+    another runs waits until that one has ended and the guard has checked
+    after it, so nothing of another command is running while the guard puts
+    files back. A command that waits longer than `commandWait` (the guard's
+    option, 60 seconds by default) is refused, and the agent is told to run it
+    again later. Other tool calls do not wait. A command let through that
+    has no process of its own after `commandStart` (3 seconds by default)
+    never started (a waiting call the stop button cancelled still wakes, and
+    no hook after it comes): the guard checks after it then, as after one
+    that ended, even when no other command comes, so the developer's own
+    edits after it are kept, and the next command runs;
   - if the lock cannot be applied, or a workspace folder cannot be read to
     plan it, the command does not run (exit 126);
   - Landlock grants rights per folder, so a new protected file in a folder
@@ -252,7 +264,9 @@ the agent's configuration and sets `OPENCODE_DISABLE_PROJECT_CONFIG`:
   - without Landlock ABI 3, no agent command runs (see above);
   - from Landlock ABI 6 (Linux 6.12) a locked command also cannot send
     signals to, or connect to the abstract Unix sockets of, processes outside
-    its lock. Network access (ABI 4, by port only) and pathname Unix sockets
+    its lock. The launcher is one of them, so a command cannot end it
+    (`kill $PPID`) to keep a process it started running after the guard's
+    check; below ABI 6 it can. Network access (ABI 4, by port only) and pathname Unix sockets
     (ABI 9) are not limited; the IDE's and the server's processes run as the
     same user in the same container;
 - `off`: neither; the guard still refuses the agent's own edits.

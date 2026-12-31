@@ -28,16 +28,24 @@
 //!      the rest, and hashes the whole volume, answering the backend's poll on
 //!      3003 as the network probe does;
 //!   3. deletes the helper (the volume detaches), asks Cinder to upload the
-//!      volume to Glance (`os-volume_upload_image`, raw, so nothing converts
-//!      it again and the hash stays the helper's), waits for it to be
+//!      volume to Glance (`os-volume_upload_image`) as qcow2, so Cinder's
+//!      converter leaves the zeroed space out and the image is small (a raw
+//!      image is the volume's whole size, and every boot volume copies it);
+//!      where the cloud refuses qcow2 (the action fails or the image ends
+//!      `killed`) it retries once as raw, and says so; waits for it to be
 //!      active;
 //!   4. sets the properties the direct sync sets at creation, plus
-//!      `cf_studio_disk_sha512` (the build's qcow2 SHA-512) and
-//!      `cf_studio_import=volume`;
-//!   5. checks Glance's `os_hash_value` against the SHA-512 of the volume the
-//!      helper read back. That raw SHA-512, not the build's, is what the pin
-//!      records and launches check: the build's is checked in the helper,
-//!      before a byte reaches the volume, and kept on the image;
+//!      `cf_studio_disk_sha512` (the build's qcow2 SHA-512),
+//!      `cf_studio_raw_sha512` (the volume the helper read back),
+//!      `cf_studio_import=volume`, and `min_disk` from the image's virtual
+//!      size;
+//!   5. pins Glance's `os_hash_value`, which launches compare. The build's
+//!      SHA-512 is checked in the helper, before a byte reaches the volume.
+//!      A raw image must hash as the helper read the volume back; a qcow2
+//!      one is not byte-predictable (Cinder's converter decides its layout),
+//!      so Glance's hash of what Cinder made of the verified volume, in the
+//!      same project with no untrusted hop, is what the pin trusts, and its
+//!      virtual size must be the volume's;
 //!   6. always deletes the helper server, its port, the temporary group and
 //!      the volume: on success, on error, on timeout; a cancelled sync leaves
 //!      the cleanup to a spawned task, and each run first sweeps what an
@@ -58,7 +66,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{Artifact, Cloud, CloudSettings, Env, Layer, Progress, Reference, Registry};
-use super::{cloud_key, lock, lower_hex, permanent};
+use super::{BOOT_HINTS, cloud_key, lock, lower_hex, permanent};
 use crate::egress::Protocol;
 use crate::openstack::{Catalog, root_volume, uuid};
 use crate::security_group::{self as group, Rule};
@@ -149,7 +157,8 @@ pub(super) struct Imported {
 }
 
 /// An active image an earlier volume import made of this build: its Glance
-/// SHA-512, to pin.
+/// SHA-512, to pin. Either format: a qcow2 image, or a raw one an older
+/// release uploaded (replaced with the next build's import).
 pub(super) fn reusable(image: &Value, art: &Artifact) -> Option<String> {
     let sum = image["os_hash_value"].as_str()?;
     (image["cf_studio_import"] == "volume"
@@ -765,7 +774,7 @@ async fn through_volume(
     });
     let half = lock(created).take();
     let result = match uploaded {
-        Ok(id) => Ok((id, written.sha512)),
+        Ok(found) => Ok(found),
         Err(e) => match half {
             Some((_, id)) => match cloud.delete(id).await {
                 Ok(()) => Err(e.context(format!("image {id} was deleted"))),
@@ -946,7 +955,81 @@ async fn helper(
     }
 }
 
-/// Cinder's upload of the detached volume, the properties, Glance's hash.
+/// The format Cinder converts the volume to on its way into Glance. qcow2
+/// first: Cinder's `qemu-img convert` leaves the zeroed space out, so the
+/// image is a few GiB instead of the volume's whole size, and every boot
+/// volume made of it copies that much. Raw where the cloud refuses qcow2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Format {
+    Qcow2,
+    Raw,
+}
+
+impl Format {
+    fn name(self) -> &'static str {
+        match self {
+            Format::Qcow2 => "qcow2",
+            Format::Raw => "raw",
+        }
+    }
+}
+
+/// Wait for the volume to be free to upload: detached, not uploading.
+async fn available(api: &Catalog<'_>, path: &str, options: &Options) -> Result<()> {
+    loop {
+        match status(api, "volumev3", path, "volume").await?.as_deref() {
+            Some("available") => return Ok(()),
+            Some("in-use" | "detaching" | "attaching" | "reserved" | "uploading") => {
+                tokio::time::sleep(options.poll_every).await;
+            }
+            other => bail!("the import volume is {}", other.unwrap_or("gone")),
+        }
+    }
+}
+
+/// One `os-volume_upload_image` in `format`, followed to an active image.
+async fn send(
+    api: &Catalog<'_>,
+    cloud: &Cloud,
+    path: &str,
+    image_name: &str,
+    format: Format,
+    options: &Options,
+    created: &Mutex<Option<(Cloud, Uuid)>>,
+) -> Result<(Uuid, Value)> {
+    let answer = api
+        .post(
+            "volumev3",
+            &format!("{path}/action"),
+            json!({"os-volume_upload_image": {"image_name": image_name, "force": false,
+                "disk_format": format.name(), "container_format": "bare"}}),
+        )
+        .await?;
+    let id: Uuid = uuid(&answer["os-volume_upload_image"]["image_id"])?;
+    *lock(created) = Some((cloud.clone(), id));
+    loop {
+        let image = cloud
+            .image(id)
+            .await?
+            .ok_or_else(|| anyhow!("Glance lost the image Cinder uploads"))?;
+        match image["status"].as_str().unwrap_or_default() {
+            "active" => return Ok((id, image)),
+            state @ ("killed" | "deleted") => bail!("Glance marked the image {state}"),
+            _ => tokio::time::sleep(options.poll_every).await,
+        }
+    }
+}
+
+/// Cinder's upload of the detached volume, the properties, Glance's hash:
+/// the image's id and the SHA-512 Glance stores, which the pin records.
+///
+/// The integrity chain: the helper checked the build's qcow2 SHA-512 before
+/// writing a byte, and read the volume back (`cf_studio_raw_sha512`). A raw
+/// upload is byte for byte that volume, so Glance's hash must be the
+/// helper's. A qcow2 upload is not byte-predictable (Cinder's converter
+/// decides the layout), so Glance's hash of what Cinder produced from the
+/// verified volume, in the same project with no untrusted hop between, is
+/// trusted as the pin; its virtual size must be the volume's.
 #[allow(clippy::too_many_arguments)]
 async fn upload(
     api: &Catalog<'_>,
@@ -958,68 +1041,61 @@ async fn upload(
     options: &Options,
     progress: &Progress,
     created: &Mutex<Option<(Cloud, Uuid)>>,
-) -> Result<Uuid> {
+) -> Result<(Uuid, String)> {
     let path = format!("volumes/{volume}");
-    loop {
-        match status(api, "volumev3", &path, "volume").await?.as_deref() {
-            Some("available") => break,
-            Some("in-use" | "detaching" | "attaching" | "reserved") => {
-                tokio::time::sleep(options.poll_every).await;
-            }
-            other => bail!("the import volume is {}", other.unwrap_or("gone")),
-        }
-    }
+    available(api, &path, options).await?;
     progress.done.store(0, Ordering::Relaxed);
     progress.total.store(0, Ordering::Relaxed);
-    phase(progress, "Cinder is uploading the volume to Glance");
     // Named as the direct sync names it, so pruning finds it.
     let image_name = reference.glance_name(&art.revision);
-    let answer = api
-        .post(
-            "volumev3",
-            &format!("{path}/action"),
-            json!({"os-volume_upload_image": {"image_name": image_name, "force": false,
-                "disk_format": "raw", "container_format": "bare"}}),
-        )
-        .await?;
-    let id: Uuid = uuid(&answer["os-volume_upload_image"]["image_id"])?;
-    *lock(created) = Some((cloud.clone(), id));
-    loop {
-        let image = cloud
-            .image(id)
-            .await?
-            .ok_or_else(|| anyhow!("Glance lost the image Cinder uploads"))?;
-        match image["status"].as_str().unwrap_or_default() {
-            "active" => break,
-            state @ ("killed" | "deleted") => bail!("Glance marked the image {state}"),
-            _ => tokio::time::sleep(options.poll_every).await,
+    let mut format = Format::Qcow2;
+    let (id, image) = loop {
+        phase(
+            progress,
+            &format!(
+                "Cinder is uploading the volume to Glance as {}",
+                format.name()
+            ),
+        );
+        match send(api, cloud, &path, &image_name, format, options, created).await {
+            Ok(found) => break found,
+            Err(e) if format == Format::Qcow2 => {
+                phase(
+                    progress,
+                    &format!("the cloud did not take a qcow2 image ({e:#}); uploading it as raw"),
+                );
+                let half = lock(created).take();
+                if let Some((_, half)) = half {
+                    let _ = cloud.delete(half).await;
+                }
+                available(api, &path, options).await?;
+                format = Format::Raw;
+            }
+            Err(e) => return Err(e),
         }
-    }
+    };
     phase(progress, "setting the image's properties");
+    let virtual_size = image["virtual_size"].as_u64().filter(|v| *v > 0);
     let add =
         |key: &str, value: Value| json!({"op": "add", "path": format!("/{key}"), "value": value});
     let ops = json!([
         {"op": "replace", "path": "/visibility", "value": "private"},
-        {"op": "replace", "path": "/min_disk", "value": written.bytes.div_ceil(GIB)},
+        {"op": "replace", "path": "/min_disk",
+         "value": virtual_size.unwrap_or(written.bytes).div_ceil(GIB)},
         add("cf_studio_artifact", json!(art.artifact)),
         add("cf_studio_session_image", json!(art.session_image)),
         add("cf_studio_revision", json!(art.revision)),
         add("cf_studio_disk_sha512", json!(art.sha512)),
+        add("cf_studio_raw_sha512", json!(written.sha512)),
         add("cf_studio_import", json!("volume")),
         add("hw_qemu_guest_agent", json!("yes")),
         add("hw_disk_bus", json!("virtio")),
         add("hw_vif_model", json!("virtio")),
+        add(BOOT_HINTS[0].0, json!(BOOT_HINTS[0].1)),
+        add(BOOT_HINTS[1].0, json!(BOOT_HINTS[1].1)),
         add("os_type", json!("linux")),
     ]);
-    cloud
-        .json(
-            cloud
-                .request(Method::PATCH, &format!("{}/images/{id}", cloud.image))
-                .header(CONTENT_TYPE, "application/openstack-images-v2.1-json-patch")
-                .body(serde_json::to_vec(&ops)?),
-        )
-        .await?
-        .ok_or_else(|| anyhow!("Glance lost the image Cinder uploaded"))?;
+    cloud.patch(id, &ops).await?;
     phase(progress, "verifying Glance's hash");
     let image = cloud
         .image(id)
@@ -1027,24 +1103,39 @@ async fn upload(
         .ok_or_else(|| anyhow!("Glance lost the image Cinder uploaded"))?;
     let stored = image["os_hash_value"].as_str().unwrap_or_default();
     ensure!(
-        image["os_hash_algo"] == "sha512" && !stored.is_empty(),
+        image["os_hash_algo"] == "sha512" && stored.len() == 128 && stored.bytes().all(lower_hex),
         permanent(
             "Glance stored the volume's image without a SHA-512 (a Cinder-backed image store \
              does not hash): launches cannot verify it"
         )
     );
-    ensure!(
-        stored == written.sha512,
-        permanent("Glance did not store the volume with the SHA-512 the helper wrote")
-    );
-    if let Some(size) = image["size"].as_u64() {
-        ensure!(
-            size == written.bytes,
-            permanent("Glance did not store the whole volume")
-        );
+    match format {
+        Format::Raw => {
+            ensure!(
+                stored == written.sha512,
+                permanent("Glance did not store the volume with the SHA-512 the helper wrote")
+            );
+            if let Some(size) = image["size"].as_u64() {
+                ensure!(
+                    size == written.bytes,
+                    permanent("Glance did not store the whole volume")
+                );
+            }
+        }
+        Format::Qcow2 => {
+            if let Some(size) = image["virtual_size"].as_u64().filter(|v| *v > 0) {
+                ensure!(
+                    size == written.bytes,
+                    permanent(
+                        "Glance's qcow2 image is not the size of the volume the helper wrote"
+                    )
+                );
+            }
+        }
     }
+    let stored = stored.to_owned();
     lock(created).take();
-    Ok(id)
+    Ok((id, stored))
 }
 
 #[cfg(test)]

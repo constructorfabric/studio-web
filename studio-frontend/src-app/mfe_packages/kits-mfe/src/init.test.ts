@@ -1,93 +1,48 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest';
+import { expectMfeInit } from '@constructor-studio/shell-sdk/testing';
 
-const build = vi.fn();
-const use = vi.fn();
-const createFrontX = vi.fn(() => ({
-  use,
-}));
-const registerSlice = vi.fn();
-const register = vi.fn();
-const initialize = vi.fn();
-const effects = vi.fn(() => 'effects-plugin');
-const queryCacheShared = vi.fn(() => 'query-cache-shared-plugin');
-const mock = vi.fn(() => 'mock-plugin');
-const i18n = vi.fn(() => 'i18n-plugin');
-
-vi.mock('@gears-frontx/react', () => ({
-  createFrontX,
-  registerSlice,
-  apiRegistry: {
-    register,
-    initialize,
+const frontx = await vi.hoisted(async () =>
+  (await import('@constructor-studio/shell-sdk/testing')).frontxInitDouble('kits-mfe-app')
+);
+const { services, homeSlice, initHomeEffects, mock } = vi.hoisted(() => ({
+  services: {
+    _BlankApiService: class _BlankApiService {},
+    KitsApiService: class KitsApiService {},
+    ConnectionsApiService: class ConnectionsApiService {},
+    KitPageApiService: class KitPageApiService {},
   },
-  effects,
-  i18n,
-  mock,
-  queryCacheShared,
-}));
-
-vi.mock('./api/_BlankApiService', () => ({
-  _BlankApiService: class BlankApiService {
-    static {
-      void 0;
-    }
-  },
-}));
-
-const { authShared } = vi.hoisted(() => ({ authShared: vi.fn(() => 'auth-shared-plugin') }));
-vi.mock('@constructor-studio/mfe-shared', () => ({ authShared }));
-
-vi.mock('./api/KitsApiService', () => ({
-  KitsApiService: class KitsApiService {},
-  ConnectionsApiService: class ConnectionsApiService {},
-  KitPageApiService: class KitPageApiService {},
-}));
-
-vi.mock('./slices/homeSlice', () => ({
   homeSlice: { name: '_blank/home' },
-}));
-
-vi.mock('./effects/homeEffects', () => ({
   initHomeEffects: vi.fn(),
+  mock: vi.fn(() => 'mock-plugin'),
 }));
 
-describe('_blank-mfe init', () => {
-  afterEach(() => {
-    vi.clearAllMocks();
-    vi.resetModules();
-    use.mockImplementation(() => ({ use, build }));
-    build.mockReturnValue({ id: 'blank-mfe-app' });
-  });
+vi.mock('@gears-frontx/react', () => ({ ...frontx.module, mock }));
+vi.mock('@constructor-studio/mfe-shared', () => ({ authShared: frontx.authShared }));
+vi.mock('./api/_BlankApiService', () => ({ _BlankApiService: services._BlankApiService }));
+vi.mock('./api/KitsApiService', () => ({
+  KitsApiService: services.KitsApiService,
+  ConnectionsApiService: services.ConnectionsApiService,
+  KitPageApiService: services.KitPageApiService,
+}));
+vi.mock('./slices/homeSlice', () => ({ homeSlice }));
+vi.mock('./effects/homeEffects', () => ({ initHomeEffects }));
 
-  it('registers services before build and registers slices after build', async () => {
-    use.mockImplementation(() => ({ use, build }));
-    const expectedApp = { id: 'blank-mfe-app' };
-    build.mockReturnValue(expectedApp);
-
-    const { initHomeEffects } = await import('./effects/homeEffects');
-    const module = await import('./init');
-
-    // The template's service, the kit library's catalogue, and the
-    // organization's connections (a kit from a repository), and what a kit's
-    // page reads beside them (screen previews, the model).
-    expect(register).toHaveBeenCalledTimes(4);
-    expect(initialize).toHaveBeenCalledTimes(1);
-    expect(createFrontX).toHaveBeenCalledTimes(1);
-    expect(effects).toHaveBeenCalledTimes(1);
-    expect(queryCacheShared).toHaveBeenCalledTimes(1);
-    expect(mock).toHaveBeenCalledTimes(1);
-    // The home screen reads its text through the framework's i18n.
-    expect(i18n).toHaveBeenCalledTimes(1);
-    expect(use.mock.calls).toEqual(expect.arrayContaining([
-      ['effects-plugin'],
-      ['i18n-plugin'],
-      ['query-cache-shared-plugin'],
-      ['mock-plugin'],
-      // Without it every request goes out with no bearer (401).
-      ['auth-shared-plugin'],
-    ]));
-    expect(build).toHaveBeenCalledTimes(1);
-    expect(registerSlice).toHaveBeenCalledWith({ name: '_blank/home' }, initHomeEffects);
-    expect(module.mfeApp).toBe(expectedApp);
+describe('kits-mfe init', () => {
+  it('registers its services before building the app, and its slice after it', async () => {
+    // The template's service, the kit library's catalogue, the organization's
+    // connections (a kit from a repository), and what a kit's page reads
+    // beside them (screen previews, the model).
+    await expectMfeInit(frontx, () => import('./init'), {
+      services: [
+        services._BlankApiService,
+        services.KitsApiService,
+        services.ConnectionsApiService,
+        services.KitPageApiService,
+      ],
+      plugins: ['effects', 'i18n', 'query-cache-shared', 'mock', 'auth-shared'],
+    });
+    expect(frontx.registerSlice).toHaveBeenCalledWith(homeSlice, initHomeEffects);
+    expect(frontx.build.mock.invocationCallOrder[0]).toBeLessThan(frontx.registerSlice.mock.invocationCallOrder[0]);
   });
 });

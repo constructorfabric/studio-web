@@ -33,7 +33,15 @@ use crate::user_profile::service::{
 use crate::user_profile::service::{IdentityService, avatar_path};
 
 async fn store() -> PgStore {
-    let dsn = crate::test_pg::fresh_database("studio_user").await;
+    let dsn = crate::test_pg::migrated_database("studio_user", |dsn| async move {
+        let db = connect_db(&dsn, ConnectOpts::default())
+            .await
+            .expect("connect");
+        run_migrations_for_testing(&db, Migrator::migrations())
+            .await
+            .expect("run migrations");
+    })
+    .await;
     let db = connect_db(
         &dsn,
         ConnectOpts {
@@ -44,9 +52,6 @@ async fn store() -> PgStore {
     )
     .await
     .expect("connect");
-    run_migrations_for_testing(&db, Migrator::migrations())
-        .await
-        .expect("run migrations");
     PgStore::new(Arc::new(DBProvider::<anyhow::Error>::new(db)))
 }
 

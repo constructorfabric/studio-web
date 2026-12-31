@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { type ConnectionDto } from '@constructor-studio/mfe-shared';
 import { TEXT_SEARCH_FILTER_KEY, shownRows } from '@constructor-studio/mfe-shared/grid';

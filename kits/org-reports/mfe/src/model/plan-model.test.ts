@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/plan-model.test.ts at 00828880).
 import { describe, expect, it } from "vitest";
 import { linkOf, mirrorText, move, needOf, parseNumber, quarters, sectionBody, teamChoices, withNeed, type Plan, type PlanPeople } from "./plan-model";

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { GitSpaceRequestDto } from '@constructor-studio/mfe-shared';
 import type { RunnerSettings } from '../api/GiteaApiService';

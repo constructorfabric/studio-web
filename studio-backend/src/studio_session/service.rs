@@ -2337,6 +2337,18 @@ impl SessionService {
         self.driver.launch_stage(&handle).await
     }
 
+    /// How long a starting session may take where its runtime says it needs
+    /// longer than the readiness run's default, with when it was launched
+    /// (seconds since the epoch); `None` keeps the default.
+    pub async fn start_wait(&self, id: Uuid) -> Option<(super::driver::StartWait, u64)> {
+        let (handle, created) = {
+            let sessions = self.snapshot().await;
+            let session = sessions.get(&id)?;
+            (session.handle.clone(), session.created_at_epoch_secs)
+        };
+        Some((self.driver.start_wait(&handle).await?, created))
+    }
+
     /// Proxy lookup by session id ALONE. The browser opens the IDE in an
     /// iframe and cannot carry the caller's platform token, so the tenant
     /// check the REST API does is impossible here — the per-session gate token
@@ -2440,6 +2452,33 @@ impl SessionService {
         };
         if !session.is_for(ctx) || !self.may_reach(ctx, session.workspace_id).await {
             return Ok(false); // not yours == not there, as in `get`
+        }
+        self.driver.destroy(&session.handle).await?;
+        self.give_back(&session).await;
+        self.cache_forget(id).await;
+        Ok(true)
+    }
+
+    /// End a launch its readiness run gave up on (`session.await_ready`): the
+    /// runtime is destroyed while the session is still the launch the run
+    /// watched (`handle`) and still not answering.
+    ///
+    /// Without this nothing ended it. The reaper stops a session past its
+    /// maximum age (hours) or one a browser left, and a launch that never came
+    /// up has had no browser to leave — so a VM that missed its wait kept its
+    /// server and its boot volume until somebody launched again. The driver's
+    /// `destroy` is what `stop` uses: on OpenStack the boot volume goes with
+    /// the server and the workspace volume stays, so the work survives.
+    ///
+    /// A different handle is a newer launch of the same session id, and a
+    /// running one came up after all: neither is touched. Answers whether a
+    /// runtime was destroyed.
+    pub async fn abandon_launch(&self, id: Uuid, handle: &str) -> anyhow::Result<bool> {
+        let Some(session) = self.snapshot().await.remove(&id) else {
+            return Ok(false);
+        };
+        if session.handle != handle || session.state == SessionState::Running {
+            return Ok(false);
         }
         self.driver.destroy(&session.handle).await?;
         self.give_back(&session).await;
@@ -3323,6 +3362,56 @@ mod tests {
         assert_eq!(left[0].workspace_id, kept);
         // Nothing of it is left to end a second time.
         assert_eq!(service.end_all_of(gone).await.unwrap(), 0);
+    }
+
+    /// A launch the readiness run gave up on is ended, not left holding its
+    /// runtime (a VM's server and boot volume) until somebody launches again;
+    /// a newer launch of the same session and one that came up stay.
+    #[tokio::test]
+    async fn a_launch_the_readiness_run_gave_up_on_is_ended() {
+        let (starting, up) = (Uuid::from_u128(0xE1), Uuid::from_u128(0xE2));
+        let runtime = FakeRuntime::with(vec![
+            running_session(starting, 41000),
+            running_session(up, 41001),
+        ]);
+        let service = service(runtime.clone()).await;
+        let (starting_id, up_id) = (super::session_id_for(starting), super::session_id_for(up));
+
+        // One came up after all: the run's verdict came too late to stop it.
+        assert_eq!(
+            service.probe(up_id).await.unwrap().state,
+            SessionState::Running
+        );
+        assert!(
+            !service
+                .abandon_launch(up_id, &format!("pod-{up}"))
+                .await
+                .unwrap()
+        );
+
+        // The other is still starting.
+        *runtime.reachable.lock().unwrap() = false;
+        assert_eq!(
+            service.probe(starting_id).await.unwrap().state,
+            SessionState::Starting
+        );
+        // A newer launch of it answers to another handle: not the one the run
+        // watched, so it stays.
+        assert!(
+            !service
+                .abandon_launch(starting_id, "pod-older")
+                .await
+                .unwrap()
+        );
+        assert_eq!(runtime.listed.lock().unwrap().len(), 2);
+
+        // The launch the run watched: its runtime is destroyed, the session gone.
+        let handle = format!("pod-{starting}");
+        assert!(service.abandon_launch(starting_id, &handle).await.unwrap());
+        let left = runtime.listed.lock().unwrap().clone();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].workspace_id, up);
+        assert!(service.probe(starting_id).await.is_none());
     }
 
     /// THE REGRESSION THIS GUARD EXISTS FOR: two people, one project.

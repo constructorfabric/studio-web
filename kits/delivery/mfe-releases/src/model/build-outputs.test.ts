@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { BuildOutput, OutputDownloadRequest } from '../api/types';
 import { actionFor, outputFiles, reasonToSend, requestFor } from './build-outputs';

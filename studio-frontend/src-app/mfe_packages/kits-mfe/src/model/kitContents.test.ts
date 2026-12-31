@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { KitContents } from '../api/KitsApiService';
 import { archiveName, gearOf, gearsOf, readsOf, routeOf, writeRoutes } from './kitContents';

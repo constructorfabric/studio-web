@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { RunUpdate } from '@constructor-studio/mfe-shared';
 import reducer, {

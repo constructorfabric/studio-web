@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Ported unchanged from the prototype (src/need-view.test.ts at 00828880); only the import paths changed.
 // The need and the hypotheses read off facts: these pin that roles group what
 // they have, that a missing link is a gap and never filled in, and that a

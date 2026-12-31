@@ -61,7 +61,22 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
+
+/** The timers a mount or a request could set; the rest stays real, so promises and frames move on. */
+const TIMERS = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] as const;
+
+/**
+ * Whatever the runtime was going to do next, it has done: a minute passes on
+ * the fake clock (past any timeout it could set), then one real task lets every
+ * promise chain behind it finish. Not a pause on the runner's clock.
+ */
+async function nothingLeftToRun(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(60_000);
+  vi.useRealTimers();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 const fixtureEntry = (name: string) => `${STUDIO_MFE_ENTRY_IFRAME}constructor_studio.fixture.mfe.${name}.v1`;
 const fixtureScreen = (name: string) =>
@@ -274,8 +289,9 @@ describe('an MFE request to the shell on a real registry', () => {
     const bridge = await bridgeOf('deaf', []);
     const settled = vi.fn();
 
+    vi.useFakeTimers({ toFake: [...TIMERS] });
     void requestFromHost(bridge, notice).then(settled, settled);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await nothingLeftToRun();
 
     expect(settled).not.toHaveBeenCalled();
   });
@@ -357,6 +373,7 @@ describe('a screen whose remote is still loading, on a real registry', () => {
   // Away and straight back during the first load of a remote: the request for
   // it joins the mount still running and replaces the one for the screen left.
   it('mounts once when the person leaves and comes back before it arrives, and never the screen in between', async () => {
+    vi.useFakeTimers({ toFake: [...TIMERS] });
     const back = scriptedRemote('back');
     scriptedRemote('between').arrive();
     const { materialize, transition, history } = await routedAmong(['back', 'between']);
@@ -371,7 +388,7 @@ describe('a screen whose remote is still loading, on a real registry', () => {
     back.arrive();
 
     await vi.waitFor(() => expect(mounted()).toEqual([fixtureScreen('back')]));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await nothingLeftToRun();
     expect(lifecycleLog).toEqual(['mount back']);
     expect(mounted()).toEqual([fixtureScreen('back')]);
   });

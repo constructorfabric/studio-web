@@ -69,6 +69,14 @@ const SHELL_META = /[;&|`$<>\n\r\\]/;
 const READ_ONLY_COMMAND = /^git (status|diff|log|blame|show)(\s|$)/;
 // Folders the search for protected files leaves out: dependencies and the repository's own store.
 const SKIPPED_FOLDERS = new Set(["node_modules", ".git", "target"]);
+// The package managers that run a project's scripts. Pointed at a folder (--prefix, --dir, --filter ./x), they read
+// the package.json and .npmrc there, so that folder must be one the guard checks.
+const PACKAGE_MANAGERS = new Set(["npm", "pnpm", "yarn", "npx"]);
+// Settings the protected .npmrc files hold that decide what a package manager runs or which settings it reads. npm
+// and pnpm take any setting on the command line too (--script-shell=x, --config.node-options=x), so a command may not
+// set these there either.
+const RUN_SETTINGS = new Set(["script-shell", "shell", "node-options", "userconfig", "globalconfig", "global-config",
+  "npmrc", "onload-script", "init-module", "node-gyp", "git", "editor", "browser", "viewer", "call"]);
 // Under Landlock a command cannot add anything at the top of the workspace. The folders that builds and tests
 // usually make there are made for it before it runs, and taken away afterwards when it left them empty.
 const OUTPUT_FOLDERS = ["node_modules", "dist", "build", "out", "coverage", "target"];
@@ -663,9 +671,10 @@ export default {
      * what bash would pass (an unclosed quote). The words are read as bash reads them: SHELL_META already refuses what
      * expands inside quotes, so taking the quotes off gives the word bash passes (AGEN"TS.md" is AGENTS.md). A word
      * with a file pattern (*, ?, [...], {a,b}), quoted or not, since the tool may expand it itself, is matched
-     * against the protected entries in the workspace.
+     * against the protected entries in the workspace. `base` is the folder the command runs in (the shell tool's
+     * workdir), against which its relative paths are read.
      */
-    const protectedArgument = (command) => {
+    const protectedArgument = (command, base = workspace) => {
       const words = shellWords(command.trim());
       if (!words) return UNCLEAR;
       let present;
@@ -680,7 +689,7 @@ export default {
           // As written, and with ./ and .. taken out as bash would resolve them (./AGENTS.m?, src/../AGENTS.m?): the
           // wildcards are ordinary characters to the path functions, so they stay.
           const patterns = [filePattern(value)];
-          const normal = relative(workspace, resolve(workspace, value)).split(sep).join("/");
+          const normal = relative(workspace, resolve(base, value)).split(sep).join("/");
           if (normal !== "" && !normal.startsWith("..") && !isAbsolute(normal)) patterns.push(filePattern(normal));
           if (!present) {
             const now = protectedEntries("names");
@@ -690,12 +699,115 @@ export default {
           if (match) return match;
           continue;
         }
-        const inside = relative(workspace, resolve(workspace, value));
+        const inside = relative(workspace, resolve(base, value));
         if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) continue;
         const name = inside.split(sep).join("/");
         if (isProtected(name) || isProtected(`${name}/-`)) return name;
       }
       return undefined;
+    };
+
+    /**
+     * The folder a package-manager command (npm, pnpm, yarn) is pointed at that the guard does not check, or
+     * undefined. The guard checks the package.json scripts and the protected .npmrc files of the workspace only, and
+     * leaves out node_modules, target and .git: a package.json or an .npmrc put in one of those, or outside the
+     * workspace (the temp folder a command may write), would be run as is by `npm --prefix target/x run test`. So
+     * every word that names a path (an option's value too, and pnpm's `--filter ./x`, `{./x}`, `./x...`) must lead to
+     * a folder of the workspace outside them, as written and with links followed. `base` as for protectedArgument.
+     * For npm, pnpm and yarn, the words after `--` go to the script, not to the package manager, so they are not read
+     * here (`npm test -- --out target/report`); npx is read to the end, since a word after `--` may be what it runs.
+     */
+    const uncheckedFolderArgument = (command, base = workspace) => {
+      const all = shellWords(command.trim());
+      if (!all || !PACKAGE_MANAGERS.has(all[0])) return undefined;
+      const end = all[0] === "npx" ? -1 : all.indexOf("--");
+      const words = end === -1 ? all : all.slice(0, end);
+      const unchecked = (path) => {
+        const inside = relative(workspace, path);
+        return inside.startsWith("..") || isAbsolute(inside) || inside.split(sep).some((part) => SKIPPED_FOLDERS.has(part));
+      };
+      for (const word of words.slice(1)) {
+        let value = word.startsWith("-") ? (word.includes("=") ? word.slice(word.indexOf("=") + 1) : "") : word;
+        value = /^!?\{(.*)\}/.exec(value)?.[1] ?? value.replace(/^!/, "").replace(/^\.\.\.\^?(?=[^/.])/, "").replace(/\^?\.\.\.$/, "");
+        // A path: a word with a slash, or one that is a folder name the guard leaves out or a dot folder.
+        if (value === "" || !(value.includes("/") || SKIPPED_FOLDERS.has(value) || value === "." || value === "..")) continue;
+        // A scoped package's name (@scope/name) is not a path.
+        if (/^@[^/]+\/[^/]+$/.test(value) && !existsSync(resolve(base, value))) continue;
+        const path = resolve(base, value);
+        if (unchecked(path)) return word;
+        let real;
+        try { real = realpathSync(path); } catch { continue; }
+        // The workspace is its real path already, so a link that leads elsewhere shows as such.
+        if (unchecked(real)) return word;
+      }
+      return undefined;
+    };
+
+    /**
+     * The word of a package-manager command that sets one of RUN_SETTINGS (--script-shell=./x.sh, --node-options x,
+     * --config.script-shell=x, -script-shell), or undefined. npm takes a long option shortened too (--script-sh), so a
+     * start of one of them counts, from three letters, except a whole option of its own (--global). Words after `--`
+     * go to the script, not to the package manager.
+     */
+    const runSettingArgument = (command) => {
+      const words = shellWords(command.trim());
+      if (!words || !PACKAGE_MANAGERS.has(words[0])) return undefined;
+      for (const word of words.slice(1)) {
+        if (word === "--") break;
+        if (!word.startsWith("-")) continue;
+        const long = word.startsWith("--");
+        const name = word.replace(/^--?/, "").split("=")[0].toLowerCase().replace(/_/g, "-").replace(/^config\./, "");
+        if (RUN_SETTINGS.has(name)) return word;
+        if (long && name.length >= 3 && name !== "global" && [...RUN_SETTINGS].some((setting) => setting.startsWith(name))) return word;
+      }
+      return undefined;
+    };
+
+    /**
+     * Refuses a command whose folder (the shell tool's workdir) the guard does not check: outside the workspace, in
+     * node_modules, target or .git, or protected, as written and with links followed. A package manager reads the
+     * package.json and .npmrc of the folder it runs in. The permission rules see only the command's text, so its paths
+     * are checked again here, against that folder.
+     */
+    const refuseWorkdir = (workdir, command) => {
+      if (typeof workdir !== "string" || workdir === "") return;
+      const base = resolve(workspace, workdir);
+      const unchecked = (path) => {
+        const inside = relative(workspace, path);
+        if (inside === "") return false;
+        const name = inside.split(sep).join("/");
+        return inside.startsWith("..") || isAbsolute(inside) || inside.split(sep).some((part) => SKIPPED_FOLDERS.has(part)) ||
+          isProtected(name) || isProtected(`${name}/-`);
+      };
+      let real = base;
+      try { real = realpathSync(base); } catch { /* checked as written */ }
+      let reason;
+      if (unchecked(base) || unchecked(real)) {
+        reason = `the command "${command}" runs in ${workdir}, a folder the guard does not check (outside the workspace, in ` +
+          "node_modules, target or .git, or a protected folder), where a package.json or .npmrc could make it run anything. " +
+          "Run it in a folder of the project.";
+      }
+      else if (real !== workspace) {
+        const named = protectedArgument(command, real);
+        const folder = uncheckedFolderArgument(command, real);
+        const closed = closedArgument(command, real);
+        if (named && named !== UNCLEAR) {
+          reason = `the command "${command}" works on ${named}, which decides what the agent and the checks may run, so the ` +
+            "agent cannot run commands on it. Edit it by hand in the editor.";
+        }
+        else if (folder) {
+          reason = `the command "${command}" points the package manager at ${folder}, a folder the guard does not check ` +
+            "(outside the workspace, or in node_modules, target or .git), where a package.json or .npmrc could make it run " +
+            "anything. Run it on a folder of the project.";
+        }
+        else if (closed && closed !== UNCLEAR) {
+          reason = `the command "${command}" names ${closed.word}: ${closed.problem.text} A command may not print what the agent may not read.`;
+        }
+      }
+      if (!reason) return;
+      audit({ kind: "denied", action: "shell", resources: [command], reason });
+      report("shell_not_allowed", "shell", "command");
+      throw new Error(PREFIX + reason);
     };
 
     // Where the guard keeps what it takes out of the workspace: outside it, beside the audit file.
@@ -1309,22 +1421,59 @@ export default {
     };
 
     /**
+     * The links after the first on the way from a package.json link to its file, each with where it points, as long
+     * as they are in the workspace: `package.json -> current.json -> safe.json` notes current.json, so a command
+     * that points current.json elsewhere is seen and the link put back, not only the first link and the last file.
+     * Each is noted where it is, the folders on its way resolved (`cfg/current.json` with `cfg -> config` is
+     * config/current.json), so a folder link on the way is never taken for one a command put there.
+     */
+    const linkChain = (path) => {
+      const chain = [];
+      let at = path;
+      for (let hop = 0; hop < 40; hop++) {
+        let link;
+        try { link = readlinkSync(at); } catch { break; }
+        let next;
+        try {
+          const named = resolve(realpathSync(dirname(at)), link);
+          next = join(realpathSync(dirname(named)), basename(named));
+        } catch { break; }
+        const inside = relative(workspace, next);
+        if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) break;
+        let info;
+        try { info = lstatSync(next); } catch { break; }
+        if (!info.isSymbolicLink()) break;
+        let points;
+        try { points = readlinkSync(next); } catch { break; }
+        chain.push({ name: inside.split(sep).join("/"), link: points });
+        at = next;
+      }
+      return chain;
+    };
+
+    /**
      * The file a package.json link points at, when it is in the workspace: its name, text and scripts, so a command
-     * that changes it, not the link, is seen. A target outside the workspace is not followed.
+     * that changes it, not the link, is seen, and the links on the way (`chain`). A target outside the workspace is
+     * not followed.
      */
     const linkTarget = (path) => {
+      const chain = linkChain(path);
       let real;
-      try { real = realpathSync(path); } catch { return {}; }
+      try { real = realpathSync(path); } catch { return { chain }; }
       const target = relative(realpathSync(workspace), real);
-      if (target === "" || target.startsWith("..") || isAbsolute(target)) return {};
+      if (target === "" || target.startsWith("..") || isAbsolute(target)) return { chain };
       const name = target.split(sep).join("/");
       try {
         const text = readRegular(real);
-        return { target: name, targetText: text, targetScripts: scriptsOf(text) };
+        return { chain, target: name, targetText: text, targetScripts: scriptsOf(text) };
       } catch {
-        return { target: name, targetScripts: "unreadable" };
+        return { chain, target: name, targetScripts: "unreadable" };
       }
     };
+
+    /** Whether two link chains are the same: each link in its place, pointing where it did. */
+    const sameChain = (was = [], is = []) =>
+      was.length === is.length && was.every((hop, i) => hop.name === is[i].name && hop.link === is[i].link);
 
     /** A package.json's data; a byte order mark, which npm accepts, is not part of the JSON. */
     const parsePackage = (text) => JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -1369,6 +1518,35 @@ export default {
     // The package.json files under a folder the guard could not read, with what they were before: later snapshots
     // take these until the folder can be read and they are compared. They block nothing.
     const uncheckedScripts = new Map();
+    // The folders a command left unreadable that were readable before it: what is in them was never compared. Once
+    // one can be read again, a package.json found in it is taken as new (its scripts go), not as what was there.
+    // Each with the folders under it that were unreadable before the command, which it did not lock.
+    const lockedFolders = new Map();
+    /**
+     * `snapshot` without the package.json files under a folder a command locked that can be read again, which are
+     * then forgotten: compared against it, each of them is new.
+     */
+    const withoutLocked = (snapshot) => {
+      if (lockedFolders.size === 0) return snapshot;
+      const unreadable = snapshot.unreadableFolders ?? [];
+      for (const [folder, already] of [...lockedFolders]) {
+        if (unreadable.includes(folder)) continue;
+        // A folder under it that still cannot be read, and could before the command (a/b, locked with a): its
+        // record moves to it.
+        for (const inner of unreadable) {
+          if (inner.startsWith(`${folder}/`) && !already.has(inner) && !lockedFolders.has(inner)) {
+            lockedFolders.set(inner, new Set([...already].filter((name) => name.startsWith(`${inner}/`))));
+          }
+        }
+        // One whose earlier version is held (a change the command made before it locked the folder) is put back
+        // from that version, not taken as new.
+        for (const name of [...snapshot.keys()]) {
+          if (name.startsWith(`${folder}/`) && !uncheckedScripts.has(name) && !failedScripts.has(name)) snapshot.delete(name);
+        }
+        lockedFolders.delete(folder);
+      }
+      return snapshot;
+    };
     /** The scripts to compare the next command against: the files now, but the earlier version where one is held. */
     const scriptsSnapshot = () => {
       const snapshot = packageScripts();
@@ -1384,7 +1562,8 @@ export default {
     const sameScripts = (was, is) => {
       if (was.link !== is.link) return false;
       if (was.link !== undefined) {
-        return was.targetScripts === is.targetScripts && (was.targetScripts !== "unreadable" || was.targetText === is.targetText);
+        return sameChain(was.chain, is.chain) && was.target === is.target && was.targetScripts === is.targetScripts &&
+          (was.targetScripts !== "unreadable" || was.targetText === is.targetText);
       }
       return was.scripts === is.scripts && (was.scripts !== "unreadable" || was.text === is.text);
     };
@@ -1416,6 +1595,12 @@ export default {
      */
     const putBackFile = (name, wasText, isText, stamp, changes, absentNow = false) => {
       const path = join(workspace, name);
+      // A folder on the way that is now a link may lead outside: nothing is read or moved through it.
+      if (swappedFolder(name)) {
+        clearPath(name, stamp, changes);
+        absentNow = true;
+        isText = undefined;
+      }
       const kept = absentNow ? undefined : isText === undefined ? keep(name, stamp) : keep(name, stamp, true);
       const text = isText === undefined ? wasText : withScriptsOf(isText, wasText);
       clearPath(name, stamp, changes);
@@ -1465,17 +1650,37 @@ export default {
         }
         attempt(name, was, (path) => {
           if (was?.link !== undefined) {
-            // Put back as it was: a link, where it pointed...
+            // Nothing is read or written through a folder on the way that is now a link: it may lead outside.
+            if (swappedFolder(name)) clearPath(name, stamp, changes);
+            // Put back as it was: a link, where it pointed (unless putting back an earlier chain already did)...
             let kept;
-            if (is.link !== was.link) {
-              kept = keep(name, stamp);
+            let live;
+            try { live = readlinkSync(path); } catch { live = undefined; }
+            if (live !== was.link) {
+              let there = true;
+              try { lstatSync(path); } catch { there = false; }
+              if (there) kept = keep(name, stamp);
+              mkdirSync(dirname(path), { recursive: true });
               symlinkSync(was.link, path);
+            }
+            // ...each link on the way, where a command pointed one elsewhere or put something else in its place...
+            for (const hop of was.chain ?? []) {
+              if (swappedFolder(hop.name)) clearPath(hop.name, stamp, changes);
+              let now;
+              try { now = readlinkSync(join(workspace, hop.name)); } catch { now = undefined; }
+              if (now === hop.link) continue;
+              let there = true;
+              try { lstatSync(join(workspace, hop.name)); } catch { there = false; }
+              if (there) kept = keep(hop.name, stamp) ?? kept;
+              mkdirSync(dirname(join(workspace, hop.name)), { recursive: true });
+              symlinkSync(hop.link, join(workspace, hop.name));
             }
             // ...and the scripts of the workspace file it points at.
             if (was.target !== undefined && was.targetText !== undefined) {
               let current;
               let gone = false;
-              try { current = readRegular(join(workspace, was.target)); } catch (error) { gone = absent(error); }
+              if (swappedFolder(was.target)) gone = true;
+              else try { current = readRegular(join(workspace, was.target)); } catch (error) { gone = absent(error); }
               if (gone || current === undefined || scriptsOf(current) !== was.targetScripts) {
                 kept = putBackFile(was.target, was.targetText, current, stamp, changes, gone) ?? kept;
               }
@@ -1483,6 +1688,7 @@ export default {
               // The file it points at could not be read before: nothing to put back, so as for a new package.json,
               // the command's version is kept in the quarantine and the file loses its scripts, or is moved out
               // when it cannot be read as JSON.
+              if (swappedFolder(was.target)) clearPath(was.target, stamp, changes);
               let current;
               try { current = readRegular(join(workspace, was.target)); } catch { current = undefined; }
               if (current !== undefined && scriptsOf(current) !== "unreadable") {
@@ -1552,6 +1758,13 @@ export default {
       }
       for (const name of [...failedScripts.keys()]) if (!failed.has(name)) failedScripts.delete(name);
       for (const name of [...uncheckedScripts.keys()]) if (!unchecked.has(name)) uncheckedScripts.delete(name);
+      // A folder the command made unreadable (not the workspace itself, which nothing could be compared in).
+      const beforeUnreadable = before.unreadableFolders ?? [];
+      for (const folder of unreadable) {
+        if (folder !== "" && !beforeUnreadable.includes(folder) && !lockedFolders.has(folder)) {
+          lockedFolders.set(folder, new Set(beforeUnreadable.filter((name) => name.startsWith(`${folder}/`))));
+        }
+      }
       if (changes.some((change) => change.change !== "unchecked")) report("package_scripts", "shell", "command");
       return changes;
     };
@@ -1650,6 +1863,79 @@ export default {
 
     // The commands now running, by tool call: the protected entries and the agent's processes before each one.
     const running = new Map();
+    // The agent's commands run one at a time: a command waits until the one before it has ended and been checked,
+    // so no process of another command is running while the guard checks and puts back the protected files. The
+    // launcher ends what a command leaves behind (landlock.py), but another command's processes are still alive.
+    // A command that waits longer than this is refused.
+    const commandWait = Math.max(0, Number(options.commandWait ?? 60) || 0) * 1000;
+    // A command OpenCode let through but never started (a waiting call cancelled by the stop button still wakes, and
+    // no hook after it comes): once this long has passed with no process of its own, the guard checks after it as
+    // after one that ended, and lets the next command run.
+    const commandStart = Math.max(0, Number(options.commandStart ?? 3) || 0) * 1000;
+    const waiting = [];
+    /** Wakes the commands waiting for the others to end, once none is running. */
+    const wakeWaiting = () => {
+      if (running.size > 0) return;
+      for (const wake of waiting.splice(0)) wake();
+    };
+    /**
+     * Ends, as after a tool call, each running command that has no process of its own past `commandStart`: one that
+     * never started. Every shell command runs under its launcher, which carries the mark while the command runs.
+     */
+    const releaseUnstarted = () => {
+      let alive;
+      for (const [key, job] of [...running]) {
+        if (Date.now() - job.since < commandStart) continue;
+        alive ??= markedProcesses();
+        if ([...alive].some((pid) => !job.processes.has(pid))) continue;
+        audit({ kind: "released", command: job.command, reason: "no process of its own: never started, or ended without the hook after it" });
+        try {
+          afterTool({ tool: "shell", id: key, input: { command: job.command }, status: "error", result: {} });
+        } finally {
+          running.delete(key);
+        }
+      }
+      wakeWaiting();
+    };
+    /**
+     * A command the guard lets through is running until the hook after it. Past `commandStart` it is looked at again
+     * even when no other command comes: one that never started is checked after then, not when the next command
+     * comes, so the developer's own edits in between are not taken for its changes and put back.
+     */
+    const startRunning = (key, job) => {
+      running.set(key, job);
+      const timer = setTimeout(() => {
+        try {
+          releaseUnstarted();
+        } catch (error) {
+          audit({ kind: "error", command: job.command, reason: `checking after a command that never started failed: ${error?.message ?? error}` });
+        }
+      }, commandStart + 50);
+      timer.unref?.();
+    };
+    /** Resolves when no command is running, or rejects with a refusal at the deadline. */
+    const untilIdle = (event, deadline) => new Promise((resolve, reject) => {
+      const wake = () => {
+        clearTimeout(timer);
+        clearInterval(check);
+        resolve();
+      };
+      // While it waits, a command that never started is looked for now and then.
+      const check = setInterval(releaseUnstarted, Math.max(50, Math.min(500, commandStart / 4)));
+      const timer = setTimeout(() => {
+        clearInterval(check);
+        waiting.splice(waiting.indexOf(wake), 1);
+        const command = String(event.input?.command ?? event.tool).trim();
+        const others = [...running.values()].map((job) => job.command).join(", ");
+        const reason = `another of the agent's commands (${others}) is still running. The guard runs the agent's commands ` +
+          "one at a time, so that nothing a command started is running while it checks the protected files, and this one " +
+          `waited ${commandWait / 1000} seconds. Run it again when the other has finished; a long-running process, such ` +
+          "as a development server, is the developer's to start.";
+        audit({ kind: "denied", action: event.tool, resources: [command], reason });
+        reject(new Error(PREFIX + reason));
+      }, Math.max(0, deadline - Date.now()));
+      waiting.push(wake);
+    });
     // Without the lock: the copy of the protected files taken when the first of the running commands started.
     let baseline;
     // ...and the package.json scripts at the same moment.
@@ -1755,7 +2041,7 @@ export default {
      * so is the path in git's REV:path (HEAD:.env, :0:.env). A file pattern is matched against the names a closed
      * file could have, where it names a dot file (.e?v, **\/.env*), as the tools' own globbing does.
      */
-    const closedArgument = (command) => {
+    const closedArgument = (command, base = workspace) => {
       const words = shellWords(command.trim());
       if (!words) return UNCLEAR;
       const git = words[0] === "git";
@@ -1784,7 +2070,7 @@ export default {
             }
             continue;
           }
-          const problem = pathProblem(path, false);
+          const problem = pathProblem(isAbsolute(path) ? path : resolve(base, path), false);
           if (problem && (problem.rule === "outside_workspace" || problem.rule === "secret_file" || problem.rule === "git_folder")) {
             return { word, problem };
           }
@@ -1854,6 +2140,18 @@ export default {
             return deny(event, "protected_path", "command", `the command "${command}" works on ${named}, which decides what the agent and the checks ` +
               "may run, so the agent cannot run commands on it. Edit it by hand in the editor.");
           }
+          const unchecked = uncheckedFolderArgument(command);
+          if (unchecked) {
+            return deny(event, "shell_not_allowed", "command", `the command "${command}" points the package manager at ${unchecked}, a folder ` +
+              "the guard does not check (outside the workspace, or in node_modules, target or .git), where a package.json or .npmrc " +
+              "could make it run anything. Run it on a folder of the project.");
+          }
+          const setting = runSettingArgument(command);
+          if (setting) {
+            return deny(event, "shell_not_allowed", "command", `the command "${command}" sets ${setting.split("=")[0]}, which decides ` +
+              "what the package manager runs or which settings it reads. The project's settings stay as they are; run the " +
+              "command without it.");
+          }
           const closed = closedArgument(command);
           if (closed === UNCLEAR) {
             return deny(event, "shell_not_allowed", "command", `the guard cannot tell which files the command "${command}" works on (a quote is not ` +
@@ -1874,7 +2172,8 @@ export default {
       }
     });
 
-    await ctx.tool.hook("execute.before", (event) => {
+    /** The hook before a tool call, once no other command runs (or for a call that need not wait). */
+    const beforeTool = (event) => {
       // Only the policy's tools, whichever configuration enabled the others (#1303).
       if (!toolAllowed(toolsAllowed, String(event.tool))) {
         const reason = `the tool "${event.tool}" is not allowed in this workspace; ${toolsText}.`;
@@ -1899,6 +2198,7 @@ export default {
       // note the protected entries before it, to check after it.
       if (event.tool === "shell") {
         const command = String(event.input?.command ?? "").trim();
+        refuseWorkdir(event.input?.workdir, command);
         if (mode === "off") return;
         if (refuseCommands) {
           const reason = "this system has no Landlock, so the guard runs no agent command here. Ask the developer to run it.";
@@ -1907,9 +2207,10 @@ export default {
         }
         // Scripts a command changed and the guard could not put back are tried again first: this command would
         // run them. While they still cannot be, commands are refused; other tool calls are not. So are those under a
-        // folder the guard could not read: compared now if it can be read again, still held if not.
-        if (failedScripts.size > 0 || uncheckedScripts.size > 0) {
-          const changes = restoreScripts(scriptsSnapshot(), stampFor(`retry-scripts-${event.id ?? "shell"}`))
+        // folder the guard could not read: compared now if it can be read again, still held if not. And a folder a
+        // command locked that can be read again: what is in it is taken as new (withoutLocked).
+        if (failedScripts.size > 0 || uncheckedScripts.size > 0 || lockedFolders.size > 0) {
+          const changes = restoreScripts(withoutLocked(scriptsSnapshot()), stampFor(`retry-scripts-${event.id ?? "shell"}`))
             .filter((change) => change.change !== "unchecked");
           audit({ kind: "restored", command: "retry", changes });
           if (failedScripts.size > 0) {
@@ -1952,7 +2253,7 @@ export default {
           }
           // They share the earliest scripts too: a command's snapshot must never hold another's changed scripts.
           const scripts = [...running.values()][0]?.scripts ?? scriptsSnapshot();
-          running.set(event.id ?? command, { command, entries, scripts, processes: markedProcesses() });
+          startRunning(event.id ?? command, { command, entries, scripts, processes: markedProcesses(), since: Date.now() });
           return;
         }
         // Without the lock, one copy serves all the commands that run at the same time, so one command's change
@@ -1969,7 +2270,7 @@ export default {
           audit({ kind: "denied", action: "shell", resources: [command], reason });
           throw new Error(PREFIX + reason);
         }
-        running.set(event.id ?? command, { command, processes: markedProcesses() });
+        startRunning(event.id ?? command, { command, processes: markedProcesses(), since: Date.now() });
         return;
       }
       // The scripts of package.json are what `npm test` runs: keep them as they are.
@@ -1991,9 +2292,24 @@ export default {
           throw new Error(PREFIX + reason);
         }
       }
-    });
+    };
 
-    await ctx.tool.hook("execute.after", (event) => {
+    /**
+     * A command, or the retry of a failed restore before any tool call, waits while another command runs: the guard
+     * writes only when nothing of a command is running. A call that need not wait runs at once, as before.
+     */
+    const enter = (event, deadline) => {
+      const waits = running.size > 0 && (event.tool === "shell" || pending !== undefined) &&
+        toolAllowed(toolsAllowed, String(event.tool));
+      if (!waits) return beforeTool(event);
+      releaseUnstarted();
+      if (running.size === 0) return enter(event, deadline);
+      return untilIdle(event, deadline).then(() => enter(event, deadline));
+    };
+    await ctx.tool.hook("execute.before", (event) => enter(event, Date.now() + commandWait));
+
+    /** The hook after a tool call; a command that ends wakes the ones waiting for it. */
+    const afterTool = (event) => {
       const input = event.input ?? {};
       const command = typeof input.command === "string" ? input.command.trim() : undefined;
       audit({ kind: "tool", tool: event.tool, status: event.status, target: input.path ?? command ?? input.pattern ?? input.url });
@@ -2116,6 +2432,13 @@ export default {
           "inside the workspace and in their own temp folder (TMPDIR). Do not try another route; tell the user what it tried to write");
       }
       if (notes.length > 0) tell(event, PREFIX + notes.map((note, index) => (index === 0 ? note : note[0].toUpperCase() + note.slice(1))).join(". ") + ".");
+    };
+    await ctx.tool.hook("execute.after", (event) => {
+      try {
+        return afterTool(event);
+      } finally {
+        wakeWaiting();
+      }
     });
 
     // The model cannot lift a rule, but it can explain one to the person it works for.

@@ -1,9 +1,5 @@
-//! One PostgreSQL for the whole test process: the core's `test_pg`, as this
-//! kit's crate needs it for its store tests (a kit names the ports and
-//! external crates only), copied from the delivery kit's. Behind the
-//! `test-support` feature.
-//!
-//! One PostgreSQL for the whole test process.
+//! One PostgreSQL for the whole test process, shared by the core's tests and
+//! the kits' (each crate once kept a copy of this file as its `test_pg`).
 //!
 //! Gears that keep tables test them against the engine the assembly actually
 //! runs. Proving SQL on a different engine proves it about an engine we do not
@@ -15,17 +11,36 @@
 //! first use and thrown away with it. `cargo test` therefore needs a Docker
 //! daemon and nothing else: no compose stack to remember, no environment to
 //! export. `STUDIO_TEST_PG_DSN` still overrides it for pointing at a database
-//! you already have.
+//! you already have; CI points every test process at one server that way.
 //!
 //! An edited migration always re-applies, which a long-lived server cannot
 //! promise: its schema-history ledger says the migration already ran, so the
 //! change silently does not take and the test either fails against the old
-//! schema or, worse, passes against it.
+//! schema or, worse, passes against it. The migrated templates below are
+//! keyed by the test binary for the same reason (see [`migrated_database`]).
 //!
-//! The core's copy also hands out one shared database; the kit's records
-//! tests read whole chains, so this copy keeps only [`fresh_database`], a
-//! database of each test's own.
+//! # Which to ask for
+//!
+//! [`shared_dsn`] hands out one database that every caller shares. Suites whose
+//! rows are tenant-scoped want this: they take a fresh tenant per test and
+//! never see each other.
+//!
+//! [`fresh_database`] creates a database of its own. Suites that read a whole
+//! table — "exactly one row exists, and its ciphertext does not contain the
+//! plaintext" — need it, because a shared table makes that assertion about
+//! whatever else happened to be running.
+//!
+//! [`migrated_database`] is [`fresh_database`] with the suite's migrations
+//! already applied: a copy of a template database migrated once per server
+//! and test binary. Nextest runs every test in a process of its own, so a
+//! suite that migrated "once" behind a `OnceCell` migrated once per test;
+//! copying a template is a file copy on the server instead.
+//!
+//! [`shared_migration_lock`] serialises the suites that migrate the shared
+//! database in place, across processes.
 
+use std::future::Future;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::OnceLock;
 
 use testcontainers::ContainerAsync;
@@ -191,18 +206,16 @@ async fn server() -> &'static Server {
         .await
 }
 
-/// A database of this test's own, created on the shared server.
-///
-/// `prefix` only makes the name legible while the container is alive; a uuid
-/// keeps it unique. Nothing drops it — the container goes at the end of the
-/// process and takes every database with it.
-pub async fn fresh_database(prefix: &str) -> String {
-    let server = server().await;
-    let name = format!("{prefix}_{}", Uuid::new_v4().simple());
+/// The one database every caller shares. Scope your rows by tenant.
+pub async fn shared_dsn() -> &'static str {
+    &server().await.dsn
+}
 
-    // Raw tokio-postgres rather than the pool: `CREATE DATABASE` cannot run in
-    // a transaction, which is the same reason `database_bootstrap` reaches for
-    // this client instead of SeaORM.
+/// A plain client on the server's own database, with its connection driven
+/// in the background. Raw tokio-postgres rather than a pool: `CREATE
+/// DATABASE` cannot run in a transaction, which is the same reason
+/// `database_bootstrap` reaches for this client instead of SeaORM.
+async fn admin(server: &Server) -> (tokio_postgres::Client, tokio::task::JoinHandle<()>) {
     let (client, connection) = tokio_postgres::connect(&server.dsn, tokio_postgres::NoTls)
         .await
         .unwrap_or_else(|e| panic!("connect to {} failed: {e}", server.dsn));
@@ -211,11 +224,144 @@ pub async fn fresh_database(prefix: &str) -> String {
             eprintln!("test PostgreSQL connection failed: {e}");
         }
     });
+    (client, pump)
+}
+
+/// A database of this test's own, created on the shared server.
+///
+/// `prefix` only makes the name legible while the container is alive; a uuid
+/// keeps it unique. Nothing drops it — the container goes at the end of the
+/// process and takes every database with it.
+pub async fn fresh_database(prefix: &str) -> String {
+    create_database(prefix, None).await
+}
+
+/// A database of this test's own with `migrate` already applied to it.
+///
+/// The first caller on a server, per test binary and `prefix`, creates a
+/// template database and runs `migrate` on it (handed the template's DSN);
+/// every caller then gets a copy (`CREATE DATABASE … TEMPLATE …`), which
+/// costs a file copy on the server instead of every migration. A
+/// session-level advisory lock on the template's name makes "the first
+/// caller" one process even when many test processes start at once.
+///
+/// The template is named after the test binary (its path, size and mtime),
+/// not after the migrations: a rebuilt binary — an edited migration among
+/// its changes — takes a template of its own, so a long-lived server never
+/// hands out a schema an older build migrated. `migrate` must leave nothing
+/// connected that it still needs: once it returns, the template is closed to
+/// connections and whatever it left connected is ended, because a database
+/// with a session open cannot be copied.
+pub async fn migrated_database<F, Fut>(prefix: &str, migrate: F) -> String
+where
+    F: FnOnce(String) -> Fut,
+    Fut: Future<Output = ()>,
+{
+    let server = server().await;
+    let template = format!("tpl_{prefix}_{}", binary_fingerprint());
+    // PostgreSQL cuts a longer name short without an error, and the lookup
+    // below would then never find the template it made.
+    assert!(
+        template.len() <= 63,
+        "the template name {template} is longer than PostgreSQL's 63 bytes: shorten `{prefix}`"
+    );
+    let (client, pump) = admin(server).await;
+    client
+        .execute("SELECT pg_advisory_lock($1)", &[&lock_key(&template)])
+        .await
+        .unwrap_or_else(|e| panic!("lock the template {template}: {e}"));
+    let exists = client
+        .query_opt("SELECT 1 FROM pg_database WHERE datname = $1", &[&template])
+        .await
+        .unwrap_or_else(|e| panic!("look for the template {template}: {e}"))
+        .is_some();
+    if !exists {
+        // Built under another name and renamed when complete: a process that
+        // dies mid-migration leaves a stray database, never a half-migrated
+        // template that the next run would copy.
+        let building = format!("tplb_{}", Uuid::new_v4().simple());
+        client
+            .batch_execute(&format!("CREATE DATABASE \"{building}\""))
+            .await
+            .unwrap_or_else(|e| panic!("create the template {building}: {e}"));
+        migrate(format!("{}/{building}", server.base)).await;
+        client
+            .batch_execute(&format!(
+                "ALTER DATABASE \"{building}\" ALLOW_CONNECTIONS false"
+            ))
+            .await
+            .unwrap_or_else(|e| panic!("close the template {building}: {e}"));
+        // The migration's pool may still hold sessions; nothing reconnects
+        // now, and RENAME (as CREATE … TEMPLATE) waits for them to end.
+        client
+            .execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+                 WHERE datname = $1 AND pid <> pg_backend_pid()",
+                &[&building],
+            )
+            .await
+            .unwrap_or_else(|e| panic!("end the sessions on {building}: {e}"));
+        client
+            .batch_execute(&format!(
+                "ALTER DATABASE \"{building}\" RENAME TO \"{template}\""
+            ))
+            .await
+            .unwrap_or_else(|e| panic!("name the template {template}: {e}"));
+    }
+    client
+        .execute("SELECT pg_advisory_unlock($1)", &[&lock_key(&template)])
+        .await
+        .unwrap_or_else(|e| panic!("unlock the template {template}: {e}"));
+    drop(client);
+    pump.abort();
+    create_database(prefix, Some(&template)).await
+}
+
+/// Hold this across a migration of the database every test process shares
+/// ([`shared_dsn`]): two suites migrating it at the same instant -- from two
+/// processes, or two test binaries -- collide on the schema-history table
+/// they both create. The lock is the server's, so it holds across processes;
+/// it is released when the guard is dropped (its session ends).
+pub async fn shared_migration_lock() -> MigrationLock {
+    const NAME: &str = "studio-test-support shared database migration";
+    let server = server().await;
+    let (client, pump) = admin(server).await;
+    client
+        .execute("SELECT pg_advisory_lock($1)", &[&lock_key(NAME)])
+        .await
+        .unwrap_or_else(|e| panic!("take the migration lock: {e}"));
+    MigrationLock {
+        _client: client,
+        pump,
+    }
+}
+
+/// See [`shared_migration_lock`]: the session that holds the lock.
+pub struct MigrationLock {
+    _client: tokio_postgres::Client,
+    pump: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for MigrationLock {
+    fn drop(&mut self) {
+        // Ending the session releases the lock.
+        self.pump.abort();
+    }
+}
+
+async fn create_database(prefix: &str, template: Option<&str>) -> String {
+    let server = server().await;
+    let name = format!("{prefix}_{}", Uuid::new_v4().simple());
+    let (client, pump) = admin(server).await;
 
     // The name is ours and uuid-shaped, so quoting is enough; there is no
     // parameter form for CREATE DATABASE.
+    let sql = match template {
+        Some(template) => format!("CREATE DATABASE \"{name}\" TEMPLATE \"{template}\""),
+        None => format!("CREATE DATABASE \"{name}\""),
+    };
     client
-        .batch_execute(&format!("CREATE DATABASE \"{name}\""))
+        .batch_execute(&sql)
         .await
         .unwrap_or_else(|e| panic!("create test database {name}: {e}"));
 
@@ -223,4 +369,32 @@ pub async fn fresh_database(prefix: &str) -> String {
     pump.abort();
 
     format!("{}/{name}", server.base)
+}
+
+/// The advisory lock key of a name: the same in every process.
+fn lock_key(name: &str) -> i64 {
+    let mut h = DefaultHasher::new();
+    name.hash(&mut h);
+    i64::from_ne_bytes(h.finish().to_ne_bytes())
+}
+
+/// This test binary, as a short hex string: its path, size and mtime. Every
+/// process of one build agrees on it; a rebuild changes it.
+fn binary_fingerprint() -> String {
+    static FINGERPRINT: OnceLock<String> = OnceLock::new();
+    FINGERPRINT
+        .get_or_init(|| {
+            let mut h = DefaultHasher::new();
+            if let Ok(exe) = std::env::current_exe() {
+                exe.hash(&mut h);
+                if let Ok(meta) = std::fs::metadata(&exe) {
+                    meta.len().hash(&mut h);
+                    if let Ok(modified) = meta.modified() {
+                        modified.hash(&mut h);
+                    }
+                }
+            }
+            format!("{:016x}", h.finish())
+        })
+        .clone()
 }

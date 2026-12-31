@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { ConnectionDto, RemoteRepoDto, Tenant } from '@constructor-studio/mfe-shared';
 import type { VendorSnapshot } from '../api/types';

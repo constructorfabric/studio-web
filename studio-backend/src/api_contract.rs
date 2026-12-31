@@ -1017,10 +1017,11 @@ mod tests {
     ///
     /// A parser that silently stopped matching chains would turn every rule
     /// below into a no-op, and the suite would stay green while the contract
-    /// rotted. This is the canary for that.
-    #[test]
-    fn the_scanner_finds_every_operation() {
-        let (operations, _) = audit(&crate_root());
+    /// rotted. This is the canary for that, checked on the scan of the MCP
+    /// rule below rather than on a scan of its own (nextest runs every test
+    /// in a process of its own, so a test of its own scanned the source
+    /// again).
+    fn the_scanner_finds_every_operation(operations: &[Operation]) {
         assert!(
             operations.len() >= 150,
             "only {} OperationBuilder chains found — the scanner stopped seeing them",
@@ -1047,6 +1048,7 @@ mod tests {
         use crate::mcp::sdk::Run;
 
         let (operations, _) = audit(&crate_root());
+        the_scanner_finds_every_operation(&operations);
         let sources = read_sources(&crate_root());
         let structs = struct_shapes(&sources);
         // `type`, `where`, `ref`: keywords, so the DTO renames a field to them.

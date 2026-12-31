@@ -1,6 +1,11 @@
 [Unit]
 Description=Studio session
-After=cloud-final.service docker.service
+# Not After=cloud-final: on Ubuntu cloud-final is ordered after
+# multi-user.target, which wants this unit, so that ordering is a cycle and
+# systemd drops a job to break it (one build lost cloud-final, and the bake
+# it starts never ran). cloud-config runs after write_files has put the
+# launch data in /run/studio, and is not after multi-user.target.
+After=cloud-config.service docker.service
 Requires=docker.service
 StartLimitIntervalSec=0
 

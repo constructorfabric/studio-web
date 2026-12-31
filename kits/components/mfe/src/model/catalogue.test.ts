@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { CatalogNode, FieldSchema, RegistryEntry, StudioKit } from '../api/types';
 import {

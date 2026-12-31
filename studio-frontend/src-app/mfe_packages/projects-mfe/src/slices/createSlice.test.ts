@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { CREATE_SLICE_KEY, createWizardSlice, editDraft, resetWizard, submitFailed, submitProgress, submitStarted } from './createSlice';
 

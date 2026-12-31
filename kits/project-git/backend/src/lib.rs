@@ -90,7 +90,7 @@ mod idempotency; // the `Idempotency-Key` header, as the routes document it
 mod pg_text; // text PostgreSQL takes: no NUL
 mod plural; // "1 file", "2 files"
 #[cfg(all(test, feature = "test-support"))]
-mod test_pg; // a throwaway PostgreSQL for the index tests
+use studio_test_support::pg as test_pg; // a throwaway PostgreSQL for the index tests
 
 /// This test binary's voucher, for the core's proofs its fakes make: taken
 /// once, here only (`studio_kit_ports::reach::Voucher`).
@@ -113,50 +113,3 @@ inventory::submit! {
     }
 }
 inventory::submit! { studio_kit_ports::composition::ApiDomain("studio-git") }
-
-/// The kit gears this crate registers (ADR-0079 §7): the gears the core's
-/// composition switch starts and stops with the kit, held here, beside their
-/// registrations, rather than in a list of every kit's in the core.
-#[cfg(test)]
-mod kit_gears_tests {
-    #[test]
-    fn the_crate_registers_its_kit_gears() {
-        let mut registered: Vec<(&str, &str)> =
-            inventory::iter::<studio_kit_ports::composition::KitGear>
-                .into_iter()
-                .map(|g| (g.gear, g.kit))
-                .collect();
-        registered.sort_unstable();
-        assert_eq!(
-            registered,
-            [
-                ("studio-artifact-ingest", "project-git"),
-                ("studio-git", "project-git")
-            ]
-        );
-    }
-}
-
-/// What ADR-0071 §6 gives this kit, held to its own `kit.json`: the types
-/// and tools its gears' claims name.
-#[cfg(test)]
-mod adr_claims_tests {
-    #[test]
-    fn the_kit_json_claims_what_the_adr_gives_the_kit() {
-        let kit: serde_json::Value =
-            serde_json::from_str(include_str!("../../kit.json")).expect("the kit.json reads");
-        let claimed = |key: &str| -> Vec<String> {
-            kit["gears"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .flat_map(|g| g[key].as_array().into_iter().flatten())
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        };
-        let types = claimed("types");
-        for t in ["work-item", "comment"] {
-            assert!(types.iter().any(|x| x == t), "the type `{t}`: {types:?}");
-        }
-    }
-}

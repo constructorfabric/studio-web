@@ -57,7 +57,7 @@ async fn service(name: &str) -> (Arc<TaskService>, Db, OutboxHandle) {
     (service, db, handle)
 }
 
-async fn service_with_dsn(name: &str) -> (Arc<TaskService>, Db, OutboxHandle, String) {
+async fn service_with_dsn(_name: &str) -> (Arc<TaskService>, Db, OutboxHandle, String) {
     REGISTERED
         .get_or_init(|| async {
             // Another suite in this process may have registered it first.
@@ -65,15 +65,20 @@ async fn service_with_dsn(name: &str) -> (Arc<TaskService>, Db, OutboxHandle, St
         })
         .await;
 
-    let dsn = crate::test_pg::fresh_database(name).await;
+    let dsn = crate::test_pg::migrated_database("studio_tasks", |dsn| async move {
+        let conn = connect_db(&dsn, ConnectOpts::default())
+            .await
+            .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
+        let mut migrations = Migrator::migrations();
+        migrations.append(&mut outbox_migrations_with_prefix(TABLE_PREFIX).expect("prefix"));
+        run_migrations_for_testing(&conn, migrations)
+            .await
+            .expect("run migrations");
+    })
+    .await;
     let conn = connect_db(&dsn, ConnectOpts::default())
         .await
         .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
-    let mut migrations = Migrator::migrations();
-    migrations.append(&mut outbox_migrations_with_prefix(TABLE_PREFIX).expect("prefix"));
-    run_migrations_for_testing(&conn, migrations)
-        .await
-        .expect("run migrations");
     let db = DBProvider::<anyhow::Error>::new(conn).db();
 
     let handle = Outbox::builder(db.clone())

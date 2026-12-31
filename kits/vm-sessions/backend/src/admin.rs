@@ -17,7 +17,7 @@ use crate::discovery::{VmCloudDiscovery, derive, discover};
 use crate::openstack::sign_in;
 use crate::readiness::{self, VmReadinessReport};
 use crate::settings::{
-    DEFAULT_BOOT_GIB, DEFAULT_WORKSPACE_GIB, Provider, SessionRuntime, Settings,
+    DEFAULT_BOOT_GIB, DEFAULT_WORKSPACE_GIB, ImageMode, Provider, SessionRuntime, Settings,
 };
 use studio_kit_ports::session::{CredentialChange, PlatformSettings, SettingsStore};
 
@@ -42,6 +42,7 @@ inventory::submit! {
             http: crate::driver::client().https_only(true).build()?,
             checks: readiness::registered,
             running: Default::default(),
+            phase: Default::default(),
         })),
     }
 }
@@ -80,7 +81,7 @@ inventory::submit! {
             },
             Tool {
                 name: "ide_session_runtime_set",
-                description: "Choose where the platform runs IDE sessions: pods (default), vms, or both (each size names its runtime; the person opening a session picks a size). vms and both are refused (409) unless the last readiness check (vm_check) is green for the current settings; vms also needs that check under 30 minutes old and confirm_vms_only: true, because containers then no longer start. Running sessions stay where they started. Applies at the next launch, no restart.",
+                description: "Choose where the platform runs IDE sessions: pods (default), vms, or both (each size names its runtime; the person opening a session picks a size). vms and both are refused (409) unless the last readiness check (vm_check) has no blocking failure for the current settings (a warning, such as a slow probe boot, does not block); vms also needs that check under 30 minutes old and confirm_vms_only: true, because containers then no longer start. Running sessions stay where they started. Applies at the next launch, no restart.",
                 input_schema: || object(json!({
                     "runtime":{"type":"string","enum":["pods","vms","both"]},
                     "confirm_vms_only":{"type":"boolean","description":"Required true for vms: every new session runs in a VM and containers no longer start."}
@@ -167,7 +168,7 @@ inventory::submit! {
             },
             Tool {
                 name: "vm_check",
-                description: "Run the VM readiness check: the cloud sign-in, a volume type with quota left (picked when unset), the guest image of this release in Glance (a missing one starts syncing), the Studio-managed security group, the network paths a short-lived probe VM tests (backend to VM on 3003, VM to Studio's gateway, each egress entry) and whether every value a launch needs is set. Saves what passed checks derive (image, security group, backend_ip) and the report; each failing check carries its fix, and request is a text for the infrastructure team. The probe boots a VM, so the check runs in the background: this waits up to 90 s, then answers running: true; call again with result_only to read it.",
+                description: "Run the VM readiness check: the cloud sign-in, a volume type with quota left (picked when unset), the guest image of this release in Glance (a missing one starts syncing), the Studio-managed security group, the network paths a short-lived probe VM tests (backend to VM on 3003, VM to Studio's gateway, each egress entry) and whether every value a launch needs is set. Saves what passed checks derive (image, security group, backend_ip) and the report; each failing check carries its fix, and request is a text for the infrastructure team. A check with warning: true (the probe VM did not finish booting in time: a slow cloud, not a broken network) does not block choosing vms or both. The probe boots a VM, so the check runs in the background (its wait grows with the image it boots, up to 30 minutes; phase says where it is): this waits up to 90 s, then answers running: true; call again with result_only to read it.",
                 input_schema: || object(json!({
                     "result_only": {"type": "boolean", "description": "Only wait for and read the latest check; start none."}
                 }), &[]),
@@ -209,7 +210,16 @@ fn pool_targets(view: &Value) -> Value {
 fn setup_status(view: &Value, readiness: &Value) -> Value {
     let settings = &view["settings"];
     let report = &readiness["report"];
+    // Warnings (a slow probe boot) never block the runtime choice.
+    let usable = report["checks"].as_array().is_some_and(|checks| {
+        !checks.is_empty()
+            && checks
+                .iter()
+                .all(|c| c["ok"] == true || c["warning"] == true)
+    });
     json!({
+        "usable": usable,
+        "phase": readiness["phase"].clone(),
         "configured": settings.is_object(),
         "provider": settings["provider"]["driver"].clone(),
         "credential_set": view["credential_set"].clone(),
@@ -233,6 +243,8 @@ pub(crate) struct Admin {
     /// The readiness run on this replica: a run boots a probe server and
     /// outlasts an HTTP call.
     running: Arc<std::sync::Mutex<RunState>>,
+    /// Where the running check is ([`readiness::Progress`]).
+    phase: readiness::Progress,
 }
 
 #[derive(Default)]
@@ -283,6 +295,9 @@ struct VmReadinessView {
     running: bool,
     /// When the running check started, seconds since the epoch.
     started_at: Option<u64>,
+    /// Where the running check is, for a person: `creating the probe VM's
+    /// boot volume from a 16 GiB image (waiting up to 13 min)`.
+    phase: Option<String>,
     /// Why the last check's report could not be saved, if it could not.
     error: Option<String>,
 }
@@ -361,8 +376,17 @@ fn keep_derived(next: &mut Settings, previous: &Settings) {
         next.gateway_url = previous.gateway_url.clone();
     }
     if !same_cloud(&next.provider, &previous.provider) {
+        // Another cloud's images do not boot here.
+        next.image_mode = ImageMode::FollowRelease;
+        next.pinned_image = None;
+        next.last_good_image = None;
         return;
     }
+    // The image choice is the choice route's to change, which checks the
+    // image first; the last good image is the sync's record.
+    next.image_mode = previous.image_mode;
+    next.pinned_image = previous.pinned_image.clone();
+    next.last_good_image = previous.last_good_image.clone();
     if let (
         Provider::OpenStack {
             project,
@@ -529,6 +553,9 @@ fn fresh(auth_url: &str, previous: Option<Settings>) -> Settings {
             kept.sizes.clear();
             kept.readiness = None;
             kept.backend_ip = None;
+            kept.image_mode = ImageMode::FollowRelease;
+            kept.pinned_image = None;
+            kept.last_good_image = None;
             kept
         }
         None => Settings {
@@ -543,6 +570,9 @@ fn fresh(auth_url: &str, previous: Option<Settings>) -> Settings {
             gateway_url: None,
             runtime: SessionRuntime::Pods,
             readiness: None,
+            image_mode: ImageMode::FollowRelease,
+            pinned_image: None,
+            last_good_image: None,
         },
     }
 }
@@ -662,6 +692,7 @@ impl Admin {
             report: readiness::stored(current.map(|c| &c.settings)),
             running: started_at.is_some(),
             started_at,
+            phase: started_at.and(self.phase.get()),
             error,
         }
     }
@@ -750,6 +781,7 @@ async fn readiness_run(
             started_at: Some(readiness::now()),
             error: None,
         };
+        admin.phase.set("starting");
     }
     let mark = RunMark(admin.running.clone());
     let view = admin.readiness_view(Some(&current));
@@ -757,7 +789,14 @@ async fn readiness_run(
     let task = admin.clone();
     tokio::spawn(async move {
         let _mark = mark;
-        let checked = readiness::run_with(&checks, settings, credential, task.http.clone()).await;
+        let checked = readiness::run_reporting(
+            &checks,
+            settings,
+            credential,
+            task.http.clone(),
+            task.phase.clone(),
+        )
+        .await;
         if let Err(e) = save_checked(&task, &ctx, current, checked).await
             && let Ok(mut running) = task.running.lock()
         {
@@ -795,8 +834,8 @@ impl KitRoutes for Admin {
             .summary("Replace virtual machine settings")
             .description(
                 "Platform administrators only. The application credential is write-only. \
-                 Choosing vms or both needs a green readiness check for these settings (409 \
-                 otherwise); vms also a check under 30 minutes old and confirm_vms_only.",
+                 Choosing vms or both needs a readiness check without a blocking failure for \
+                 these settings (409 otherwise; warnings do not block); vms also a check under 30 minutes old and confirm_vms_only.",
             )
             .tag("StudioKits")
             .authenticated()
@@ -965,6 +1004,7 @@ fn every_route_the_function_serves_is_claimed_in_the_kit_json() {
         http: Client::new(),
         checks: readiness::registered,
         running: Default::default(),
+        phase: Default::default(),
     };
     let openapi = toolkit::api::OpenApiRegistryImpl::new();
     let _router = admin.register_rest(Router::new(), &openapi);
@@ -1022,6 +1062,35 @@ fn cloud_settings() -> Settings {
 }
 
 #[test]
+fn a_save_keeps_the_image_choice_and_the_last_good_image() {
+    use crate::settings::GuestImage;
+    let image = |n: u128| GuestImage {
+        image: uuid::Uuid::from_u128(n),
+        sha512: "b".repeat(128),
+        artifact: None,
+        revision: None,
+        cloud: None,
+    };
+    let mut previous = cloud_settings();
+    previous.image_mode = ImageMode::Pinned;
+    previous.pinned_image = Some(image(7));
+    previous.last_good_image = Some(image(8));
+    // A form, or an agent's settings, naming another image: not taken; the
+    // choice route checks an image before it is booted.
+    let mut next = cloud_settings();
+    next.image_mode = ImageMode::FollowRelease;
+    next.pinned_image = Some(image(9));
+    keep_derived(&mut next, &previous);
+    assert_eq!(next.image_mode, ImageMode::Pinned);
+    assert_eq!(next.pinned_image, Some(image(7)));
+    assert_eq!(next.last_good_image, Some(image(8)));
+    // The last good image is Studio's record, not a setting.
+    let mut synced = next.clone();
+    synced.last_good_image = Some(image(10));
+    assert_eq!(synced.fingerprint(), next.fingerprint());
+}
+
+#[test]
 fn a_save_keeps_what_studio_derived_and_the_stored_report() {
     let mut previous = cloud_settings();
     previous.gateway_url = Some("http://192.0.2.10:8091/cf".into());
@@ -1049,10 +1118,10 @@ fn a_save_keeps_what_studio_derived_and_the_stored_report() {
     assert_eq!(next.gateway_url, previous.gateway_url);
     assert_eq!(next.backend_cidr, previous.backend_cidr);
     assert_eq!(next.readiness, previous.readiness);
-    assert_eq!(
-        next.provider.cloud().unwrap().image,
-        uuid::Uuid::from_u128(4)
-    );
+    assert!(matches!(
+        next.provider,
+        Provider::OpenStack { image: Some(id), .. } if id == uuid::Uuid::from_u128(4)
+    ));
     assert_eq!(next.fingerprint(), previous.fingerprint());
     next.launchable().unwrap();
     // Another cloud: nothing derived for the old one carries over.
@@ -1063,6 +1132,7 @@ fn a_save_keeps_what_studio_derived_and_the_stored_report() {
     .unwrap();
     keep_derived(&mut other, &previous);
     assert!(other.provider.cloud().is_err());
+    assert!(other.pinned_image.is_none() && other.last_good_image.is_none());
     // An empty backend network clears it.
     let mut cleared = next.clone();
     cleared.backend_cidr = Some(String::new());
@@ -1097,6 +1167,23 @@ fn setup_status_folds_settings_and_readiness() {
     assert_eq!(none["configured"], false);
     assert_eq!(none["runtime"], "pods");
     assert_eq!(none["ready"], false);
+    assert_eq!(none["usable"], false);
+    // A slow probe boot: not green, but usable; the phase passes through.
+    let warned = setup_status(
+        &view,
+        &json!({"running": true, "phase": "the probe VM is booting", "report": {"ok": false,
+            "checks": [{"id": "cloud", "ok": true, "detail": "connected"},
+                {"id": "backend_path", "ok": false, "warning": true, "detail": "slow"}]}}),
+    );
+    assert_eq!(warned["ready"], false);
+    assert_eq!(warned["usable"], true);
+    assert_eq!(warned["phase"], "the probe VM is booting");
+    let blocked = setup_status(
+        &view,
+        &json!({"report": {"ok": false, "checks": [
+            {"id": "backend_path", "ok": false, "detail": "no route"}]}}),
+    );
+    assert_eq!(blocked["usable"], false);
 }
 
 #[test]
@@ -1231,6 +1318,7 @@ mod flow_tests {
                     .collect()
             },
             running: Default::default(),
+            phase: Default::default(),
         };
         let auth_url = format!("{local}/v3");
         // A rejected credential saves nothing.

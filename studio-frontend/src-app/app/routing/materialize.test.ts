@@ -90,6 +90,13 @@ function setup(url: string, initial: Partial<AppContextState>, extensions: reado
   return { materialize, transition, retry, adapter, state, catalogs, warn, navigation, app };
 }
 
+/**
+ * Every promise chain started so far has run to its end: a task runs only once
+ * the microtask queue is empty, and the materializer's mounts and lookups here
+ * are promises, not timers. Not a pause: nothing is left to wait for after it.
+ */
+const flushPromises = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 const ready = { org: ORG, orgs: [ORG], access: 'ready' as const, workspace: WS, workspaces: [WS], workspacesStatus: 'ready' as const };
 
 beforeEach(() => {
@@ -372,7 +379,7 @@ describe('materialize', () => {
     catalogs.resolveProject.mockResolvedValue('unavailable');
     materialize();
     expect(catalogs.resolveProject).toHaveBeenCalledTimes(1);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flushPromises();
     expect(adapter.url()).toBe('/?screen=projects;org=o1;workspace=w1;project=p9;section=overview');
     expect(state().project).toEqual({ id: 'p9', name: '' });
     expect(warn).not.toHaveBeenCalled();
@@ -679,11 +686,11 @@ describe('materialize', () => {
     materialize();
     await vi.waitFor(() => expect(adapter.url()).toBe('/?screen=organization;org=o1;section=workspaces'));
     await vi.waitFor(() => expect(mocks.mountScreen).toHaveBeenCalledTimes(2));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flushPromises();
     // Catalog arrivals re-run the pass without a transition: nothing is tried again.
     materialize();
     materialize();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flushPromises();
     expect(mocks.mountScreen).toHaveBeenCalledTimes(2);
     expect(warn).toHaveBeenCalledTimes(2);
     expect(adapter.length()).toBe(1);
@@ -699,7 +706,7 @@ describe('materialize', () => {
     const { materialize, transition, adapter, warn, navigation } = setup('/?screen=people;org=o1', ready);
     materialize();
     await vi.waitFor(() => expect(mocks.mountScreen).toHaveBeenCalledTimes(2));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flushPromises();
     expect(adapter.url()).toBe('/?screen=organization;org=o1;section=workspaces');
     expect(warn).toHaveBeenCalledTimes(2);
 
@@ -708,7 +715,7 @@ describe('materialize', () => {
     await vi.waitFor(() => expect(mocks.mountScreen).toHaveBeenCalledTimes(4));
     expect(mocks.mountScreen.mock.calls[2][1]).toMatchObject({ id: 'gears' });
     expect(mocks.mountScreen.mock.calls[3][1]).toMatchObject({ id: 'org.workspaces' });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flushPromises();
     expect(adapter.url()).toBe('/?screen=organization;org=o1;section=workspaces');
     expect(adapter.length()).toBe(2);
     expect(warn).toHaveBeenCalledTimes(4);
@@ -736,7 +743,7 @@ describe('materialize', () => {
     materialize();
     fail(new Error('mount_ext on screen failed'));
     await vi.waitFor(() => expect(warn).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flushPromises();
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -749,7 +756,7 @@ describe('materialize', () => {
     materialize();
     fail(new Error('mount_ext on screen failed'));
     await vi.waitFor(() => expect(adapter.url()).toBe('/?screen=organization;org=o1;section=workspaces'));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flushPromises();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(mocks.mountScreen).toHaveBeenCalledTimes(3);
   });
@@ -789,7 +796,7 @@ describe('materialize', () => {
     transition();
     // The chain failed before it evicted gears: nothing to mount for the current address.
     fail();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flushPromises();
     expect(mocks.mountScreen).toHaveBeenCalledTimes(1);
 
     navigation.navigate({ token: 'people', org: 'o1' }, 'push');
@@ -810,7 +817,7 @@ describe('materialize', () => {
     navigation.navigate({ token: 'gears', org: 'o1' }, 'push');
     transition();
     replace(new Error('was replaced in the occupancy queue by a newer request'));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flushPromises();
 
     expect(warn).not.toHaveBeenCalled();
     expect(mocks.mounted).toEqual(['gears']);
@@ -834,9 +841,9 @@ describe('materialize', () => {
     // The runtime starts the queued mount at once, and its container counts as mounted.
     lands.people();
     mocks.mounted = ['gears'];
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await flushPromises();
     lands.gears();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flushPromises();
 
     expect(mocks.mountScreen).toHaveBeenCalledTimes(2);
     expect(mocks.mounted).toEqual(['gears']);
@@ -849,7 +856,7 @@ describe('materialize', () => {
     const { materialize, retry } = setup('/?screen=people;org=o1', ready);
     materialize();
     await vi.waitFor(() => expect(mocks.mountScreen).toHaveBeenCalledTimes(2));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await flushPromises();
     mocks.mountScreen.mockImplementation(async (_registry: unknown, ext: StudioScreenExtension) => { mocks.mounted = [ext.id]; });
     retry();
     expect(mocks.mountScreen).toHaveBeenCalledTimes(3);

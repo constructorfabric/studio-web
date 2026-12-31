@@ -148,6 +148,8 @@ struct Fake {
     deleted: Vec<Uuid>,
     booting: Vec<Uuid>,
     token_requests: usize,
+    /// JSON patches of an image.
+    patches: usize,
     /// Glance records a hash other than the upload's.
     corrupt: bool,
     /// The layer trickles out, for a cancellation to catch it.
@@ -302,6 +304,27 @@ async fn handle(fake: Shared, base: String, request: Request) -> Response {
                 image["os_hash_value"] = json!(hash);
             }
             return StatusCode::NO_CONTENT.into_response();
+        }
+        if method == Method::PATCH {
+            assert_eq!(
+                headers.get(header::CONTENT_TYPE).unwrap(),
+                "application/openstack-images-v2.1-json-patch"
+            );
+            let body = axum::body::to_bytes(request.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            let ops: Value = serde_json::from_slice(&body).unwrap();
+            let mut state = fake.lock().unwrap();
+            let Some(at) = state.images.iter().position(|i| i["id"] == json!(id)) else {
+                return StatusCode::NOT_FOUND.into_response();
+            };
+            for op in ops.as_array().unwrap() {
+                assert_eq!(op["op"], "add");
+                let key = op["path"].as_str().unwrap().trim_start_matches('/');
+                state.images[at][key] = op["value"].clone();
+            }
+            state.patches += 1;
+            return axum::Json(state.images[at].clone()).into_response();
         }
         let mut state = fake.lock().unwrap();
         let at = state.images.iter().position(|i| i["id"] == json!(id));
@@ -585,6 +608,8 @@ async fn a_sync_streams_the_disk_into_glance_and_a_rerun_reuses_it() {
                 .contains("@sha256:")
         );
         assert_eq!(image["hw_qemu_guest_agent"], "yes");
+        assert_eq!(image["hw_firmware_type"], "uefi");
+        assert_eq!(image["hw_machine_type"], "q35");
         assert_eq!(image["os_hash_value"], sha512.as_str());
     }
 
@@ -596,6 +621,28 @@ async fn a_sync_streams_the_disk_into_glance_and_a_rerun_reuses_it() {
         1,
         "a rerun uploads nothing"
     );
+    assert_eq!(fake.lock().unwrap().patches, 0, "its hints are in place");
+}
+
+#[tokio::test]
+async fn an_image_without_the_firmware_hints_gets_them_not_a_new_upload() {
+    let (host, fake) = fake(publish_disk(disk(50_000), None)).await;
+    let first = run_publish(&host, &[]).await.unwrap();
+    // As an older release published it: no firmware hints.
+    {
+        let mut state = fake.lock().unwrap();
+        let props = state.images[0].as_object_mut().unwrap();
+        props.remove("hw_firmware_type");
+        props.remove("hw_machine_type");
+    }
+    let again = run_publish(&host, &[]).await.unwrap();
+    assert!(again.reused);
+    assert_eq!(again.image_id, first.image_id);
+    let state = fake.lock().unwrap();
+    assert_eq!(state.uploads.len(), 1, "the disk is not uploaded again");
+    assert_eq!(state.patches, 1);
+    assert_eq!(state.images[0]["hw_firmware_type"], "uefi");
+    assert_eq!(state.images[0]["hw_machine_type"], "q35");
 }
 
 #[tokio::test]
@@ -734,6 +781,18 @@ async fn the_job_pins_this_release_and_the_check_records_it() {
     assert_eq!(check.id, "image");
     assert!(check.ok, "{check:?}");
     assert_eq!(record, Some((outcome.image_id, outcome.sha512.clone())));
+    assert!(check.fix.is_none(), "the image asks for UEFI: {check:?}");
+
+    // A pin made before the firmware hints: the check sets them in place.
+    {
+        let mut state = fake.lock().unwrap();
+        let props = state.images[0].as_object_mut().unwrap();
+        props.remove("hw_firmware_type");
+        props.remove("hw_machine_type");
+    }
+    let (check, _) = sync.readiness(&settings, Some(&credential())).await;
+    assert!(check.ok && check.fix.is_none(), "{check:?}");
+    assert_eq!(fake.lock().unwrap().images[0]["hw_firmware_type"], "uefi");
 
     // Configured again with the image recorded: the pin holds, nothing
     // restarts, and launches boot it.
@@ -983,6 +1042,22 @@ async fn an_administrators_own_image_is_checked_and_kept() {
         record, None,
         "nothing to record: the settings keep their image"
     );
+    // Without hw_firmware_type the check passes with a warning, and Studio
+    // does not touch the administrator's image.
+    assert!(check.detail.contains("hw_firmware_type"), "{check:?}");
+    assert!(check.fix.unwrap().contains("hw_firmware_type=uefi"));
+    assert_eq!(fake.lock().unwrap().patches, 0);
+    {
+        let mut state = fake.lock().unwrap();
+        let image = state
+            .images
+            .iter_mut()
+            .find(|i| i["id"] == json!(own))
+            .unwrap();
+        image["hw_firmware_type"] = json!("uefi");
+    }
+    let (check, _) = sync.readiness(&settings, Some(&credential())).await;
+    assert!(check.ok && check.fix.is_none(), "{check:?}");
     assert_eq!(sync.effective(&settings).map(|(id, _)| id), Some(own));
     // Its checksum stops matching: the check says so.
     let wrong = recorded(&managed_settings(), own, &"0".repeat(128));
@@ -1185,6 +1260,565 @@ fn the_guest_repository_takes_the_edition_and_the_own_release_tag() {
             })
             .is_err(),
             "{bad} was taken"
+        );
+    }
+}
+
+// ------------------------------------------------- last good image, choice
+
+fn id_of(image: &Value) -> Uuid {
+    image["id"].as_str().unwrap().parse().unwrap()
+}
+
+/// An earlier release's Studio image as Glance lists it, with the
+/// properties the list shows.
+fn release_image(host: &str, n: u8) -> Value {
+    let mut image = old_image(
+        &format!("cf-studio-session-vm-aaaaaaaaaaa{n}"),
+        &format!("{host}/{REPO}@sha256:{}", format!("{n}").repeat(64)),
+    );
+    image["cf_studio_revision"] = json!(format!("{n}").repeat(40));
+    image["created_at"] = json!(format!("2026-12-0{n}T00:00:00Z"));
+    image["size"] = json!(1000 + u64::from(n));
+    image["disk_format"] = json!("qcow2");
+    image
+}
+
+fn as_guest(image: &Value) -> GuestImage {
+    GuestImage {
+        image: id_of(image),
+        sha512: image["os_hash_value"].as_str().unwrap().to_owned(),
+        artifact: image["cf_studio_artifact"].as_str().map(str::to_owned),
+        revision: image["cf_studio_revision"].as_str().map(str::to_owned),
+        cloud: None,
+    }
+}
+
+/// This backend, its release's guest image named but never published.
+fn unpublished(host: &str) -> Arc<ImageSync> {
+    let sync = test_sync(host);
+    let mut away = env(host);
+    away.reference = format!("{host}/{REPO}:sha-fedcba987654");
+    *lock(&sync.test_env) = Some(away);
+    sync
+}
+
+#[tokio::test]
+async fn after_a_restart_launches_boot_the_last_good_image_while_the_release_is_unpublished() {
+    let (host, _fake) = fake(publish_disk(disk(30_000), None)).await;
+    let store = Arc::new(Store::default());
+    *lock(&store.settings) = Some(json!(managed_settings()));
+    // Yesterday's release synced: the store keeps it as the last good image.
+    let sync = test_sync(&host);
+    sync.attach(store.clone());
+    sync.configure(&managed_settings(), Some(&credential()));
+    let outcome = settled(&sync).await.outcome.unwrap();
+    let stored: Settings = serde_json::from_value(lock(&store.settings).clone().unwrap()).unwrap();
+    let good = stored.last_good_image.clone().unwrap();
+    assert_eq!(
+        (good.image, good.sha512.as_str(), good.artifact.as_deref()),
+        (
+            outcome.image_id,
+            outcome.sha512.as_str(),
+            Some(outcome.artifact.as_str())
+        )
+    );
+    assert_eq!(good.revision.as_deref(), Some(outcome.revision.as_str()));
+    assert_eq!(good.release(), "sha-0123456789ab");
+
+    // Tonight's promotion: a new backend whose release's image was never
+    // built. Its memory is empty and the settings no longer record the
+    // image itself; the last good one still boots.
+    let mut promoted = stored.clone();
+    if let Provider::OpenStack { image, sha512, .. } = &mut promoted.provider {
+        *image = None;
+        *sha512 = None;
+    }
+    promoted.launchable().unwrap();
+    let restarted = unpublished(&host);
+    restarted.attach(store.clone());
+    assert_eq!(
+        restarted.effective(&promoted),
+        Some((outcome.image_id, outcome.sha512.clone()))
+    );
+    restarted.configure(&promoted, Some(&credential()));
+    let status = settled_after_start(&restarted).await;
+    assert_eq!(status.state, JobState::Failed, "{status:?}");
+    assert_eq!(status.attempt, 1, "an unpublished image is not retried");
+    assert_eq!(
+        restarted.effective(&promoted),
+        Some((outcome.image_id, outcome.sha512.clone()))
+    );
+    // The check warns, never blocks, and says which image boots.
+    let (check, record) = restarted.readiness(&promoted, Some(&credential())).await;
+    assert!(!check.ok && check.warning && !check.blocks(), "{check:?}");
+    assert!(
+        check.detail.starts_with(
+            "sha-fedcba987654's guest image is not published; launches use sha-0123456789ab's image"
+        ),
+        "{check:?}"
+    );
+    assert_eq!(record, None);
+    // With nothing to fall back on, it blocks.
+    let mut bare = promoted.clone();
+    bare.last_good_image = None;
+    let fresh = unpublished(&host);
+    let (check, _) = fresh.readiness(&bare, Some(&credential())).await;
+    assert!(check.blocks(), "{check:?}");
+    assert!(check.detail.contains("is not published"), "{check:?}");
+    assert_eq!(fresh.effective(&bare), None);
+}
+
+#[tokio::test]
+async fn while_the_release_syncs_the_check_warns_and_launches_use_the_last_good_image() {
+    let (host, fake) = fake(publish_disk(disk(400_000), None)).await;
+    let previous = release_image(&host, 1);
+    let mut settings = managed_settings();
+    settings.last_good_image = Some(as_guest(&previous));
+    {
+        let mut state = fake.lock().unwrap();
+        state.images.push(previous.clone());
+        state.slow = true;
+    }
+    let sync = test_sync(&host);
+    assert_eq!(
+        sync.effective(&settings).map(|(id, _)| id),
+        Some(id_of(&previous))
+    );
+    sync.configure(&settings, Some(&credential()));
+    let (check, record) = sync.readiness(&settings, Some(&credential())).await;
+    assert!(check.warning && !check.ok, "{check:?}");
+    assert!(
+        check.detail.starts_with("syncing sha-0123456789ab"),
+        "{check:?}"
+    );
+    assert!(
+        check.detail.contains(&format!(
+            "launches use sha-111111111111's image ({})",
+            id_of(&previous)
+        )),
+        "{check:?}"
+    );
+    assert_eq!(record, None);
+    assert_eq!(
+        sync.effective(&settings).map(|(id, _)| id),
+        Some(id_of(&previous))
+    );
+    sync.cancel();
+    settled(&sync).await;
+    // The last good image gone from Glance: nothing boots, the check blocks.
+    fake.lock()
+        .unwrap()
+        .images
+        .retain(|i| i["id"] != previous["id"]);
+    let (check, _) = sync.readiness(&settings, Some(&credential())).await;
+    assert!(check.blocks(), "{check:?}");
+    sync.cancel();
+    settled(&sync).await;
+}
+
+#[tokio::test]
+async fn a_chosen_image_boots_whatever_the_release_syncs() {
+    let (host, fake) = fake(publish_disk(disk(20_000), None)).await;
+    let previous = release_image(&host, 2);
+    fake.lock().unwrap().images.push(previous.clone());
+    let sync = test_sync(&host);
+    let (settings, by) = choice::chosen(
+        &sync,
+        managed_settings(),
+        &credential(),
+        &choice::VmGuestImageChoice {
+            mode: "pinned".into(),
+            image_id: Some(id_of(&previous).to_string()),
+        },
+    )
+    .await
+    .unwrap();
+    // Its build cannot be read from the registry (only this release is
+    // published there): Glance's own hash is what was checked.
+    assert_eq!(by, Some("glance"));
+    assert_eq!(settings.image_mode, ImageMode::Pinned);
+    let chosen = settings.pinned_image.clone().unwrap();
+    assert_eq!(chosen.image, id_of(&previous));
+    assert_eq!(chosen.revision.as_deref(), Some("2".repeat(40).as_str()));
+    settings.launchable().unwrap();
+
+    // The release's sync runs and finishes; launches stay on the choice.
+    sync.configure(&settings, Some(&credential()));
+    let status = settled_after_start(&sync).await;
+    assert_eq!(status.state, JobState::Succeeded, "{status:?}");
+    let new = status.outcome.unwrap();
+    assert_ne!(new.image_id, chosen.image);
+    assert_eq!(
+        sync.effective(&settings),
+        Some((chosen.image, chosen.sha512.clone()))
+    );
+    let (check, record) = sync.readiness(&settings, Some(&credential())).await;
+    assert!(check.ok, "{check:?}");
+    assert_eq!(record, None, "the settings keep what they record");
+    assert!(check.detail.contains("sha-222222222222") && check.detail.contains("is chosen"));
+    assert!(
+        check.detail.contains(&format!(
+            "this Studio version's image sha-0123456789ab is available (image {})",
+            new.image_id
+        )),
+        "{check:?}"
+    );
+    // Back to following the release: this release's image boots.
+    let (following, by) = choice::chosen(
+        &sync,
+        settings.clone(),
+        &credential(),
+        &choice::VmGuestImageChoice {
+            mode: "follow_release".into(),
+            image_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(by, None);
+    assert_eq!(following.image_mode, ImageMode::FollowRelease);
+    assert!(following.pinned_image.is_none());
+    assert_eq!(
+        sync.effective(&following).map(|(id, _)| id),
+        Some(new.image_id)
+    );
+    // The chosen image gone from Glance: the check blocks, launches do not
+    // move to another image.
+    fake.lock()
+        .unwrap()
+        .images
+        .retain(|i| i["id"] != previous["id"]);
+    let (gone, _) = sync.readiness(&settings, Some(&credential())).await;
+    assert!(
+        gone.blocks() && gone.detail.contains("not active"),
+        "{gone:?}"
+    );
+    assert_eq!(
+        sync.effective(&settings).map(|(id, _)| id),
+        Some(chosen.image)
+    );
+}
+
+#[tokio::test]
+async fn choosing_checks_the_image_against_glance_and_its_build() {
+    let (host, fake) = fake(publish_disk(disk(20_000), None)).await;
+    let release = run_publish(&host, &[]).await.unwrap();
+    let sync = test_sync(&host);
+    let pin = |id: Uuid| choice::VmGuestImageChoice {
+        mode: "pinned".into(),
+        image_id: Some(id.to_string()),
+    };
+    // This release's image: its SHA-512 is the build's, read from the registry.
+    let (settings, by) = choice::chosen(
+        &sync,
+        managed_settings(),
+        &credential(),
+        &pin(release.image_id),
+    )
+    .await
+    .unwrap();
+    assert_eq!(by, Some("registry"));
+    assert_eq!(settings.pinned_image.unwrap().sha512, release.sha512);
+    // Glance holds another disk under that artifact: refused.
+    let forged = {
+        let mut state = fake.lock().unwrap();
+        let mut image = state.images[0].clone();
+        image["id"] = json!(Uuid::new_v4());
+        image["os_hash_value"] = json!("d".repeat(128));
+        state.images.push(image.clone());
+        id_of(&image)
+    };
+    let refused = choice::chosen(&sync, managed_settings(), &credential(), &pin(forged))
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        format!("{refused:#}").contains("not the one its build"),
+        "{refused:#}"
+    );
+    // Not active, without a SHA-512, unknown, or no id: refused.
+    let queued = Uuid::new_v4();
+    let unhashed = Uuid::new_v4();
+    {
+        let mut state = fake.lock().unwrap();
+        state
+            .images
+            .push(json!({"id": queued, "name": "x", "status": "queued"}));
+        state
+            .images
+            .push(json!({"id": unhashed, "name": "y", "status": "active"}));
+    }
+    for (id, why) in [
+        (queued, "not active"),
+        (unhashed, "no SHA-512"),
+        (Uuid::new_v4(), "has no image"),
+    ] {
+        let e = choice::chosen(&sync, managed_settings(), &credential(), &pin(id))
+            .await
+            .err()
+            .unwrap();
+        assert!(format!("{e:#}").contains(why), "{e:#}");
+    }
+    let no_id = choice::VmGuestImageChoice {
+        mode: "pinned".into(),
+        image_id: None,
+    };
+    assert!(
+        choice::chosen(&sync, managed_settings(), &credential(), &no_id)
+            .await
+            .is_err()
+    );
+    // An administrator's own image: active with Glance's SHA-512 is enough.
+    let own = Uuid::new_v4();
+    fake.lock()
+        .unwrap()
+        .images
+        .push(json!({"id": own, "name": "custom",
+        "status": "active", "os_hash_algo": "sha512", "os_hash_value": "f".repeat(128)}));
+    let (settings, by) = choice::chosen(&sync, managed_settings(), &credential(), &pin(own))
+        .await
+        .unwrap();
+    assert_eq!(by, Some("glance"));
+    assert_eq!(settings.pinned_image.as_ref().unwrap().artifact, None);
+    // Checked again without an id: the chosen one.
+    let (again, _) = choice::chosen(&sync, settings, &credential(), &no_id)
+        .await
+        .unwrap();
+    assert_eq!(again.pinned_image.unwrap().image, own);
+}
+
+#[tokio::test]
+async fn pruning_keeps_the_chosen_and_the_last_good_image() {
+    let (host, fake) = fake(publish_disk(disk(10_000), None)).await;
+    let images: Vec<Value> = (1..=5).map(|n| release_image(&host, n)).collect();
+    fake.lock().unwrap().images = images.clone();
+    let mut settings = managed_settings();
+    // The oldest is chosen (while following the release, still kept), the
+    // next the last good.
+    settings.pinned_image = Some(as_guest(&images[0]));
+    settings.last_good_image = Some(as_guest(&images[1]));
+    let sync = test_sync(&host);
+    sync.configure(&settings, Some(&credential()));
+    let status = settled(&sync).await;
+    assert_eq!(status.state, JobState::Succeeded, "{status:?}");
+    let outcome = status.outcome.unwrap();
+    assert_eq!(outcome.prune_error, None);
+    // Releases 5 and 4 are the two previous ones; 3 goes; 1 and 2 stay.
+    assert_eq!(outcome.pruned, vec![id_of(&images[2])]);
+    let left: Vec<Uuid> = fake.lock().unwrap().images.iter().map(id_of).collect();
+    for kept in [&images[0], &images[1], &images[3], &images[4]] {
+        assert!(left.contains(&id_of(kept)), "{kept}");
+    }
+}
+
+#[tokio::test]
+async fn the_list_marks_each_image() {
+    let (host, fake) = fake(publish_disk(disk(10_000), None)).await;
+    let older = release_image(&host, 1);
+    let mut unhinted = release_image(&host, 2);
+    unhinted.as_object_mut().unwrap().remove("hw_firmware_type");
+    let own = Uuid::new_v4();
+    let foreign = old_image(
+        "cf-studio-session-vm-aaaaaaaaaaa9",
+        &format!(
+            "registry.example.com/other/{REPO}@sha256:{}",
+            "9".repeat(64)
+        ),
+    );
+    {
+        let mut state = fake.lock().unwrap();
+        for image in [&older, &unhinted, &foreign] {
+            state.images.push(image.clone());
+        }
+        state.images[0]["hw_firmware_type"] = json!("uefi");
+        state.images[0]["hw_machine_type"] = json!("q35");
+        state
+            .images
+            .push(json!({"id": own, "name": "custom", "status": "active",
+            "visibility": "shared", "created_at": "2026-11-01T00:00:00Z",
+            "os_hash_algo": "sha512", "os_hash_value": "f".repeat(128)}));
+    }
+    let sync = test_sync(&host);
+    let release = {
+        sync.configure(&managed_settings(), Some(&credential()));
+        settled(&sync).await.outcome.unwrap()
+    };
+    let mut settings = recorded(&managed_settings(), own, &"f".repeat(128));
+    settings.last_good_image = Some(as_guest(&unhinted));
+    let view = choice::list(&sync, &settings, &credential()).await.unwrap();
+    assert_eq!(view.image_mode, "follow_release");
+    assert_eq!(view.release.as_deref(), Some("sha-0123456789ab"));
+    assert_eq!(view.last_good_release.as_deref(), Some("sha-222222222222"));
+    // The administrator's own image the settings name is what boots.
+    assert_eq!(view.effective_image, Some(own.to_string()));
+    let ids: Vec<&str> = view.items.iter().map(|i| i.id.as_str()).collect();
+    assert!(
+        !ids.contains(&foreign["id"].as_str().unwrap()),
+        "another repository's"
+    );
+    let find = |id: Uuid| view.items.iter().find(|i| i.id == id.to_string()).unwrap();
+    let this = find(release.image_id);
+    assert!(this.studio && this.this_release && !this.booted);
+    assert_eq!(this.release.as_deref(), Some("sha-0123456789ab"));
+    assert!(this.firmware_hints);
+    let one = find(id_of(&older));
+    assert_eq!(
+        (
+            one.release.as_deref(),
+            one.size,
+            one.disk_format.as_deref(),
+            one.status.as_str()
+        ),
+        (
+            Some("sha-111111111111"),
+            Some(1001),
+            Some("qcow2"),
+            "active"
+        )
+    );
+    assert!(!one.this_release && !one.last_good);
+    let two = find(id_of(&unhinted));
+    assert!(two.last_good && !two.firmware_hints);
+    let mine = find(own);
+    assert!(!mine.studio && mine.booted && mine.release.is_none());
+    // Newest first, by Glance's creation time.
+    assert_eq!(view.total, view.items.len() as u32);
+    let dated: Vec<&str> = view
+        .items
+        .iter()
+        .filter_map(|i| i.created_at.as_deref())
+        .collect();
+    let mut sorted = dated.clone();
+    sorted.sort_by(|a, b| b.cmp(a));
+    assert_eq!(dated, sorted);
+}
+
+#[tokio::test]
+async fn the_image_tools_call_the_choice_routes() {
+    use axum::routing::get;
+    use studio_kit_ports::mcp::Api;
+    let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let put_seen = seen.clone();
+    let router = Router::new()
+        .route(
+            choice::IMAGES_PATH,
+            get(|| async {
+                axum::Json(json!({"image_mode": "follow_release", "items": [], "total": 0}))
+            }),
+        )
+        .route(
+            choice::CHOICE_PATH,
+            axum::routing::put(move |axum::Json(body): axum::Json<Value>| {
+                let seen = put_seen.clone();
+                async move {
+                    seen.lock().unwrap().push(body.clone());
+                    axum::Json(json!({"image_mode": body["mode"], "items": [], "total": 0}))
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let api = Api::new(Client::builder().no_proxy().build().unwrap(), &base, None);
+    let tool = |name: &str| {
+        inventory::iter::<ToolSet>
+            .into_iter()
+            .flat_map(|set| (set.tools)())
+            .find(|t| t.name == name)
+            .unwrap()
+    };
+    let listing = tool("vm_images");
+    assert!(matches!(listing.effect, Effect::Read));
+    let Run::Custom(run) = listing.run else {
+        panic!("custom tool")
+    };
+    assert_eq!(
+        run(api.clone(), serde_json::Map::new()).await.unwrap()["image_mode"],
+        "follow_release"
+    );
+    let choose = tool("vm_image_choose");
+    let Run::Custom(run) = choose.run else {
+        panic!("custom tool")
+    };
+    let image = Uuid::new_v4().to_string();
+    let args = json!({"mode": "pinned", "image_id": image});
+    let answer = run(api.clone(), args.as_object().unwrap().clone())
+        .await
+        .unwrap();
+    assert_eq!(answer["image_mode"], "pinned");
+    assert_eq!(seen.lock().unwrap().as_slice(), &[args]);
+    // A mode the route would refuse never leaves the tool.
+    let bad = json!({"mode": "latest"});
+    assert!(run(api, bad.as_object().unwrap().clone()).await.is_err());
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+/// The choice's routes and tools are claimed in kit.json.
+#[test]
+fn the_choice_routes_and_tools_are_claimed_in_the_kit_json() {
+    struct Unread;
+    #[async_trait]
+    impl studio_kit_ports::session::SettingsStore for Unread {
+        async fn current(
+            &self,
+            _: &SecurityContext,
+        ) -> Result<Option<studio_kit_ports::session::PlatformSettings>> {
+            unreachable!("no route is called here")
+        }
+        async fn save(
+            &self,
+            _: &SecurityContext,
+            _: Value,
+            _: studio_kit_ports::session::CredentialChange,
+        ) -> Result<studio_kit_ports::session::PlatformSettings> {
+            unreachable!("no route is called here")
+        }
+    }
+    fn unanswered(r: Refusal) -> CanonicalError {
+        unreachable!("no route is called here: {r:?}")
+    }
+    let routes = choice::ChoiceRoutes {
+        hub: Arc::new(ClientHub::new()),
+        storage: Arc::new(Unread),
+        refused: unanswered,
+    };
+    let openapi = toolkit::api::OpenApiRegistryImpl::new();
+    let _router = routes.register_rest(Router::new(), &openapi);
+    let kit: Value = serde_json::from_str(include_str!("../../kit.json")).unwrap();
+    let listed = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.as_str().map(str::to_owned))
+            .collect()
+    };
+    let claim = kit["gears"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["gear"] == GEAR)
+        .unwrap();
+    let mut served: Vec<String> = openapi
+        .operation_specs
+        .iter()
+        .map(|e| format!("{} {}", e.value().method.as_str(), e.value().path))
+        .collect();
+    served.sort();
+    assert_eq!(
+        served,
+        vec![
+            format!("GET {}", choice::IMAGES_PATH),
+            format!("PUT {}", choice::CHOICE_PATH)
+        ]
+    );
+    assert!(listed(&kit["permissions"]["reads"]).contains(&served[0]));
+    assert!(listed(&kit["permissions"]["writes"]).contains(&served[1]));
+    assert!(listed(&claim["routes"]).contains(&served[1]));
+    for tool in ["vm_images", "vm_image_choose"] {
+        assert!(
+            listed(&claim["mcp_tools"]).iter().any(|t| t == tool),
+            "{tool} is not claimed"
         );
     }
 }

@@ -397,7 +397,9 @@ impl crate::audit::AuditRecorder for Down {
 
 /// ADR-0092 D2: under the guarantee a kit change whose attempt is not kept
 /// is refused and changes nothing; without it the change goes on.
-#[tokio::test]
+// On tokio's paused clock: the guaranteed audit retries against its 2 s
+// deadline (`studio_kit_ports::audit`), which then takes no real time.
+#[tokio::test(start_paused = true)]
 async fn a_kit_change_the_guaranteed_audit_cannot_keep_is_refused() {
     let _kits = kits();
     let (kits, store) = installer();

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ReadinessReport, Settings, View } from './SettingsApi';
+import type { GuestImage, GuestImagesView, ReadinessReport, Settings, View } from './SettingsApi';
 
 const { service } = vi.hoisted(() => ({
   service: {
@@ -11,6 +11,8 @@ const { service } = vi.hoisted(() => ({
     readiness: { fetch: vi.fn() },
     check: { fetch: vi.fn() },
     imageSync: { fetch: vi.fn() },
+    images: { fetch: vi.fn() },
+    chooseImage: { fetch: vi.fn() },
   },
 }));
 
@@ -66,6 +68,7 @@ const stepStatus = (step: string) => document.querySelector(`[data-step="${step}
 
 function load(view: View) {
   service.imageSync.fetch.mockResolvedValue({ sync: { state: 'idle', bytes_done: 0, attempt: 0 }, pinned: null });
+  service.images.fetch.mockResolvedValue({ image_mode: 'follow_release', items: [], total: 0, effective_image: 'x' });
   service.read.fetch.mockResolvedValue(view);
   service.discover.fetch.mockResolvedValue(discovery);
   service.save.fetch.mockImplementation(async (update: { settings: Settings }) => ({ settings: update.settings, credential_set: true }));
@@ -106,6 +109,62 @@ describe('the Virtual machines screen', () => {
     expect(isDisabled(option('runtime_vms')) && isDisabled(option('runtime_both'))).toBe(true);
     expect(option('runtime_vms').title).toBe('readiness_failed');
     expect(screen.getByRole('button', { name: 'request_copy' })).toBeTruthy();
+  });
+
+  it('blocks Both and VMs only on a failing closed egress check, its title localized and its fix under Details', async () => {
+    const open: ReadinessReport = {
+      ...report(true),
+      ok: false,
+      checks: [
+        ...report(true).checks,
+        {
+          id: 'closed_egress',
+          ok: false,
+          detail: 'this edition closes session egress, and egress_allow is not set: the session security group keeps an open egress rule',
+          fix: 'This edition closes session egress: set egress_allow (DNS, the session API at gateway_url, the installation Git and mirrors) in Advanced',
+        },
+      ],
+    };
+    load({ settings: { ...settings(open), runtime: 'pods' }, credential_set: true });
+    render(<SettingsScreen />);
+    await screen.findByText('cloud_summary:OpenStack,studio');
+    expect(stepStatus('vm-readiness')).toBe('status_issues:1');
+    const row = document.querySelector('[data-check="closed_egress"]') as HTMLElement;
+    expect(row.textContent).toContain('check_closed_egress');
+    fireEvent.click(row.querySelector('button[aria-expanded]') as HTMLElement);
+    expect(row.textContent).toContain('set egress_allow');
+    expect(document.querySelector('[data-runtime-reason]')?.textContent).toBe('readiness_failed');
+    expect(isDisabled(option('runtime_both'))).toBe(true);
+    expect(isDisabled(option('runtime_vms'))).toBe(true);
+    expect(option('runtime_both').title).toBe('readiness_failed');
+  });
+
+  it('shows a slow probe boot as a warning with its text, and still lets Both and VMs only be chosen', async () => {
+    const slow: ReadinessReport = {
+      ...report(true),
+      ok: false,
+      checks: [
+        ...report(true).checks,
+        {
+          id: 'backend_path',
+          ok: false,
+          warning: true,
+          detail: 'the probe VM did not finish booting within 13 min (boot volume from a 16 GiB image)',
+          fix: 'Nothing to ask the infrastructure team for',
+        },
+      ],
+    };
+    load({ settings: settings(slow), credential_set: true });
+    render(<SettingsScreen />);
+    await screen.findByText('cloud_summary:OpenStack,studio');
+    expect(stepStatus('vm-readiness')).toBe('status_warnings:1');
+    const path = document.querySelector('[data-check="backend_path"]') as HTMLElement;
+    expect(path.getAttribute('data-warning')).toBe('true');
+    expect(path.textContent).toContain('did not finish booting within 13 min');
+    expect(document.querySelector('[data-runtime-reason]')).toBeNull();
+    expect(isDisabled(option('runtime_vms')) || isDisabled(option('runtime_both'))).toBe(false);
+    // Nothing to send the infrastructure team.
+    expect(screen.queryByRole('button', { name: 'request_copy' })).toBeNull();
   });
 
   it('shortens a long image reference in a check, and copies it whole', async () => {
@@ -239,5 +298,214 @@ describe('the Virtual machines screen', () => {
     expect(isDisabled(option('runtime_both'))).toBe(true);
     expect(document.querySelector('[data-runtime-reason]')?.textContent).toBe('readiness_missing');
     expect(stepStatus('vm-readiness')).toBe('status_not_checked');
+  });
+
+  describe('the backend network under Advanced', () => {
+    const openAdvanced = async () => fireEvent.click(await screen.findByRole('button', { name: /advanced/ }));
+    const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
+    const saved = () => (service.save.fetch.mock.lastCall?.[0] as { settings: Settings }).settings;
+
+    it('shows the stored network with its help, and saves a new one', async () => {
+      load({ settings: { ...settings(report(true)), backend_cidr: '10.0.30.0/24' }, credential_set: true });
+      render(<SettingsScreen />);
+      await openAdvanced();
+      expect(field('backend_cidr').value).toBe('10.0.30.0/24');
+      expect(screen.getByText('backend_cidr_help')).toBeTruthy();
+      fireEvent.change(field('backend_cidr'), { target: { value: '10.0.30.0/23' } });
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      await waitFor(() => expect(service.save.fetch).toHaveBeenCalled());
+      expect(saved().backend_cidr).toBe('10.0.30.0/23');
+    });
+
+    it('leaves a stored network out of an unrelated save, so one set elsewhere since stays', async () => {
+      load({ settings: { ...settings(report(true)), backend_ip: '10.0.0.1', backend_cidr: '10.0.30.0/023' }, credential_set: true });
+      render(<SettingsScreen />);
+      await openAdvanced();
+      fireEvent.change(screen.getByLabelText('disk'), { target: { value: '30' } });
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      await waitFor(() => expect(service.save.fetch).toHaveBeenCalled());
+      expect(saved().workspace_gib).toBe(30);
+      expect('backend_cidr' in saved()).toBe(false);
+      expect('backend_ip' in saved()).toBe(false);
+    });
+
+    it('clears the network with ""', async () => {
+      load({ settings: { ...settings(report(true)), backend_cidr: '10.0.30.0/23' }, credential_set: true });
+      render(<SettingsScreen />);
+      await openAdvanced();
+      fireEvent.change(field('backend_cidr'), { target: { value: '' } });
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      await waitFor(() => expect(service.save.fetch).toHaveBeenCalled());
+      expect(saved().backend_cidr).toBe('');
+    });
+
+    it('says what is wrong with a network once left, and refuses to save it', async () => {
+      load({ settings: settings(report(true)), credential_set: true });
+      render(<SettingsScreen />);
+      await openAdvanced();
+      fireEvent.change(field('backend_cidr'), { target: { value: '10.0.31.0/23' } });
+      expect(screen.queryByRole('alert')).toBeNull();
+      fireEvent.blur(field('backend_cidr'));
+      expect(screen.getByRole('alert').textContent).toBe('invalid_cidr_host_bits:10.0.30.0/23');
+      expect(field('backend_cidr').getAttribute('aria-invalid')).toBe('true');
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      expect(await screen.findByText('invalid_cidr_host_bits:10.0.30.0/23', { selector: 'output' })).toBeTruthy();
+      expect(service.save.fetch).not.toHaveBeenCalled();
+    });
+
+    it('refuses a network in the address field, offers to move it, and moves it on blur when its field is free', async () => {
+      load({ settings: { ...settings(report(true)), backend_cidr: '10.0.40.0/24' }, credential_set: true });
+      render(<SettingsScreen />);
+      await openAdvanced();
+      fireEvent.change(field('backend'), { target: { value: '10.0.30.0/23' } });
+      expect(document.querySelector('[data-backend-network]')?.textContent).toContain('backend_is_network');
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      expect(await screen.findByText('backend_is_network', { selector: 'output' })).toBeTruthy();
+      expect(service.save.fetch).not.toHaveBeenCalled();
+      // Its own field holds a network already: blur leaves both; the button moves it.
+      fireEvent.blur(field('backend'));
+      expect(field('backend').value).toBe('10.0.30.0/23');
+      fireEvent.click(screen.getByRole('button', { name: 'backend_move' }));
+      expect(field('backend').value).toBe('');
+      expect(field('backend_cidr').value).toBe('10.0.30.0/23');
+      // The field free, a network typed as the address moves on blur.
+      fireEvent.change(field('backend_cidr'), { target: { value: '' } });
+      fireEvent.change(field('backend'), { target: { value: '10.0.50.0/24' } });
+      fireEvent.blur(field('backend'));
+      expect(field('backend_cidr').value).toBe('10.0.50.0/24');
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      await waitFor(() => expect(service.save.fetch).toHaveBeenCalled());
+      expect(saved().backend_cidr).toBe('10.0.50.0/24');
+      expect(saved().backend_ip).toBeUndefined();
+    });
+
+    it('refuses an address field that is not IPv4', async () => {
+      load({ settings: settings(report(true)), credential_set: true });
+      render(<SettingsScreen />);
+      await openAdvanced();
+      fireEvent.change(field('backend'), { target: { value: 'backend.example.com' } });
+      fireEvent.blur(field('backend'));
+      expect(screen.getByRole('alert').textContent).toBe('invalid_backend');
+      fireEvent.click(screen.getByRole('button', { name: 'save' }));
+      expect(await screen.findByText('invalid_backend', { selector: 'output' })).toBeTruthy();
+      expect(service.save.fetch).not.toHaveBeenCalled();
+    });
+
+    it('offers the network the Backend → VM check suggests in one click', async () => {
+      const moved: ReadinessReport = {
+        ...report(true),
+        checks: [{
+          id: 'backend_path',
+          ok: true,
+          detail: 'the VM sees the backend connect from 10.0.31.4; the address changed from 10.0.30.4',
+          fix: 'Set backend_cidr to 10.0.30.0/23 (the /23 around it) so the session group admits the network the backend\'s traffic leaves from',
+        }],
+      };
+      load({ settings: settings(moved), credential_set: true });
+      render(<SettingsScreen />);
+      fireEvent.click(await screen.findByRole('button', { name: 'cidr_use:10.0.30.0/23' }));
+      expect(field('backend_cidr').value).toBe('10.0.30.0/23');
+      expect(screen.getByText('cidr_used:10.0.30.0/23')).toBeTruthy();
+      // Taken, it is no longer offered.
+      expect(screen.queryByRole('button', { name: 'cidr_use:10.0.30.0/23' })).toBeNull();
+    });
+  });
+  describe('the guest image section', () => {
+    const image = (id: string, extra: Partial<GuestImage> = {}): GuestImage => ({
+      id,
+      name: `cf-studio-session-vm-${id}`,
+      release: `sha-${id}`,
+      created_at: '2026-12-29T03:00:00Z',
+      size: 3 * 1024 ** 3,
+      disk_format: 'qcow2',
+      status: 'active',
+      firmware_hints: true,
+      studio: true,
+      this_release: false,
+      chosen: false,
+      last_good: false,
+      booted: false,
+      ...extra,
+    });
+    const images = (extra: Partial<GuestImagesView> = {}): GuestImagesView => ({
+      image_mode: 'follow_release',
+      total: 2,
+      release: 'sha-new',
+      effective_image: 'old',
+      last_good_image: 'old',
+      items: [
+        image('new', { status: 'queued', this_release: true, size: undefined }),
+        image('old', { last_good: true, booted: true, created_at: '2026-12-28T03:00:00Z' }),
+      ],
+      ...extra,
+    });
+    const row = (id: string) => document.querySelector(`[data-image="${id}"]`) as HTMLElement;
+
+    it('lists the images, marks the one in use and warns that sessions fall back to the last good one', async () => {
+      load({ settings: settings(report(true)), credential_set: true });
+      service.images.fetch.mockResolvedValue(images());
+      render(<SettingsScreen />);
+      await waitFor(() => expect(document.querySelector('[data-image-section]')).toBeTruthy());
+      expect(document.querySelector('[data-image-notice]')?.textContent).toBe('image_fallback:sha-new,sha-old');
+      expect((document.querySelector('[data-image-mode="follow_release"]') as HTMLInputElement).checked).toBe(true);
+      expect(row('old').textContent).toContain('2026-12-28');
+      expect(row('old').textContent).toContain('3.0 GiB');
+      expect(row('old').textContent).toContain('qcow2');
+      expect(row('old').querySelector('[data-mark="booted"]')).toBeTruthy();
+      expect(row('old').querySelector('[data-mark="last_good"]')).toBeTruthy();
+      expect(row('new').querySelector('[data-mark="this_release"]')).toBeTruthy();
+      // Only an active image can be chosen.
+      expect(row('new').querySelector('[data-use-image]')).toBeNull();
+      expect(row('old').querySelector('[data-use-image]')).toBeTruthy();
+    });
+
+    it('pins an image with Use and follows the release again from the radio', async () => {
+      load({ settings: settings(report(true)), credential_set: true });
+      service.images.fetch.mockResolvedValue(images());
+      const pinned = images({
+        image_mode: 'pinned',
+        pinned_image: 'old',
+        items: [image('new', { this_release: true }), image('old', { chosen: true, booted: true })],
+      });
+      service.chooseImage.fetch.mockResolvedValueOnce(pinned).mockResolvedValueOnce(images({ effective_image: 'new', items: [image('new', { this_release: true, booted: true })] }));
+      render(<SettingsScreen />);
+      await waitFor(() => expect(row('old')).toBeTruthy());
+      fireEvent.click(row('old').querySelector('[data-use-image]') as HTMLElement);
+      await waitFor(() => expect(service.chooseImage.fetch).toHaveBeenCalledWith({ mode: 'pinned', image_id: 'old' }));
+      expect(await screen.findByText('image_chosen:sha-old', { selector: 'output' })).toBeTruthy();
+      expect((document.querySelector('[data-image-mode="pinned"]') as HTMLInputElement).checked).toBe(true);
+      // The chosen image is marked and not offered again; this version's image is.
+      expect(row('old').querySelector('[data-mark="chosen"]')).toBeTruthy();
+      expect(row('old').querySelector('[data-use-image]')).toBeNull();
+      expect(document.querySelector('[data-image-notice]')?.textContent).toBe('image_pinned_newer:sha-old,sha-new');
+      fireEvent.click(document.querySelector('[data-image-mode="follow_release"]') as HTMLElement);
+      await waitFor(() => expect(service.chooseImage.fetch).toHaveBeenLastCalledWith({ mode: 'follow_release' }));
+      expect(await screen.findByText('image_following', { selector: 'output' })).toBeTruthy();
+      expect(document.querySelector('[data-image-notice]')).toBeNull();
+    });
+
+    it('asks for an image when Use a chosen image is picked before any is chosen', async () => {
+      load({ settings: settings(report(true)), credential_set: true });
+      service.images.fetch.mockResolvedValue(images());
+      render(<SettingsScreen />);
+      await waitFor(() => expect(row('old')).toBeTruthy());
+      fireEvent.click(document.querySelector('[data-image-mode="pinned"]') as HTMLElement);
+      expect(document.querySelector('[data-image-pick]')).toBeTruthy();
+      expect(service.chooseImage.fetch).not.toHaveBeenCalled();
+    });
+
+    it('says when nothing can boot, and is not shown for KubeVirt', async () => {
+      load({ settings: settings(report(true)), credential_set: true });
+      service.images.fetch.mockResolvedValue(images({ effective_image: undefined, items: [] }));
+      render(<SettingsScreen />);
+      await waitFor(() => expect(document.querySelector('[data-image-notice]')?.textContent).toBe('image_none:sha-new'));
+      cleanup();
+      vi.clearAllMocks();
+      load({ settings: { ...settings(), provider: { driver: 'kubevirt', namespace: 'vms', storage_class: 'fast', image: 'x' } }, credential_set: false });
+      render(<SettingsScreen />);
+      await screen.findByText('title');
+      expect(service.images.fetch).not.toHaveBeenCalled();
+      expect(document.querySelector('[data-image-section]')).toBeNull();
+    });
   });
 });

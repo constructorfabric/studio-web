@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { DependencyMap, MapNode } from '../api/types';
 import { counts, fileText, neighbours, placeText, relations, sections, shared, unsynced } from './map';

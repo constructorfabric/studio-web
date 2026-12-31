@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { badgeVariant, inboxSources, pullOf, reviewOf, rowKind, snoozeUntil } from './model';
 import type { InboxItem } from './types';

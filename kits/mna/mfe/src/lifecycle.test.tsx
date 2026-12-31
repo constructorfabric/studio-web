@@ -1,23 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
-
-const { superMountSpy } = vi.hoisted(() => ({ superMountSpy: vi.fn() }));
+import { expectLifecycleApp, lifecycleContent } from '@constructor-studio/shell-sdk/testing';
 
 vi.mock('./init', () => ({ mfeApp: { id: 'mna-mfe-app' } }));
 vi.mock('./screens/deal/DealScreen', () => ({ DealScreen: () => null }));
-vi.mock('@constructor-studio/mfe-shared', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@constructor-studio/mfe-shared')>()),
-  StudioMfeLifecycle: class StudioMfeLifecycle {
-    constructor(public readonly app: unknown) {}
-    mount(container: unknown, bridge: unknown): void {
-      superMountSpy(container, bridge);
-    }
-  },
-}));
+vi.mock('@constructor-studio/mfe-shared', async (importOriginal) =>
+  (await import('@constructor-studio/shell-sdk/testing')).withFakeStudioMfeLifecycle(await importOriginal<object>())
+);
 
+import { DealScreen } from './screens/deal/DealScreen';
 import lifecycle from './lifecycle';
 
 describe('mna-mfe lifecycle', () => {
   it('binds the kit app to the lifecycle the shell mounts', () => {
-    expect((lifecycle as unknown as { app: unknown }).app).toEqual({ id: 'mna-mfe-app' });
+    expectLifecycleApp(lifecycle, 'mna-mfe-app');
+  });
+
+  it('draws its own screen', () => {
+    expect(lifecycleContent(lifecycle).types).toEqual([DealScreen]);
   });
 });

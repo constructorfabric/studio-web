@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { Download } from '../api/TransfersApiService';
 import { byAge, decisionNote, shortHash, sizeText } from './downloads';

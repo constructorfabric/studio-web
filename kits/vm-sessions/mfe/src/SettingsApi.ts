@@ -3,6 +3,12 @@ import { BaseApiService, RestEndpointProtocol, RestProtocol } from '@gears-front
 export interface Settings {
   /** Studio detects it (readiness check) when absent. */
   backend_ip?: string;
+  /**
+   * The backend's network when its address moves (a private IPv4 CIDR, at most
+   * a /16); the session group admits it instead of `backend_ip`. Never derived:
+   * absent keeps the stored value, "" clears it.
+   */
+  backend_cidr?: string;
   workspace_gib: number;
   default_size: string;
   gpu_organizations: string[];
@@ -16,6 +22,23 @@ export interface Settings {
   runtime?: SessionRuntime;
   /** The last readiness check, written only by the check (ADR-0096 amendment 2026-12-29). */
   readiness?: ReadinessReport;
+  /** Which guest image sessions boot; absent means follow_release. Set only through the image choice. */
+  image_mode?: ImageMode;
+  /** The image `pinned` boots, as the choice checked it. */
+  pinned_image?: GuestImageRecord;
+  /** The last image Studio synced and verified: launches boot it while this version's image is not ready. */
+  last_good_image?: GuestImageRecord;
+}
+
+export type ImageMode = 'follow_release' | 'pinned';
+
+/** A guest image as the settings record it. */
+export interface GuestImageRecord {
+  image: string;
+  sha512: string;
+  artifact?: string;
+  revision?: string;
+  cloud?: string;
 }
 
 /** One size as stored; the screen edits name, vCPUs, memory and flavor and keeps the rest. */
@@ -33,6 +56,8 @@ export interface ReadinessCheck {
   ok: boolean;
   detail: string;
   fix?: string;
+  /** Not ok, but not blocking either: the probe VM did not finish booting in time (a slow cloud). */
+  warning?: boolean;
 }
 
 export interface ReadinessReport {
@@ -94,6 +119,8 @@ export interface ReadinessView {
   running?: boolean;
   /** Seconds since the epoch. */
   started_at?: number | null;
+  /** Where the running check is, in the backend's words (the probe VM's boot volume being made, the VM booting, ...). */
+  phase?: string | null;
   /** Why the last check's report could not be saved. */
   error?: string | null;
 }
@@ -118,6 +145,54 @@ export interface ImageSyncView {
   pinned: { image_id: string; sha512: string; artifact: string } | null;
 }
 
+/** One guest image an administrator may choose (`GET /session-images`). */
+export interface GuestImage {
+  id: string;
+  name: string;
+  /** `sha-<12 hex>` of a Studio release; absent for the administrator's own image. */
+  release?: string;
+  revision?: string;
+  artifact?: string;
+  /** ISO 8601. */
+  created_at?: string;
+  /** Bytes. */
+  size?: number;
+  disk_format?: string;
+  status: string;
+  /** Asks for UEFI on q35, as every image Studio publishes now does. */
+  firmware_hints: boolean;
+  /** A Studio guest image; false: the administrator's own. */
+  studio: boolean;
+  this_release: boolean;
+  chosen: boolean;
+  last_good: boolean;
+  /** What a launch boots now. */
+  booted: boolean;
+}
+
+export interface GuestImagesView {
+  image_mode: ImageMode;
+  pinned_image?: string;
+  last_good_image?: string;
+  last_good_release?: string;
+  effective_image?: string;
+  /** This Studio version's release. */
+  release?: string;
+  /** The images, newest first. */
+  items: GuestImage[];
+  total: number;
+  /** Why the images could not be listed. */
+  error?: string;
+  /** How a just-chosen image was checked: against its build (`registry`) or Glance's hash alone. */
+  verified_by?: 'registry' | 'glance';
+}
+
+export interface ImageChoice {
+  mode: ImageMode;
+  /** For pinned: the Glance image; omitted, the chosen one is checked again. */
+  image_id?: string;
+}
+
 export class SettingsApi extends BaseApiService {
   constructor() {
     const rest = new RestProtocol({ timeout: 120000 });
@@ -131,4 +206,6 @@ export class SettingsApi extends BaseApiService {
   readonly readiness = this.protocol(RestEndpointProtocol).query<ReadinessView>('/session-settings/readiness');
   readonly check = this.protocol(RestEndpointProtocol).mutation<ReadinessView, void>('POST', '/session-settings/readiness');
   readonly imageSync = this.protocol(RestEndpointProtocol).query<ImageSyncView>('/session-image-sync');
+  readonly images = this.protocol(RestEndpointProtocol).query<GuestImagesView>('/session-images');
+  readonly chooseImage = this.protocol(RestEndpointProtocol).mutation<GuestImagesView, ImageChoice>('PUT', '/session-images/choice');
 }

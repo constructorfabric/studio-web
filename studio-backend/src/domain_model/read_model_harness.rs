@@ -36,13 +36,15 @@ impl ReadModel {
     /// A fresh database named after `name`, migrated, with the objects port
     /// over it ([`Self::hub`]).
     pub async fn new(name: &str) -> Self {
-        let dsn = crate::test_pg::fresh_database(name).await;
-        let conn = connect_db(&dsn, ConnectOpts::default())
-            .await
-            .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
-        run_migrations_for_testing(&conn, Migrator::migrations())
-            .await
-            .expect("run migrations");
+        let dsn = crate::test_pg::migrated_database(name, |dsn| async move {
+            let conn = connect_db(&dsn, ConnectOpts::default())
+                .await
+                .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));
+            run_migrations_for_testing(&conn, Migrator::migrations())
+                .await
+                .expect("run migrations");
+        })
+        .await;
         let (recorder, db) = Recorder::connect(&dsn).await;
         let mirror = Arc::new(DomainMirror::new(DBProvider::<anyhow::Error>::new(db).db()));
         let inner = Arc::new(InMemoryDomainStore::default());

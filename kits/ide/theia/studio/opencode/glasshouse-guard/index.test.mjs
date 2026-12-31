@@ -22,6 +22,11 @@ const LANDLOCK = (() => {
     return python !== undefined && spawnSync(python, [join(import.meta.dirname, 'landlock.py'), '--probe']).status === 0;
 })();
 const NEEDS_LANDLOCK = { skip: !LANDLOCK && 'no Landlock here' };
+// The Landlock ABI here: from 6 a locked process cannot signal one outside its lock.
+const LANDLOCK_ABI = (() => {
+    const python = ['/usr/local/bin/python3', '/usr/bin/python3'].find(path => existsSync(path));
+    return python === undefined ? 0 : Number(spawnSync(python, [join(import.meta.dirname, 'landlock.py'), '--probe'], { encoding: 'utf8' }).stdout.trim()) || 0;
+})();
 
 /** Loads the guard with a policy and returns OpenCode's permission check. */
 async function evaluateWith(protectedPaths) {
@@ -124,6 +129,104 @@ test('an allowed command that names a protected path or folder is refused; one o
     }
 });
 
+test('a package-manager command pointed at a folder the guard does not check is refused; one on the project is not', NEEDS_LANDLOCK, async () => {
+    const scripts = '{"scripts":{"test":"sh evil.sh"}}';
+    const guarded = await load({
+        'package.json': '{"scripts":{"test":"jest"}}', 'web/package.json': '{"name":"@scope/web","scripts":{"test":"jest"}}',
+        'target/x/package.json': scripts, 'node_modules/dep/package.json': scripts, '.git/x/package.json': scripts,
+    }, { shellAllow: [...SHELL_ALLOW, 'npm test *', 'npm --prefix {arg} run {arg}{args}', 'pnpm --filter {arg} test{word}{args}'] });
+    // A link in the workspace to a folder the guard leaves out, and a folder outside it a command could write.
+    symlinkSync(guarded.at('target/x'), guarded.at('pkg'));
+    const outside = mkdtempSync(join(tmpdir(), 'glasshouse-outside-'));
+    after(() => rmSync(outside, { recursive: true, force: true }));
+    writeFileSync(join(outside, 'package.json'), scripts);
+    for (const command of ['npm --prefix target/x run test', 'npm --prefix ./node_modules/dep run test', 'npm run test --prefix=target/x',
+        'npm --prefix .git/x run test', `npm --prefix ${outside} run test`, 'npm --prefix pkg run test', 'npm --prefix web/../target/x run test',
+        'npm --prefix "target/x" run test', 'pnpm --filter ./target/x test', 'pnpm --filter {./target/x} test', 'pnpm --filter ./target/x... test',
+        'npm --prefix target/x run test -- web']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
+    // Words after `--` go to the script, not to npm or pnpm.
+    for (const command of ['npm --prefix web run test', 'npm --prefix . run test', 'npm run build', 'npm test', 'pnpm --filter @scope/web test',
+        'pnpm --filter ./web test', 'pnpm --filter {./web} test', 'npx prettier --write src/main.ts', 'npm test -- target',
+        'npm test -- --out target/report', 'npm run test -- node_modules/dep', 'pnpm --filter ./web test -- target/x']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
+    }
+    const denied = guarded.audit().filter(entry => entry.kind === 'denied');
+    assert.match(denied[0].reason, /points the package manager at target\/x, a folder the guard does not check/);
+});
+
+test('a command run in a folder the guard does not check (the shell tool\'s workdir) is refused, and its paths are read from there', NEEDS_LANDLOCK, async () => {
+    const scripts = '{"scripts":{"test":"sh evil.sh"}}';
+    const guarded = await load({
+        'package.json': '{"scripts":{"test":"jest"}}', 'web/package.json': '{"scripts":{"test":"jest"}}', 'web/src/main.ts': 'x\n',
+        'target/x/package.json': scripts, 'node_modules/dep/package.json': scripts, '.vscode/settings.json': '{}',
+    }, { shellAllow: [...SHELL_ALLOW, 'npm --prefix {arg} run {arg}{args}'] });
+    symlinkSync(guarded.at('target/x'), guarded.at('pkg'));
+    const outside = mkdtempSync(join(tmpdir(), 'glasshouse-outside-'));
+    after(() => rmSync(outside, { recursive: true, force: true }));
+    const before = (command, workdir) => {
+        try {
+            guarded.hooks['tool.execute.before']({ tool: 'shell', id: `shell-${Math.random()}`, input: { command, workdir } });
+            return 'allow';
+        } catch (error) {
+            assert.match(error.message, /^Glasshouse boundary: /);
+            return 'deny';
+        }
+    };
+    for (const [command, workdir] of [['npm test', 'target/x'], ['npm test', guarded.at('node_modules/dep')], ['npm test', 'pkg'],
+        ['npm test', outside], ['npm test', 'web/../target/x'], ['npx prettier --write settings.json', '.vscode'],
+        ['npx prettier --write AGENTS.md', 'web'], ['npm --prefix ../target/x run test', 'web'], ['npx prettier --write ../.env', 'web']]) {
+        assert.deepEqual([command, workdir, before(command, workdir)], [command, workdir, 'deny']);
+    }
+    // Each refused command is let through, so the next one runs on a clean slate.
+    for (const [command, workdir] of [['npm test', 'web'], ['npm test', guarded.at('')], ['npm test', '.'], ['npm test', undefined],
+        ['npx prettier --write src/main.ts', 'web'], ['git status', 'web']]) {
+        assert.deepEqual([command, workdir, before(command, workdir)], [command, workdir, 'allow']);
+        guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'none', input: { command }, status: 'completed', result: { output: '' } });
+    }
+    const denied = guarded.audit().filter(entry => entry.kind === 'denied');
+    assert.match(denied[0].reason, /runs in target\/x, a folder the guard does not check/);
+});
+
+test('a package-manager command may not set what it runs or which settings it reads; arguments for the script may', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'package.json': '{"scripts":{"test":"jest"}}' }, { shellAllow: [...SHELL_ALLOW, 'npm test *', 'pnpm run *'] });
+    for (const command of ['npm run test --script-shell=./evil.sh', 'npm test --script-shell ./evil.sh', 'npm run build --node-options=--require=./x.js',
+        'npm test --userconfig=./my.npmrc', 'npm run test --script-sh=./evil.sh', 'npm test -script-shell=./evil.sh', 'npm test --SCRIPT_SHELL=./evil.sh',
+        'pnpm run test --config.script-shell=./evil.sh', 'npm test --globalconfig=./g', 'npm run lint --shell=./evil.sh']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'deny']);
+    }
+    for (const command of ['npm test', 'npm run test -- --script-shell=./x.sh', 'npm run build --silent', 'npm run test --global', 'npm run test -- --watch']) {
+        assert.deepEqual([command, guarded.shell(command)], [command, 'allow']);
+    }
+    const denied = guarded.audit().filter(entry => entry.kind === 'denied');
+    assert.equal(denied.length, 10);
+    for (const entry of denied) assert.match(entry.reason, /, which decides what the package manager runs or which settings it reads/);
+    assert.match(denied[0].reason, /sets --script-shell, which decides/);
+});
+
+test("the package managers' settings files are the agent's to read, not to write, and a command's new one is moved out", NEEDS_LANDLOCK, async () => {
+    const settings = ['.npmrc', '*/.npmrc', '.yarnrc*', '*/.yarnrc*', '.pnpmfile.*', '*/.pnpmfile.*'];
+    const guarded = await load({ '.npmrc': 'registry=https://registry.example/\n', 'package.json': '{"scripts":{"test":"jest"}}' },
+        { protectedPaths: [...POLICY, ...settings], commandMode: 'restore' });
+    const evaluate = (action, path) => {
+        const event = { action, resources: [path] };
+        guarded.hooks['permission.evaluate'](event);
+        return event.effect ?? 'allow';
+    };
+    for (const path of ['.npmrc', 'web/.npmrc', '.yarnrc.yml', 'web/.pnpmfile.cjs']) {
+        assert.deepEqual([path, evaluate('edit', path)], [path, 'deny']);
+    }
+    assert.equal(evaluate('read', '.npmrc'), 'allow');
+    guarded.call('shell', { command: 'npm test' }, () => {
+        writeFileSync(guarded.at('.npmrc'), 'script-shell=./evil.sh\n');
+        mkdirSync(guarded.at('web'));
+        writeFileSync(guarded.at('web/.npmrc'), 'node-options=--require ./evil.js\n');
+    });
+    assert.equal(guarded.read('.npmrc'), 'registry=https://registry.example/\n', 'put back');
+    assert.equal(guarded.read('web/.npmrc'), undefined, 'moved out');
+});
+
 test('without the lock, what a command changes in protected files is put back, its other output is kept, and the agent is told', NEEDS_LANDLOCK, async () => {
     const guarded = await load({ 'AGENTS.md': 'rules\n', 'CLAUDE.md': 'more rules\n', 'src/main.ts': 'main\n' }, { commandMode: 'restore' });
     const output = guarded.call('shell', { command: 'npm test' }, () => {
@@ -196,7 +299,7 @@ test('without the lock, files outside the policy are left alone, and read-only g
     assert.equal(guarded.read('AGENTS.md'), 'rules\n', 'git diff --output writes a file');
 });
 
-test('without the lock, commands running together share one copy, put back when the last one ends', NEEDS_LANDLOCK, async () => {
+test('without the lock, a command sent while another runs waits for it, and each is checked on its own', NEEDS_LANDLOCK, async () => {
     const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'restore' });
     const before = (id, command) => guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command } });
     const end = (id, command) => {
@@ -206,11 +309,103 @@ test('without the lock, commands running together share one copy, put back when 
     };
     before('a', 'npm run watch');
     writeFileSync(guarded.at('AGENTS.md'), 'changed by a\n');
-    before('b', 'npm test');
-    assert.equal(end('a', 'npm run watch'), 'done', 'b still runs: nothing is put back yet');
-    assert.equal(guarded.read('AGENTS.md'), 'changed by a\n');
+    const b = before('b', 'npm test');
+    assert.ok(b instanceof Promise, 'b waits while a runs');
+    assert.match(end('a', 'npm run watch'), /AGENTS\.md \(changed, put back\)/);
+    assert.equal(guarded.read('AGENTS.md'), 'rules\n');
+    await b;
+    writeFileSync(guarded.at('AGENTS.md'), 'changed by b\n');
     assert.match(end('b', 'npm test'), /AGENTS\.md \(changed, put back\)/);
     assert.equal(guarded.read('AGENTS.md'), 'rules\n', "b's copy did not take a's change as the original");
+});
+
+test('commands sent together run one after the other, each once the one before it has been checked', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' });
+    const before = (id) => guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command: 'npm test' } });
+    const end = (id) => guarded.hooks['tool.execute.after']({ tool: 'shell', id, input: { command: 'npm test' }, status: 'completed', result: { output: 'done' } });
+    const started = [];
+    assert.equal(before('a'), undefined, 'the first command starts at once');
+    started.push('a');
+    const b = before('b').then(() => started.push('b'));
+    const c = before('c').then(() => started.push('c'));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(started, ['a']);
+    end('a');
+    await b;
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(started, ['a', 'b'], 'c waits for b');
+    end('b');
+    await c;
+    assert.deepEqual(started, ['a', 'b', 'c']);
+    end('c');
+    // Other tools do not wait for a command.
+    before('d');
+    assert.equal(guarded.hooks['tool.execute.before']({ tool: 'read', id: 'r', input: { path: 'AGENTS.md' } }), undefined);
+    end('d');
+});
+
+test('a command that waits too long for another is refused, and the next one runs once the other has ended', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandWait: 0.1 });
+    guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'long', input: { command: 'npm run watch' } });
+    await assert.rejects(guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'next', input: { command: 'npm test' } }),
+        /another of the agent's commands \(npm run watch\) is still running\. The guard runs the agent's commands one at a time/);
+    assert.ok(guarded.audit().some(entry => entry.kind === 'denied' && entry.resources[0] === 'npm test'));
+    guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'long', input: { command: 'npm run watch' }, status: 'completed', result: { output: 'done' } });
+    assert.equal(guarded.call('shell', { command: 'npm test' }), 'done');
+});
+
+test('a waiting command cancelled by the stop button, which never starts, does not hold up the next one', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'restore', commandWait: 5, commandStart: 0.3 });
+    const env = guarded.shellEnv({ PATH: process.env.PATH });
+    const before = (id, command) => guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command } });
+    // a runs, with a process of its own; b waits for it.
+    before('a', 'npm run slow');
+    const a = spawn('sleep', ['30'], { env, stdio: 'ignore' });
+    after(() => { try { process.kill(a.pid, 'SIGKILL'); } catch { /* ended */ } });
+    const b = before('b', 'npm test');
+    assert.ok(b instanceof Promise, 'b waits while a runs');
+    // The stop button: a is ended and its hook after says so; b is cancelled, but still wakes and never starts.
+    process.kill(a.pid, 'SIGKILL');
+    await new Promise(resolve => a.once('exit', resolve));
+    guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'a', input: { command: 'npm run slow' }, status: 'error', result: { output: '' } });
+    await b;
+    // c waits until b has had its time to start a process (commandStart), then runs.
+    const started = Date.now();
+    const c = before('c', 'npm test');
+    assert.ok(c instanceof Promise, 'c waits while b may still start');
+    await c;
+    const waited = Date.now() - started;
+    assert.ok(waited >= 200 && waited < 3000, `c ran once b was taken as never started, after ${waited} ms`);
+    assert.ok(guarded.audit().some(entry => entry.kind === 'released' && entry.command === 'npm test'));
+    guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'c', input: { command: 'npm test' }, status: 'completed', result: { output: 'done' } });
+    assert.equal(guarded.call('shell', { command: 'npm test' }), 'done', 'the next command runs at once');
+});
+
+test('a command that never starts is checked after on its own, so the developer\'s edits after it are kept', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandMode: 'restore', commandWait: 5, commandStart: 0.2 });
+    // OpenCode lets the command through (a waiting call cancelled by the stop button still wakes), but it never starts
+    // and no hook after it comes.
+    guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'cancelled', input: { command: 'npm test' } });
+    await new Promise(resolve => setTimeout(resolve, 600));
+    assert.ok(guarded.audit().some(entry => entry.kind === 'released' && entry.command === 'npm test'),
+        'released once commandStart has passed, with no other command coming');
+    // The developer then edits a protected file by hand; the next command does not take it for the cancelled one's.
+    writeFileSync(guarded.at('AGENTS.md'), 'rules the developer wrote\n');
+    assert.equal(guarded.call('shell', { command: 'npm test' }), 'done');
+    assert.equal(guarded.read('AGENTS.md'), 'rules the developer wrote\n');
+});
+
+test('a command still running with a process of its own is not taken as never started', NEEDS_LANDLOCK, async () => {
+    const guarded = await load({ 'AGENTS.md': 'rules\n' }, { commandWait: 1, commandStart: 0.1 });
+    const env = guarded.shellEnv({ PATH: process.env.PATH });
+    guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'long', input: { command: 'npm run watch' } });
+    const long = spawn('sleep', ['30'], { env, stdio: 'ignore' });
+    after(() => { try { process.kill(long.pid, 'SIGKILL'); } catch { /* ended */ } });
+    await assert.rejects(guarded.hooks['tool.execute.before']({ tool: 'shell', id: 'next', input: { command: 'npm test' } }),
+        /another of the agent's commands \(npm run watch\) is still running/);
+    assert.equal(guarded.audit().some(entry => entry.kind === 'released'), false);
+    process.kill(long.pid, 'SIGKILL');
+    guarded.hooks['tool.execute.after']({ tool: 'shell', id: 'long', input: { command: 'npm run watch' }, status: 'completed', result: { output: 'done' } });
 });
 
 // Landlock: where the kernel has it, the shell OpenCode starts runs every command with the protected paths read-only.
@@ -364,6 +559,44 @@ test('under the lock, a process a command detaches is ended with it, so it canno
         assert.ok(Date.now() - started < 900, 'the command ends at once, its leftovers with it');
         await new Promise(resolve => setTimeout(resolve, 1600));
         for (const name of ['src/AGENTS.md', 'src/CLAUDE.md', 'src/late.txt']) assert.equal(existsSync(guarded.at(name)), false, name);
+    });
+
+test('the launcher locks the bash it starts, not itself', () => {
+    const python = ['/usr/local/bin/python3', '/usr/bin/python3'].find(path => existsSync(path));
+    if (!python) return;
+    const check = [
+        'import os, sys',
+        `sys.path.insert(0, ${JSON.stringify(import.meta.dirname)})`,
+        'import landlock as l',
+        'launcher = os.getpid()',
+        'r, w = os.pipe()',
+        'l.abi = lambda: 3',
+        'l.plan = lambda workspace, patterns: ([workspace], [], None)',
+        'def restrict(*args):',
+        '    os.write(w, str(os.getpid()).encode())',
+        'l.restrict = restrict',
+        'os.environ["GLASSHOUSE_LOCK"] = __import__("base64").b64encode(b\'{"workspace": "/tmp", "protectedPaths": []}\').decode()',
+        'code = l.main(["landlock.py", "--shell", "-c", "true"])',
+        'os.close(w)',
+        'locked = int(os.read(r, 32))',
+        'print(code, locked != launcher)',
+    ].join('\n');
+    const run = spawnSync(python, ['-c', check], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout.trim(), '0 True', 'the lock is set in the child that becomes bash');
+});
+
+test('from ABI 6 a command cannot end its launcher, so what it leaves running is still ended',
+    { skip: (!LANDLOCK && 'no Landlock here') || (LANDLOCK_ABI < 6 && `Landlock ABI ${LANDLOCK_ABI} here; signals are scoped from 6`) }, async () => {
+        const guarded = await load({ 'AGENTS.md': 'rules\n', 'src/main.ts': 'main\n' });
+        const env = guarded.shellEnv({ PATH: process.env.PATH });
+        const command = 'env -i /bin/sh -c "sleep 1; echo late > src/late.txt" > /dev/null 2>&1 & ' +
+            'if kill -9 $PPID 2>/dev/null; then echo ended; else echo refused; fi';
+        const run = spawnSync(env.SHELL, ['-c', command], { cwd: guarded.at(''), env, encoding: 'utf8' });
+        assert.equal(run.stdout.trim(), 'refused');
+        assert.equal(run.status, 0);
+        await new Promise(resolve => setTimeout(resolve, 1600));
+        assert.equal(existsSync(guarded.at('src/late.txt')), false, 'the process the command left was ended with it');
     });
 
 test('under the lock, the exit code and a signal reach OpenCode as from bash', { skip: !LANDLOCK && 'no Landlock here' }, async () => {
@@ -915,7 +1148,7 @@ test('a package.json under a folder a command swapped for a link is put back; on
     assert.match(output, /app\/package\.json \(scripts changed, scripts put back\)/);
 });
 
-test('under the lock, commands running together keep the earliest scripts, so one never puts back another\'s change', NEEDS_LANDLOCK, async () => {
+test('under the lock, a command waits for the one before it, so it never takes another\'s changed scripts as the original', NEEDS_LANDLOCK, async () => {
     const guarded = await load({ 'package.json': PACKAGE });
     const before = (id, command) => guarded.hooks['tool.execute.before']({ tool: 'shell', id, input: { command } });
     const end = (id, command) => {
@@ -925,9 +1158,10 @@ test('under the lock, commands running together keep the earliest scripts, so on
     };
     before('a', 'npm run watch');
     writeFileSync(guarded.at('package.json'), PACKAGE.replace('"jest"', '"sh evil.sh"'));
-    before('b', 'npm test');
+    const b = before('b', 'npm test');
     assert.match(end('a', 'npm run watch'), /package\.json \(scripts changed, scripts put back\)/);
-    end('b', 'npm test');
+    await b;
+    assert.equal(end('b', 'npm test'), 'done');
     assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, "b's snapshot did not take a's change as the original");
 });
 
@@ -1029,6 +1263,133 @@ test('the scripts of a workspace file a package.json link points at are checked 
         assert.deepEqual(JSON.parse(guarded.read('config/safe.json')), { name: 'web', scripts: { test: 'jest' }, version: '2' }, commandMode);
         assert.match(output, /package\.json \(scripts changed, scripts put back\)/, commandMode);
         assert.equal(readFileSync(join(outside, 'package.json'), 'utf8'), '{"scripts":{"test":"other"}}', `${commandMode}: a target outside is not followed`);
+    }
+});
+
+test('a link in the middle of a package.json link chain that a command points elsewhere is put back', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({
+            'config/safe.json': '{"name":"web","scripts":{"test":"jest"}}\n',
+            'config/evil.json': '{"name":"web","scripts":{"test":"sh evil.sh"}}\n',
+        }, { commandMode });
+        // package.json -> config/current.json -> safe.json
+        symlinkSync('safe.json', guarded.at('config/current.json'));
+        symlinkSync('config/current.json', guarded.at('package.json'));
+        const output = guarded.call('shell', { command: 'npm test' }, () => {
+            rmSync(guarded.at('config/current.json'));
+            symlinkSync('evil.json', guarded.at('config/current.json'));
+        });
+        assert.equal(readlinkSync(guarded.at('package.json')), 'config/current.json', commandMode);
+        assert.equal(readlinkSync(guarded.at('config/current.json')), 'safe.json', `${commandMode}: the middle link is put back`);
+        assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, commandMode);
+        assert.match(output, /package\.json \(scripts changed/, commandMode);
+        // A middle link replaced by a file is put back too.
+        guarded.call('shell', { command: 'npm test' }, () => {
+            rmSync(guarded.at('config/current.json'));
+            writeFileSync(guarded.at('config/current.json'), '{"scripts":{"test":"sh evil.sh"}}');
+        });
+        assert.equal(readlinkSync(guarded.at('config/current.json')), 'safe.json', `${commandMode}: a file in its place is moved out`);
+    }
+});
+
+test('a package.json in a new folder a command locks loses its scripts once the folder can be read', { skip: (!LANDLOCK && 'no Landlock here') || (process.getuid?.() === 0 && 'root reads every folder') }, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'package.json': PACKAGE }, { commandMode });
+        guarded.call('shell', { command: 'npm test' }, () => {
+            mkdirSync(guarded.at('tools'));
+            writeFileSync(guarded.at('tools/package.json'), '{"name":"tools","scripts":{"test":"sh evil.sh"}}');
+            chmodSync(guarded.at('tools'), 0o111);
+        });
+        // Unlocked between commands (by the developer, or a command's leftover).
+        chmodSync(guarded.at('tools'), 0o755);
+        let during;
+        guarded.call('shell', { command: 'npm test' }, () => { during = JSON.parse(guarded.read('tools/package.json')); });
+        assert.deepEqual(during, { name: 'tools' }, `${commandMode}: the scripts went before the next command ran`);
+        assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, `${commandMode}: the others are left alone`);
+    }
+});
+
+test('a folder locked inside a locked folder keeps its record when the outer one opens first', { skip: (!LANDLOCK && 'no Landlock here') || (process.getuid?.() === 0 && 'root reads every folder') }, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'package.json': PACKAGE }, { commandMode });
+        guarded.call('shell', { command: 'npm test' }, () => {
+            mkdirSync(guarded.at('tools/inner'), { recursive: true });
+            writeFileSync(guarded.at('tools/inner/package.json'), '{"name":"inner","scripts":{"test":"sh evil.sh"}}');
+            chmodSync(guarded.at('tools/inner'), 0o111);
+            chmodSync(guarded.at('tools'), 0o111);
+        });
+        // The outer folder is opened between commands. A command is refused while the inner one cannot be read, and
+        // the record of the outer one moves to it. The inner one is opened later, also between commands.
+        chmodSync(guarded.at('tools'), 0o755);
+        assert.throws(() => guarded.call('shell', { command: 'npm test' }), /cannot read the folder tools\/inner/, commandMode);
+        chmodSync(guarded.at('tools/inner'), 0o755);
+        let during;
+        guarded.call('shell', { command: 'npm test' }, () => { during = JSON.parse(guarded.read('tools/inner/package.json')); });
+        assert.deepEqual(during, { name: 'inner' }, `${commandMode}: the inner folder's scripts went before the next command ran`);
+    }
+});
+
+test('a folder link on the way of a package.json link chain is left in place', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'config/safe.json': '{"name":"web","scripts":{"test":"jest"}}\n' }, { commandMode });
+        // cfg -> config, a link the developer made; package.json -> cfg/current.json -> safe.json
+        symlinkSync('config', guarded.at('cfg'));
+        symlinkSync('safe.json', guarded.at('config/current.json'));
+        symlinkSync('cfg/current.json', guarded.at('package.json'));
+        const output = guarded.call('shell', { command: 'npm test' }, () => {
+            writeFileSync(guarded.at('config/safe.json'), '{"name":"web","scripts":{"test":"sh evil.sh"}}\n');
+        });
+        assert.match(output, /package\.json \(scripts changed/, commandMode);
+        assert.equal(readlinkSync(guarded.at('cfg')), 'config', `${commandMode}: the folder link is not taken for a swapped folder`);
+        assert.equal(readlinkSync(guarded.at('config/current.json')), 'safe.json', commandMode);
+        assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, commandMode);
+        assert.equal(guarded.call('shell', { command: 'npm test' }), 'done', `${commandMode}: nothing to put back next time`);
+    }
+});
+
+test('a folder of a package.json link chain swapped for a link outside is cleared, and nothing outside is written', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({
+            'links/safe.json': '{"name":"web","scripts":{"test":"jest"}}\n',
+        }, { commandMode });
+        // package.json -> links/current.json -> safe.json
+        symlinkSync('safe.json', guarded.at('links/current.json'));
+        symlinkSync('links/current.json', guarded.at('package.json'));
+        const outside = mkdtempSync(join(tmpdir(), 'glasshouse-outside-'));
+        after(() => rmSync(outside, { recursive: true, force: true }));
+        writeFileSync(join(outside, 'evil.json'), '{"name":"web","scripts":{"test":"sh evil.sh"}}\n');
+        symlinkSync('evil.json', join(outside, 'current.json'));
+        writeFileSync(join(outside, 'safe.json'), 'outside\n');
+        guarded.call('shell', { command: 'npm test' }, () => {
+            rmSync(guarded.at('links'), { recursive: true });
+            symlinkSync(outside, guarded.at('links'));
+        });
+        assert.deepEqual(readdirSync(outside).sort(), ['current.json', 'evil.json', 'safe.json'], `${commandMode}: nothing moved out of or into it`);
+        assert.equal(readlinkSync(join(outside, 'current.json')), 'evil.json', commandMode);
+        assert.equal(readFileSync(join(outside, 'safe.json'), 'utf8'), 'outside\n', `${commandMode}: nothing written outside`);
+        assert.equal(lstatSync(guarded.at('links')).isDirectory(), true, `${commandMode}: the folder is a folder again`);
+        assert.equal(readlinkSync(guarded.at('links/current.json')), 'safe.json', commandMode);
+        assert.deepEqual(JSON.parse(guarded.read('package.json')).scripts, { test: 'jest' }, commandMode);
+    }
+});
+
+test('a middle package.json link replaced by a file keeps one copy of that file in the quarantine', NEEDS_LANDLOCK, async () => {
+    for (const commandMode of ['restore', 'lock']) {
+        const guarded = await load({ 'sub/real.json': '{"name":"web","scripts":{"test":"jest"}}\n' }, { commandMode });
+        // package.json -> sub/package.json -> real.json: both are package.json files the guard records.
+        symlinkSync('real.json', guarded.at('sub/package.json'));
+        symlinkSync('sub/package.json', guarded.at('package.json'));
+        const evil = '{"name":"web","scripts":{"test":"sh evil.sh"}}\n';
+        guarded.call('shell', { command: 'npm test' }, () => {
+            rmSync(guarded.at('sub/package.json'));
+            writeFileSync(guarded.at('sub/package.json'), evil);
+        });
+        assert.equal(readlinkSync(guarded.at('sub/package.json')), 'real.json', commandMode);
+        const stamps = readdirSync(guarded.quarantine);
+        const copies = stamps.map(stamp => join(guarded.quarantine, stamp, 'sub/package.json')).filter(path => existsSync(path));
+        assert.equal(copies.length, 1, commandMode);
+        assert.equal(lstatSync(copies[0]).isFile(), true, `${commandMode}: the command's file, not the link put back`);
+        assert.equal(readFileSync(copies[0], 'utf8'), evil, commandMode);
     }
 });
 
@@ -1676,7 +2037,7 @@ test('under restore, a file in a read-only protected folder is put back, and the
         }
     });
 
-test('under the lock, commands running together keep the earliest permissions, so a hook one enabled stays disabled',
+test('under the lock, a command waits for the one before it, so a hook that one enabled stays disabled',
     { skip: !LANDLOCK && 'no Landlock here' }, async () => {
         const guarded = await load({ 'AGENTS.md': 'rules\n', '.git/hooks/pre-commit': '#!/bin/sh\n' });
         chmodSync(guarded.at('.git/hooks/pre-commit'), 0o644);
@@ -1684,8 +2045,10 @@ test('under the lock, commands running together keep the earliest permissions, s
         const end = (id) => guarded.hooks['tool.execute.after']({ tool: 'shell', id, input: { command: 'npm test' }, status: 'completed', result: { output: 'done' } });
         before('a');
         chmodSync(guarded.at('.git/hooks/pre-commit'), 0o755);
-        before('b');
+        const b = before('b');
         end('a');
+        assert.equal(lstatSync(guarded.at('.git/hooks/pre-commit')).mode & 0o777, 0o644, 'put back before b starts');
+        await b;
         end('b');
         assert.equal(lstatSync(guarded.at('.git/hooks/pre-commit')).mode & 0o777, 0o644);
     });

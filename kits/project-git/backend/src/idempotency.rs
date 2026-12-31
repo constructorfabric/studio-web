@@ -83,65 +83,21 @@ pub fn param() -> ParamSpec {
 
 #[cfg(test)]
 mod tests {
-    use axum::http::HeaderValue;
+    use studio_test_support::idempotency::{assert_key_rule, headers_with};
 
     use super::*;
 
-    fn with(values: &[&str]) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        for value in values {
-            headers.append(HEADER, HeaderValue::from_str(value).unwrap());
-        }
-        headers
-    }
-
+    /// Absent is no key; trimmed; the name case-insensitive; empty, too long,
+    /// spaced, non-ASCII or repeated refused: the rule every copy of this
+    /// module holds, checked by the workspace's shared helper.
     #[test]
-    fn absent_is_no_key() {
-        assert_eq!(parse(&HeaderMap::new()), Ok(None));
-    }
-
-    #[test]
-    fn a_key_is_trimmed() {
-        assert_eq!(
-            parse(&with(&["  3f2c9a1e-0b7d-4c1a-9e55-1d2f3a4b5c6d "])),
-            Ok(Some("3f2c9a1e-0b7d-4c1a-9e55-1d2f3a4b5c6d".to_owned()))
-        );
-    }
-
-    #[test]
-    fn the_name_is_case_insensitive() {
-        let mut headers = HeaderMap::new();
-        headers.insert("idempotency-key", HeaderValue::from_static("abc"));
-        assert_eq!(parse(&headers), Ok(Some("abc".to_owned())));
-    }
-
-    #[test]
-    fn empty_is_refused() {
-        assert!(parse(&with(&["   "])).is_err());
-    }
-
-    #[test]
-    fn the_length_is_bounded() {
-        assert!(parse(&with(&[&"k".repeat(MAX_LEN)])).is_ok());
-        assert!(parse(&with(&[&"k".repeat(MAX_LEN + 1)])).is_err());
-    }
-
-    #[test]
-    fn spaces_and_non_ascii_are_refused() {
-        assert!(parse(&with(&["a b"])).is_err());
-        let mut headers = HeaderMap::new();
-        headers.insert(HEADER, HeaderValue::from_bytes("ключ".as_bytes()).unwrap());
-        assert!(parse(&headers).is_err());
-    }
-
-    #[test]
-    fn a_repeated_header_is_refused() {
-        assert!(parse(&with(&["a", "b"])).is_err());
+    fn the_header_is_read_by_the_rule() {
+        assert_key_rule(parse, MAX_LEN);
     }
 
     #[test]
     fn a_bad_key_is_refused_and_a_good_one_passes() {
-        assert!(key(&with(&[" "])).is_err());
-        assert!(matches!(key(&with(&["abc"])), Ok(Some(k)) if k == "abc"));
+        assert!(key(&headers_with(&[" "])).is_err());
+        assert!(matches!(key(&headers_with(&["abc"])), Ok(Some(k)) if k == "abc"));
     }
 }

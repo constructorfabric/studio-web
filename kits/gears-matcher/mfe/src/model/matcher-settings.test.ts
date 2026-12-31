@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { draftOf, overridesOf, type MatcherSettings } from './matcher-settings';
 

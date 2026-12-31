@@ -41,6 +41,12 @@ fn raw_sha512() -> String {
     RAW.repeat(64)
 }
 
+/// What Glance records for the qcow2 Cinder makes of the volume: no
+/// function of the raw hash.
+fn qcow2_sha512() -> String {
+    "9a".repeat(64)
+}
+
 fn finished(raw_bytes: u64) -> Value {
     json!({"phase": "done", "finished": true, "ok": true, "done": raw_bytes, "total": raw_bytes,
         "raw_sha512": raw_sha512(), "raw_bytes": raw_bytes, "converter": "built-in"})
@@ -64,6 +70,7 @@ async fn stand(answer: Value) -> Stand {
         let mut s = state.lock().unwrap();
         s.forbid_upload = true;
         s.upload_hash = Some(raw_sha512());
+        s.qcow2_hash = Some(qcow2_sha512());
         s.images = vec![
             json!({"id": Uuid::from_u128(20), "name": "Debian 12", "status": "active",
                 "visibility": "public", "size": 400u64 << 20}),
@@ -128,6 +135,25 @@ impl Stand {
         assert_eq!(s.images.len(), images + 1, "{:#?}", s.images);
     }
 
+    /// The `os-volume_upload_image` actions Cinder was asked for.
+    fn uploads(&self) -> Vec<Value> {
+        let s = self.state.lock().unwrap();
+        s.log
+            .iter()
+            .filter(|r| r.0 == Method::POST && r.1.ends_with("/action"))
+            .map(|r| r.2["os-volume_upload_image"].clone())
+            .collect()
+    }
+
+    fn image(&self, id: Uuid) -> Value {
+        let s = self.state.lock().unwrap();
+        s.images
+            .iter()
+            .find(|i| i["id"] == json!(id))
+            .unwrap()
+            .clone()
+    }
+
     fn posts(&self, path: &str) -> Vec<Value> {
         let s = self.state.lock().unwrap();
         s.log
@@ -150,9 +176,14 @@ async fn a_cloud_that_refuses_uploads_gets_the_image_through_a_volume() {
     let outcome = stand.publish().await.unwrap();
     assert_eq!(outcome.import, Strategy::Volume);
     assert!(!outcome.reused);
-    // The pin records what Glance stores (the raw volume's SHA-512); the
-    // build's qcow2 SHA-512 stays beside it.
-    assert_eq!(outcome.sha512, raw_sha512());
+    // Cinder was asked for a qcow2 image, once.
+    let uploads = stand.uploads();
+    assert_eq!(uploads.len(), 1, "{uploads:?}");
+    assert_eq!(uploads[0]["disk_format"], "qcow2");
+    assert_eq!(uploads[0]["container_format"], "bare");
+    // The pin records what Glance stores (its hash of Cinder's qcow2); the
+    // build's qcow2 SHA-512 and the volume's raw one stay beside it.
+    assert_eq!(outcome.sha512, qcow2_sha512());
     assert_eq!(outcome.disk_sha512, stand.sha512);
     stand.assert_cleaned(1);
     {
@@ -166,7 +197,10 @@ async fn a_cloud_that_refuses_uploads_gets_the_image_through_a_volume() {
             .unwrap();
         assert_eq!(image["status"], "active");
         assert_eq!(image["visibility"], "private");
-        assert_eq!(image["disk_format"], "raw");
+        assert_eq!(image["disk_format"], "qcow2");
+        assert_eq!(image["os_hash_value"], qcow2_sha512().as_str());
+        assert_eq!(image["cf_studio_raw_sha512"], raw_sha512().as_str());
+        // From the virtual size, not the (small) qcow2 file.
         assert_eq!(image["min_disk"], 3);
         assert_eq!(image["name"], "cf-studio-session-vm-0123456789ab");
         assert_eq!(image["cf_studio_artifact"], outcome.artifact.as_str());
@@ -174,6 +208,8 @@ async fn a_cloud_that_refuses_uploads_gets_the_image_through_a_volume() {
         assert_eq!(image["cf_studio_disk_sha512"], stand.sha512.as_str());
         assert_eq!(image["cf_studio_revision"], outcome.revision.as_str());
         assert_eq!(image["hw_disk_bus"], "virtio");
+        assert_eq!(image["hw_firmware_type"], "uefi");
+        assert_eq!(image["hw_machine_type"], "q35");
         assert!(
             image["cf_studio_session_image"]
                 .as_str()
@@ -242,9 +278,63 @@ async fn a_cloud_that_refuses_uploads_gets_the_image_through_a_volume() {
     assert_eq!(again.image_id, outcome.image_id);
     assert_eq!(
         (again.import, again.sha512.as_str()),
-        (Strategy::Volume, raw_sha512().as_str())
+        (Strategy::Volume, qcow2_sha512().as_str())
     );
     assert_eq!(stand.posts("/volumes").len(), 1);
+}
+
+#[tokio::test]
+async fn a_raw_image_an_older_release_imported_is_reused() {
+    let stand = stand(finished(3 * GIB)).await;
+    let outcome = stand.publish().await.unwrap();
+    // As an older release left it: raw, hashed as the helper read it back,
+    // without the raw-hash property.
+    {
+        let mut s = stand.state.lock().unwrap();
+        let image = s
+            .images
+            .iter_mut()
+            .find(|i| i["id"] == json!(outcome.image_id))
+            .unwrap();
+        image["disk_format"] = json!("raw");
+        image["os_hash_value"] = json!(raw_sha512());
+        let props = image.as_object_mut().unwrap();
+        props.remove("cf_studio_raw_sha512");
+        // Nor the firmware hints, which came later.
+        props.remove("hw_firmware_type");
+        props.remove("hw_machine_type");
+    }
+    let again = stand.publish().await.unwrap();
+    assert!(again.reused);
+    assert_eq!(again.image_id, outcome.image_id);
+    assert_eq!(again.sha512, raw_sha512());
+    assert_eq!(stand.posts("/volumes").len(), 1);
+    // Given the firmware hints in place.
+    let image = stand.image(outcome.image_id);
+    assert_eq!(image["hw_firmware_type"], "uefi");
+    assert_eq!(image["hw_machine_type"], "q35");
+}
+
+#[tokio::test]
+async fn a_cloud_that_refuses_qcow2_gets_a_raw_image() {
+    for refusal in ["error", "killed"] {
+        let stand = stand(finished(3 * GIB)).await;
+        stand.state.lock().unwrap().qcow2_refusal = Some(refusal);
+        let outcome = stand.publish().await.unwrap();
+        let formats: Vec<Value> = stand
+            .uploads()
+            .iter()
+            .map(|u| u["disk_format"].clone())
+            .collect();
+        assert_eq!(formats, [json!("qcow2"), json!("raw")], "{refusal}");
+        // Raw is byte for byte the volume: Glance's hash is the helper's.
+        assert_eq!(outcome.sha512, raw_sha512(), "{refusal}");
+        let image = stand.image(outcome.image_id);
+        assert_eq!(image["disk_format"], "raw");
+        assert_eq!(image["min_disk"], 3);
+        // A killed qcow2 image is deleted: only the raw one is left.
+        stand.assert_cleaned(1);
+    }
 }
 
 #[tokio::test]
@@ -273,9 +363,13 @@ async fn a_disk_that_is_not_the_builds_is_refused_in_the_helper() {
 }
 
 #[tokio::test]
-async fn an_image_glance_hashed_otherwise_than_the_helper_wrote_is_deleted() {
+async fn a_raw_image_glance_hashed_otherwise_than_the_helper_wrote_is_deleted() {
     let stand = stand(finished(3 * GIB)).await;
-    stand.state.lock().unwrap().upload_hash = Some("cd".repeat(64));
+    {
+        let mut s = stand.state.lock().unwrap();
+        s.qcow2_refusal = Some("error");
+        s.upload_hash = Some("cd".repeat(64));
+    }
     let error = stand.publish().await.unwrap_err();
     assert!(is_permanent(&error), "{error:#}");
     assert!(format!("{error:#}").contains("was deleted"), "{error:#}");

@@ -455,6 +455,16 @@ pub struct InMemoryDomainStore {
 }
 
 impl InMemoryDomainStore {
+    /// A copy of everything stored, for a test that sets one organization up
+    /// once and tries several things on copies of it.
+    #[cfg(test)]
+    pub(crate) fn fork(&self) -> Self {
+        Self {
+            nodes: Mutex::new(self.nodes.lock().expect("domain store lock").clone()),
+            edges: Mutex::new(self.edges.lock().expect("domain store lock").clone()),
+        }
+    }
+
     fn edge_entry(
         type_id: &str,
         from: &str,

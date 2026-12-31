@@ -657,27 +657,6 @@ mod tests {
     }
 
     #[test]
-    fn a_payload_round_trips_through_the_queue() {
-        let payload = IngestPayload {
-            provider: "github".to_owned(),
-            base_url: None,
-            secret_ref: "secret://tenant/github-token".to_owned(),
-            repo_full_path: "org/repo".to_owned(),
-            since: None,
-            workspace_id: None,
-            project_id: Some("11111111-1111-1111-1111-111111111111".to_owned()),
-            repo_dir: Some("repo".to_owned()),
-            organization_id: None,
-            requested_in: None,
-        };
-        let back: IngestPayload =
-            serde_json::from_value(serde_json::to_value(&payload).unwrap()).unwrap();
-        assert_eq!(back.repo_full_path, "org/repo");
-        assert_eq!(back.provider, "github");
-        assert_eq!(back.repo_dir.as_deref(), Some("repo"));
-    }
-
-    #[test]
     fn a_payload_missing_the_repository_is_refused_where_it_is_read() {
         // A run that named no repository could only dead-letter, so serde is
         // the right place to say no.

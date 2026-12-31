@@ -4196,6 +4196,23 @@
     },
     {
       "method": "GET",
+      "path": "/studio-kits/v1/session-images",
+      "operation_id": "studio_kits.list_session_images",
+      "tag": "StudioKits",
+      "summary": "List the VM guest images sessions may boot",
+      "authenticated": true,
+      "responses": [
+        "VmGuestImagesView"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
+        "500"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/studio-kits/v1/session-settings",
       "operation_id": "studio_kits.get_session_settings",
       "tag": "StudioKits",
@@ -11364,6 +11381,24 @@
         "401",
         "403",
         "404",
+        "500"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/studio-kits/v1/session-images/choice",
+      "operation_id": "studio_kits.update_session_image_choice",
+      "tag": "StudioKits",
+      "summary": "Choose which VM guest image sessions boot",
+      "authenticated": true,
+      "request": "VmGuestImageChoice",
+      "responses": [
+        "VmGuestImagesView"
+      ],
+      "errors": [
+        "400",
+        "401",
+        "403",
         "500"
       ]
     },

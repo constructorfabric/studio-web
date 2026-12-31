@@ -66,6 +66,9 @@ export function defineKitMfeProject(rootDir, overrides = {}) {
       test: {
         globals: true,
         environment: 'jsdom',
+        // Worker threads start faster than forks; `overrides` can set
+        // `pool: 'forks'` for an MFE whose tests need a process of their own.
+        pool: 'threads',
         passWithNoTests: false,
         server: { deps: { inline: [/@gears-frontx\/ui-kit/] } },
         execArgv: workerExecArgv(),

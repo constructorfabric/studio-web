@@ -1,4 +1,5 @@
 import { withOwnQueryCache } from '@frontx-test-utils/withOwnQueryCache';
+import { createTestApp } from '@frontx-test-utils/createTestApp';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FrontXProvider, i18nRegistry } from '@gears-frontx/react';
@@ -10,7 +11,11 @@ import { CONNECTION_LIST_NAMESPACE } from '../../../i18n';
 import en from '../i18n/en.json';
 import { ConnectionsToolbar } from './ConnectionsToolbar';
 
+
 vi.mock('@gears-frontx/react', (importOriginal) => withOwnQueryCache(importOriginal));
+
+/** A light app for the provider: the component calls no API service here, so `./init`'s are not needed. */
+const app = createTestApp();
 
 /**
  * The header's controls come from the kit and are configured, not written, so
@@ -23,14 +28,13 @@ vi.mock('@gears-frontx/react', (importOriginal) => withOwnQueryCache(importOrigi
  * racing the async loader.
  */
 async function mount(busy: boolean) {
-  const { mfeApp } = await import('../../../init');
   i18nRegistry.register(CONNECTION_LIST_NAMESPACE, 'en' as never, en);
   // The toolbar reads the bridge to mount the overlay; below a real root that
   // comes from `MfeProvider`, which `FrontXProvider` installs from `mfeBridge`.
   const { bridge } = createMfeBridgeFixture({ domainId: 'screen', instanceId: 'inst' });
 
   render(
-    <FrontXProvider app={mfeApp} mfeBridge={mfeContextValue(bridge)}>
+    <FrontXProvider app={app} mfeBridge={mfeContextValue(bridge)}>
       <ConnectionsToolbar busy={busy} />
     </FrontXProvider>
   );

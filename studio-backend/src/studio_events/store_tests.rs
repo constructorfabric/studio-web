@@ -26,6 +26,8 @@ async fn dsn() -> &'static str {
     MIGRATED
         .get_or_init(|| async {
             let dsn = crate::test_pg::shared_dsn().await;
+            // One suite at a time, across test processes and binaries.
+            let _lock = crate::test_pg::shared_migration_lock().await;
             let conn = connect_db(dsn, ConnectOpts::default())
                 .await
                 .unwrap_or_else(|e| panic!("connect to {dsn} failed: {e}"));

@@ -71,8 +71,21 @@ if ! mountpoint -q /workspace; then
   resize2fs "$disk"
   chown 1000:1000 /workspace
 fi
-read -r image < /opt/studio/image-id
-docker image inspect "$image" >/dev/null 2>&1 || docker load -i /opt/studio/session.tar
+read -r image < /opt/studio/image-ref
+# The build loads the session image into Docker (bake.sh): a first-boot
+# `docker load` of the archive took longer than a session start waits on a
+# real cloud. A disk that still carries the archive loads it; one with
+# neither cannot start a session, said where an operator looks.
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+  if [[ -f /opt/studio/session.tar ]]; then
+    docker load -i /opt/studio/session.tar
+  else
+    msg="studio: the session image $image is not in Docker and the disk has no /opt/studio/session.tar; the guest image was built without it: rebuild it (kits/vm-sessions/image/build.sh)"
+    printf '%s\n' "$msg" >&2
+    printf '%s\n' "$msg" > /dev/console 2>/dev/null || true
+    exit 1
+  fi
+fi
 exec docker run --rm --pull=never --name studio-session --env-file session.env \
   --group-add "$(stat -c %g /var/run/docker.sock)" \
   -v /workspace:/workspace -v /var/run/docker.sock:/var/run/docker.sock \
